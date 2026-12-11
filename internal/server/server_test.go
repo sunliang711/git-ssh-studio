@@ -1,0 +1,81 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"git-ssh-studio/internal/paths"
+)
+
+func TestServerSecurityAndEndpoints(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = demo\n\temail = demo@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include ~/.ssh/config.local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := paths.Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp(p)
+	h := app.Handler()
+
+	// 1. Reject non-local Host header (DNS rebinding guard).
+	reqBadHost := httptest.NewRequest(http.MethodGet, "http://evil.com/api/doctor", nil)
+	reqBadHost.Host = "evil.com"
+	recBadHost := httptest.NewRecorder()
+	h.ServeHTTP(recBadHost, reqBadHost)
+	if recBadHost.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for evil Host, got %d", recBadHost.Code)
+	}
+
+	// 2. Reject cross-origin POST.
+	body, _ := json.Marshal(map[string]any{"input": "https://github.com/a/b"})
+	reqBadOrigin := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/git/simulate", bytes.NewReader(body))
+	reqBadOrigin.Header.Set("Origin", "https://attacker.example")
+	recBadOrigin := httptest.NewRecorder()
+	h.ServeHTTP(recBadOrigin, reqBadOrigin)
+	if recBadOrigin.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for evil Origin, got %d", recBadOrigin.Code)
+	}
+
+	// 3. Valid GET /api/doctor & GET /api/git & GET /api/ssh & GET /api/tunnels.
+	for _, ep := range []string{"/healthz", "/api/doctor", "/api/git", "/api/ssh", "/api/tunnels", "/api/backups"} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:17890"+ep, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s returned %d: %s", ep, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4. Dry-run SSH host creation defaults to ~/.ssh/config.local.
+	sshPayload, _ := json.Marshal(map[string]any{
+		"target_file": p.DefaultLocalSSHConfig,
+		"aliases":     []string{"sandbox"},
+		"options": []map[string]string{
+			{"key": "HostName", "value": "10.0.0.5"},
+			{"key": "User", "value": "dev"},
+		},
+		"dry_run": true,
+	})
+	reqSSH := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ssh/hosts", bytes.NewReader(sshPayload))
+	reqSSH.Header.Set("Origin", "http://127.0.0.1:17890")
+	recSSH := httptest.NewRecorder()
+	h.ServeHTTP(recSSH, reqSSH)
+	if recSSH.Code != http.StatusOK {
+		t.Fatalf("POST /api/ssh/hosts dry_run failed: %d %s", recSSH.Code, recSSH.Body.String())
+	}
+}

@@ -1,0 +1,96 @@
+// Package sshcfg parses, edits, resolves, and probes layered SSH configuration files.
+package sshcfg
+
+import (
+	"git-ssh-studio/internal/paths"
+	"git-ssh-studio/internal/safefs"
+)
+
+// Overview captures all SSH config layers, hosts, keys, and unlinked files.
+type Overview struct {
+	WrapperPath       string                  `json:"wrapper_path"`
+	DefaultLocalFile  string                  `json:"default_local_file"`
+	Includes          []paths.SSHIncludeEntry `json:"includes"`
+	Hosts             []HostEntry             `json:"hosts"`
+	OrphanFiles       []OrphanFile            `json:"orphan_files"`
+	OnePasswordAgent  AgentStatus             `json:"one_password_agent"`
+	PublicKeys        []string                `json:"public_keys"`
+}
+
+// HostOption represents one directive inside a Host or Match block.
+type HostOption struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// HostEntry describes a single Host or Match block and its owning layer.
+type HostEntry struct {
+	Kind         string       `json:"kind"` // "host" or "match"
+	Header       string       `json:"header"`
+	Aliases      []string     `json:"aliases"`
+	PrimaryAlias string       `json:"primary_alias"`
+	File         string       `json:"file"`
+	DisplayFile  string       `json:"display_file"`
+	Layer        string       `json:"layer"` // "local" or "shared"
+	Tracked      bool         `json:"tracked"`
+	Group        string       `json:"group,omitempty"`
+	HostName     string       `json:"host_name,omitempty"`
+	User         string       `json:"user,omitempty"`
+	Port         string       `json:"port,omitempty"`
+	ForwardAgent string       `json:"forward_agent,omitempty"`
+	IdentityFile string       `json:"identity_file,omitempty"`
+	IdentityAgent string      `json:"identity_agent,omitempty"`
+	ProxyJump    string       `json:"proxy_jump,omitempty"`
+	Options      []HostOption `json:"options"`
+	OverriddenBy string       `json:"overridden_by,omitempty"`
+}
+
+// OrphanFile flags an SSH config file present on disk that is not currently included.
+type OrphanFile struct {
+	Path        string `json:"path"`
+	DisplayPath string `json:"display_path"`
+	Kind        string `json:"kind"` // "legacy_local" or "orbstack"
+	Summary     string `json:"summary"`
+	Preview     string `json:"preview"`
+}
+
+// AgentStatus reports local SSH agent and 1Password socket availability.
+type AgentStatus struct {
+	OnePasswordSock string `json:"one_password_sock"`
+	OnePasswordUp   bool   `json:"one_password_up"`
+	ActiveInConfig  bool   `json:"active_in_config"`
+	SSHAuthSock     string `json:"ssh_auth_sock,omitempty"`
+}
+
+// ResolveResult represents the effective OpenSSH configuration computed by `ssh -G`.
+type ResolveResult struct {
+	Alias               string            `json:"alias"`
+	HostName            string            `json:"hostname"`
+	User                string            `json:"user"`
+	Port                string            `json:"port"`
+	IdentityFile        []string          `json:"identity_file"`
+	IdentityAgent       string            `json:"identity_agent"`
+	ForwardAgent        string            `json:"forward_agent"`
+	ProxyJump           string            `json:"proxy_jump"`
+	ServerAliveInterval string            `json:"server_alive_interval"`
+	Effective           map[string]string `json:"effective"`
+}
+
+// ProbeResult reports TCP reachability and non-interactive SSH handshake status.
+type ProbeResult struct {
+	Alias       string `json:"alias"`
+	ResolvedTo  string `json:"resolved_to"`
+	TCPReachable bool  `json:"tcp_reachable"`
+	TCPMillis   int64  `json:"tcp_millis"`
+	SSHAuthOK   bool   `json:"ssh_auth_ok"`
+	KnownHostOK bool   `json:"known_host_ok"`
+	Message     string `json:"message"`
+}
+
+// EditResult contains diff preview or applied backup metadata.
+type EditResult struct {
+	DryRun   bool                `json:"dry_run"`
+	HasDiff  bool                `json:"has_diff"`
+	Changes  []safefs.FileChange `json:"changes"`
+	BackupID string              `json:"backup_id,omitempty"`
+}

@@ -1,0 +1,328 @@
+package server
+
+import (
+	"net/http"
+
+	"git-ssh-studio/internal/gitcfg"
+	"git-ssh-studio/internal/sshcfg"
+	"git-ssh-studio/internal/tunnel"
+)
+
+func (a *App) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	rep, err := a.Doctor.Run()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"report": rep,
+		"paths":  a.Paths,
+	})
+}
+
+func (a *App) handleListBackups(w http.ResponseWriter, r *http.Request) {
+	list, err := a.SafeFS.ListBackups()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": list})
+}
+
+func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := a.SafeFS.RestoreBackup(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"restored": id})
+}
+
+func (a *App) handleGitOverview(w http.ResponseWriter, r *http.Request) {
+	ov, err := a.GitReader.Overview()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+func (a *App) handleGitSimulate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Input string `json:"input"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitReader.Simulate(req.Input)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitGlobal(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.GlobalUpdateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.UpdateGlobal(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitSigning(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.SwitchSigningRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.SwitchSigning(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitUpsertIncludeIf(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.IncludeIfRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.UpsertIncludeIf(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitDeleteIncludeIf(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Condition string `json:"condition"`
+		DryRun    bool   `json:"dry_run"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.DeleteIncludeIf(req.Condition, req.DryRun)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitAllowedSigners(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.AllowedSignersRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.UpdateAllowedSigners(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleGitCredentialHelpers(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.CredentialHelpersRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.SetCredentialHelpers(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHOverview(w http.ResponseWriter, r *http.Request) {
+	ov, err := a.SSHReader.Overview()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+func (a *App) handleSSHResolve(w http.ResponseWriter, r *http.Request) {
+	alias := r.PathValue("alias")
+	res, err := a.SSHReader.ResolveHost(alias)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHProbe(w http.ResponseWriter, r *http.Request) {
+	alias := r.PathValue("alias")
+	res, err := a.SSHReader.ProbeHost(alias)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHUpsertHost(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.UpsertHostRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.UpsertHost(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHDeleteHost(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.DeleteHostRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.DeleteHost(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHMoveHost(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.MoveHostRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.MoveHost(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHEnableOrbStack(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.EnableOrbStackRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.EnableOrbStack(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHMigrateLegacyLocal(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.MigrateLegacyLocalRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.MigrateLegacyLocal(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHCleanKnownHost(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Host string `json:"host"`
+		Port string `json:"port"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := a.SSHEditor.CleanKnownHost(req.Host, req.Port)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"output": out})
+}
+
+func (a *App) handleTunnelList(w http.ResponseWriter, r *http.Request) {
+	list, err := a.Tunnel.List()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tunnels": list})
+}
+
+func (a *App) handleTunnelStart(w http.ResponseWriter, r *http.Request) {
+	var req tunnel.StartRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	info, err := a.Tunnel.Start(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (a *App) handleTunnelReconnect(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	info, err := a.Tunnel.Reconnect(name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (a *App) handleTunnelStop(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := a.Tunnel.Stop(name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"stopped": name})
+}
+
+func (a *App) handleTunnelClean(w http.ResponseWriter, r *http.Request) {
+	removed, err := a.Tunnel.Clean()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
+}
+
+func (a *App) handleTunnelLog(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	txt, err := a.Tunnel.ReadLogTail(name, 120)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"log": txt})
+}
