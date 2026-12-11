@@ -1,0 +1,136 @@
+import type {
+  BackupRecord,
+  DoctorResponse,
+  EditPreviewResponse,
+  GitOverview,
+  GitSimulateResult,
+  HostOption,
+  SSHOverview,
+  SSHProbeResult,
+  SSHResolveResult,
+  TunnelInfo,
+} from '../types/api';
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `请求失败 (${res.status})`);
+  }
+  return data as T;
+}
+
+export const api = {
+  getDoctor: () => request<DoctorResponse>('/api/doctor'),
+  listBackups: () => request<{ backups: BackupRecord[] | null }>('/api/backups'),
+  restoreBackup: (id: string) =>
+    request<{ restored: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+
+  getGit: () => request<GitOverview>('/api/git'),
+  simulateGit: (input: string) =>
+    request<GitSimulateResult>('/api/git/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+    }),
+  updateGitGlobal: (payload: {
+    name: string;
+    email: string;
+    editor: string;
+    pull_rebase: string;
+    push_default: string;
+    commit_sign: boolean;
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/git/global', { method: 'POST', body: JSON.stringify(payload) }),
+  switchGitSigning: (payload: {
+    mode: string;
+    signing_key: string;
+    ssh_program?: string;
+    allowed_signers_file?: string;
+    sync_allowed_signers: boolean;
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/git/signing', { method: 'POST', body: JSON.stringify(payload) }),
+  upsertIncludeIf: (payload: {
+    original_condition?: string;
+    condition: string;
+    raw_path: string;
+    name: string;
+    email: string;
+    signing_key?: string;
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/git/includeif', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteIncludeIf: (condition: string, dry_run: boolean) =>
+    request<EditPreviewResponse>('/api/git/includeif', {
+      method: 'DELETE',
+      body: JSON.stringify({ condition, dry_run }),
+    }),
+  updateAllowedSigners: (payload: {
+    entries: { principal: string; key_type: string; public_key: string; comment?: string }[];
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/git/allowed-signers', { method: 'POST', body: JSON.stringify(payload) }),
+  setCredentialHelpers: (helpers: string[], dry_run: boolean) =>
+    request<EditPreviewResponse>('/api/git/credential-helpers', {
+      method: 'POST',
+      body: JSON.stringify({ helpers, dry_run }),
+    }),
+
+  getSSH: () => request<SSHOverview>('/api/ssh'),
+  resolveSSH: (alias: string) =>
+    request<SSHResolveResult>(`/api/ssh/resolve/${encodeURIComponent(alias)}`),
+  probeSSH: (alias: string) =>
+    request<SSHProbeResult>(`/api/ssh/probe/${encodeURIComponent(alias)}`, { method: 'POST' }),
+  upsertSSHHost: (payload: {
+    original_alias?: string;
+    original_file?: string;
+    target_file: string;
+    aliases: string[];
+    group?: string;
+    options: HostOption[];
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/ssh/hosts', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteSSHHost: (payload: { file: string; alias: string; dry_run: boolean }) =>
+    request<EditPreviewResponse>('/api/ssh/hosts', { method: 'DELETE', body: JSON.stringify(payload) }),
+  moveSSHHost: (payload: { from_file: string; to_file: string; alias: string; group?: string; dry_run: boolean }) =>
+    request<EditPreviewResponse>('/api/ssh/hosts/move', { method: 'POST', body: JSON.stringify(payload) }),
+  enableOrbStack: (target_file: string, dry_run: boolean) =>
+    request<EditPreviewResponse>('/api/ssh/enable-orbstack', {
+      method: 'POST',
+      body: JSON.stringify({ target_file, dry_run }),
+    }),
+  migrateLegacyLocal: (target_file: string, dry_run: boolean) =>
+    request<EditPreviewResponse>('/api/ssh/migrate-legacy-local', {
+      method: 'POST',
+      body: JSON.stringify({ target_file, dry_run }),
+    }),
+  cleanKnownHost: (host: string, port: string) =>
+    request<{ output: string }>('/api/ssh/known-hosts/clean', {
+      method: 'POST',
+      body: JSON.stringify({ host, port }),
+    }),
+
+  listTunnels: () => request<{ tunnels: TunnelInfo[] }>('/api/tunnels'),
+  startTunnel: (payload: {
+    name: string;
+    mode: 'local' | 'remote';
+    ssh_dest: string;
+    ssh_port?: string;
+    listen?: string;
+    target: string;
+    identity_file?: string;
+    jump_host?: string;
+    strict_host_key_checking?: string;
+    server_alive_interval?: number;
+    server_alive_count_max?: number;
+    verbose?: boolean;
+    dry_run: boolean;
+  }) => request<TunnelInfo>('/api/tunnels', { method: 'POST', body: JSON.stringify(payload) }),
+  reconnectTunnel: (name: string) =>
+    request<TunnelInfo>(`/api/tunnels/${encodeURIComponent(name)}/reconnect`, { method: 'POST' }),
+  stopTunnel: (name: string) =>
+    request<{ stopped: string }>(`/api/tunnels/${encodeURIComponent(name)}/stop`, { method: 'POST' }),
+  cleanTunnels: () => request<{ removed: number }>('/api/tunnels/clean', { method: 'POST' }),
+  getTunnelLog: (name: string) =>
+    request<{ log: string }>(`/api/tunnels/${encodeURIComponent(name)}/log`),
+};

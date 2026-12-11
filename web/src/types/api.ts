@@ -1,0 +1,221 @@
+export interface FileChange {
+  path: string;
+  display_path: string;
+  exists_before: boolean;
+  diff: string;
+}
+
+export interface EditPreviewResponse {
+  dry_run: boolean;
+  has_diff: boolean;
+  changes: FileChange[];
+  backup_id?: string;
+}
+
+export interface CheckItem {
+  id: string;
+  category: 'git' | 'ssh' | 'tunnel';
+  status: 'ok' | 'warn' | 'error';
+  title: string;
+  detail: string;
+  suggestion?: string;
+}
+
+export interface DoctorResponse {
+  report: {
+    counts: { ok: number; warn: number; error: number };
+    checks: CheckItem[];
+  };
+  paths: {
+    home_dir: string;
+    git_config: string;
+    git_allowed_signers: string;
+    ssh_config: string;
+    default_local_ssh_config: string;
+    init_local_ssh_config?: string;
+    init_shared_ssh_config?: string;
+    init_repo_root?: string;
+    tunnel_dir: string;
+    backup_dir: string;
+  };
+}
+
+export interface BackupRecord {
+  id: string;
+  summary: string;
+  created_at: string;
+  files: {
+    path: string;
+    display_path: string;
+    existed: boolean;
+  }[];
+}
+
+export interface UserIdentity {
+  name: string;
+  email: string;
+  signing_key: string;
+}
+
+export interface GitOverview {
+  global_user: UserIdentity;
+  core_settings: {
+    editor: string;
+    pull_rebase: string;
+    push_default: string;
+    excludes_file: string;
+  };
+  signing: {
+    mode: '1password' | 'local' | 'disabled' | 'custom';
+    commit_gpg_sign: boolean;
+    gpg_format: string;
+    ssh_program: string;
+    signing_key: string;
+    allowed_signers_file: string;
+    one_password_bin_ready: boolean;
+    one_password_sock_ready: boolean;
+    local_key_ready: boolean;
+    commented_one_pass_key?: string;
+  };
+  include_if_rules: {
+    condition: string;
+    raw_path: string;
+    path: string;
+    exists: boolean;
+    identity: UserIdentity;
+  }[];
+  allowed_signers: {
+    principal: string;
+    key_type: string;
+    public_key: string;
+    comment?: string;
+  }[];
+  credential_helpers: {
+    origin: string;
+    scope: string;
+    helper: string;
+  }[];
+  local_pub_keys: {
+    source: string;
+    value: string;
+    comment?: string;
+    file_path?: string;
+  }[];
+  one_password_keys: {
+    source: string;
+    value: string;
+    comment?: string;
+  }[];
+}
+
+export interface GitSimulateResult {
+  input: string;
+  mode: string;
+  remote_url?: string;
+  effective: UserIdentity;
+  commit_sign: boolean;
+  ssh_program: string;
+  sources: Record<string, string>;
+}
+
+export interface SSHIncludeEntry {
+  raw_path: string;
+  path: string;
+  exists: boolean;
+  layer: 'local' | 'shared';
+  tracked: boolean;
+  repo_root?: string;
+  label: string;
+  order: number;
+}
+
+export interface HostOption {
+  key: string;
+  value: string;
+}
+
+export interface HostEntry {
+  kind: 'host' | 'match';
+  header: string;
+  aliases: string[];
+  primary_alias: string;
+  file: string;
+  display_file: string;
+  layer: 'local' | 'shared';
+  tracked: boolean;
+  group?: string;
+  host_name?: string;
+  user?: string;
+  port?: string;
+  forward_agent?: string;
+  identity_file?: string;
+  identity_agent?: string;
+  proxy_jump?: string;
+  options: HostOption[];
+  overridden_by?: string;
+}
+
+export interface SSHOverview {
+  wrapper_path: string;
+  default_local_file: string;
+  includes: SSHIncludeEntry[];
+  hosts: HostEntry[];
+  orphan_files: {
+    path: string;
+    display_path: string;
+    kind: 'legacy_local' | 'orbstack';
+    summary: string;
+    preview: string;
+  }[];
+  one_password_agent: {
+    one_password_sock: string;
+    one_password_up: boolean;
+    active_in_config: boolean;
+    ssh_auth_sock?: string;
+  };
+  public_keys: string[];
+}
+
+export interface SSHResolveResult {
+  alias: string;
+  hostname: string;
+  user: string;
+  port: string;
+  identity_file: string[];
+  identity_agent: string;
+  forward_agent: string;
+  proxy_jump: string;
+  server_alive_interval: string;
+  effective: Record<string, string>;
+}
+
+export interface SSHProbeResult {
+  alias: string;
+  resolved_to: string;
+  tcp_reachable: boolean;
+  tcp_millis: number;
+  ssh_auth_ok: boolean;
+  known_host_ok: boolean;
+  message: string;
+}
+
+export interface TunnelInfo {
+  name: string;
+  status: 'running' | 'stale' | 'preview';
+  mode: 'local' | 'remote';
+  ssh_dest: string;
+  ssh_port?: string;
+  listen: string;
+  target: string;
+  flow: string;
+  log_file: string;
+  log_exists: boolean;
+  identity_file?: string;
+  jump_host?: string;
+  strict_host_key_checking?: string;
+  server_alive_interval?: string;
+  server_alive_count_max?: string;
+  verbose: boolean;
+  started_at?: string;
+  command_preview: string;
+}
