@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Copy,
   Download,
+  Eye,
   FileCode2,
   FolderOpen,
   Network,
@@ -80,8 +81,11 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
 
   // Port mapping state
   const [pmCfg, setPmCfg] = useState<ROSPortMappingConfig>(emptyPortMappingConfig);
+  const [selectedRows, setSelectedRows] = useState<number[]>([]);
+  const [includeCleanupHeader, setIncludeCleanupHeader] = useState(true);
   const [pmScript, setPmScript] = useState('');
   const [pmRuleCount, setPmRuleCount] = useState(0);
+  const [previewModal, setPreviewModal] = useState<{ title: string; script: string } | null>(null);
 
   // Setup state
   const [setupCfg, setSetupCfg] = useState<ROSSetupConfig>(emptySetupConfig);
@@ -89,15 +93,18 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   const [showRawModal, setShowRawModal] = useState(false);
 
   const applyOverview = (ov: ROSOverview) => {
+    const mappings = ov.port_mapping?.mappings || [];
     setLoadedOverview(ov);
     setConfigPathInput(ov.config_path);
     setPmCfg({
       ...emptyPortMappingConfig,
       ...ov.port_mapping,
-      mappings: ov.port_mapping?.mappings || [],
+      mappings,
     });
+    setSelectedRows(mappings.map((_, idx) => idx));
+    setIncludeCleanupHeader(true);
     setPmScript(ov.port_mapping_script || '');
-    setPmRuleCount(ov.port_mapping?.mappings?.length || 0);
+    setPmRuleCount(mappings.length);
     setSetupCfg({
       ...emptySetupConfig,
       ...ov.setup,
@@ -129,14 +136,43 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     }
   };
 
-  const handleGeneratePortMapping = async () => {
+  const handleGeneratePortMapping = async (overrideHeader?: boolean) => {
+    const chosen = pmCfg.mappings.filter((_, idx) => selectedRows.includes(idx));
+    if (chosen.length === 0) {
+      onNotify('error', '请至少勾选一条端口映射条目');
+      return;
+    }
+    const useHeader = overrideHeader ?? includeCleanupHeader;
     try {
       const res = await api.generateROSPortMapping({
-        port_mapping: pmCfg,
+        include_header: useHeader,
+        port_mapping: {
+          ...pmCfg,
+          mappings: chosen,
+        },
       });
       setPmScript(res.script);
       setPmRuleCount(res.rule_count);
-      onNotify('ok', `已生成 ${res.rule_count} 条端口映射规则`);
+      onNotify('ok', `已生成 ${res.rule_count} 条选中映射的 NAT 脚本`);
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    }
+  };
+
+  const handlePreviewSingleRow = async (row: ROSPortMapping, idx: number) => {
+    try {
+      const res = await api.generateROSPortMapping({
+        include_header: false,
+        port_mapping: {
+          ...pmCfg,
+          mappings: [row],
+        },
+      });
+      const label = row.comment?.trim() || `${row.protocol}:${row.dst_port} -> ${row.to_addresses}`;
+      setPreviewModal({
+        title: `#${idx + 1} ${label}`,
+        script: res.script.trim(),
+      });
     } catch (err) {
       onNotify('error', (err as Error).message);
     }
@@ -184,20 +220,24 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   };
 
   const addMappingRow = () => {
-    setPmCfg((prev) => ({
-      ...prev,
-      mappings: [
-        ...prev.mappings,
-        {
-          protocol: 'tcp',
-          dst_port: '',
-          to_addresses: '',
-          to_ports: '',
-          comment: '',
-          src_address: '',
-        },
-      ],
-    }));
+    setPmCfg((prev) => {
+      const nextIdx = prev.mappings.length;
+      setSelectedRows((sel) => [...sel, nextIdx]);
+      return {
+        ...prev,
+        mappings: [
+          ...prev.mappings,
+          {
+            protocol: 'tcp',
+            dst_port: '',
+            to_addresses: '',
+            to_ports: '',
+            comment: '',
+            src_address: '',
+          },
+        ],
+      };
+    });
   };
 
   const updateMappingRow = (index: number, field: keyof ROSPortMapping, value: string) => {
@@ -212,6 +252,27 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
       ...prev,
       mappings: prev.mappings.filter((_, idx) => idx !== index),
     }));
+    setSelectedRows((prev) =>
+      prev.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i)),
+    );
+  };
+
+  const toggleRow = (index: number) => {
+    setSelectedRows((prev) => {
+      const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index];
+      setIncludeCleanupHeader(next.length === pmCfg.mappings.length);
+      return next;
+    });
+  };
+
+  const toggleAllRows = () => {
+    if (selectedRows.length === pmCfg.mappings.length) {
+      setSelectedRows([]);
+      setIncludeCleanupHeader(false);
+    } else {
+      setSelectedRows(pmCfg.mappings.map((_, idx) => idx));
+      setIncludeCleanupHeader(true);
+    }
   };
 
   const activeOverview = loadedOverview || ros;
@@ -334,7 +395,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  生成 NAT 规则脚本
+                  生成 NAT 脚本 ({selectedRows.length}/{pmCfg.mappings.length})
                 </button>
               </div>
             </div>
@@ -408,24 +469,66 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
 
           {/* Mappings table */}
           <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-100">
-                  端口映射条目 ({pmCfg.mappings.length})
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold text-slate-100">
+                    端口映射条目 ({pmCfg.mappings.length})
+                  </h2>
+                  {pmCfg.mappings.length > 0 && (
+                    <StatusBadge tone={selectedRows.length > 0 ? 'info' : 'warn'}>
+                      已选 {selectedRows.length} / {pmCfg.mappings.length}
+                    </StatusBadge>
+                  )}
+                </div>
                 <p className="text-xs text-slate-400">
-                  目标端口留空时默认与外网端口一致；多端口（含 <code className="text-slate-300">,</code> 或{' '}
-                  <code className="text-slate-300">-</code>）自动省略 <code className="text-slate-300">to-ports</code>
+                  勾选多条可批量生成下方脚本；点每行右侧「预览」可弹窗查看单条规则。多端口（含{' '}
+                  <code className="text-slate-300">,</code> 或 <code className="text-slate-300">-</code>
+                  ）自动省略 <code className="text-slate-300">to-ports</code>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={addMappingRow}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                新增映射
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {pmCfg.mappings.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRows(pmCfg.mappings.map((_, idx) => idx));
+                        setIncludeCleanupHeader(true);
+                      }}
+                      className="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                    >
+                      全选
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRows([]);
+                        setIncludeCleanupHeader(false);
+                      }}
+                      className="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                    >
+                      清空选择
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleGeneratePortMapping()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      生成已选 ({selectedRows.length})
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={addMappingRow}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新增映射
+                </button>
+              </div>
             </div>
 
             {pmCfg.mappings.length === 0 ? (
@@ -437,6 +540,18 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="w-8 pb-2 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={
+                            pmCfg.mappings.length > 0 &&
+                            selectedRows.length === pmCfg.mappings.length
+                          }
+                          onChange={toggleAllRows}
+                          className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                          title="全选 / 取消全选"
+                        />
+                      </th>
                       <th className="pb-2 pr-2 font-medium">协议</th>
                       <th className="pb-2 pr-2 font-medium">外网端口</th>
                       <th className="pb-2 pr-2 font-medium">内网 IP</th>
@@ -447,73 +562,95 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {pmCfg.mappings.map((row, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2 pr-2">
-                          <Select
-                            size="sm"
-                            mono
-                            className="w-20"
-                            value={row.protocol}
-                            onChange={(val) => updateMappingRow(idx, 'protocol', val)}
-                            options={[
-                              { value: 'tcp', label: 'tcp' },
-                              { value: 'udp', label: 'udp' },
-                            ]}
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            value={row.dst_port}
-                            onChange={(e) => updateMappingRow(idx, 'dst_port', e.target.value)}
-                            placeholder="2200 或 50000-51000"
-                            className="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            value={row.to_addresses}
-                            onChange={(e) => updateMappingRow(idx, 'to_addresses', e.target.value)}
-                            placeholder="10.1.1.33"
-                            className="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            value={row.to_ports}
-                            onChange={(e) => updateMappingRow(idx, 'to_ports', e.target.value)}
-                            placeholder="同外网端口"
-                            className="w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            value={row.comment}
-                            onChange={(e) => updateMappingRow(idx, 'comment', e.target.value)}
-                            placeholder="例如 socks33 ssh"
-                            className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100"
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            value={row.src_address}
-                            onChange={(e) => updateMappingRow(idx, 'src_address', e.target.value)}
-                            placeholder="可选限制来源 IP"
-                            className="w-36 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
-                          />
-                        </td>
-                        <td className="py-2 text-right">
-                          <button
-                            type="button"
-                            onClick={() => removeMappingRow(idx)}
-                            className="rounded p-1.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
-                            title="删除此条映射"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {pmCfg.mappings.map((row, idx) => {
+                      const isChecked = selectedRows.includes(idx);
+                      return (
+                        <tr key={idx} className={isChecked ? '' : 'opacity-60'}>
+                          <td className="py-2 pr-2">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleRow(idx)}
+                              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <Select
+                              size="sm"
+                              mono
+                              className="w-20"
+                              value={row.protocol}
+                              onChange={(val) => updateMappingRow(idx, 'protocol', val)}
+                              options={[
+                                { value: 'tcp', label: 'tcp' },
+                                { value: 'udp', label: 'udp' },
+                              ]}
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <input
+                              value={row.dst_port}
+                              onChange={(e) => updateMappingRow(idx, 'dst_port', e.target.value)}
+                              placeholder="2200 或 50000-51000"
+                              className="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <input
+                              value={row.to_addresses}
+                              onChange={(e) => updateMappingRow(idx, 'to_addresses', e.target.value)}
+                              placeholder="10.1.1.33"
+                              className="w-32 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <input
+                              value={row.to_ports}
+                              onChange={(e) => updateMappingRow(idx, 'to_ports', e.target.value)}
+                              placeholder="同外网端口"
+                              className="w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <input
+                              value={row.comment}
+                              onChange={(e) => updateMappingRow(idx, 'comment', e.target.value)}
+                              placeholder="例如 socks33 ssh"
+                              className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100"
+                            />
+                          </td>
+                          <td className="py-2 pr-2">
+                            <input
+                              value={row.src_address}
+                              onChange={(e) => updateMappingRow(idx, 'src_address', e.target.value)}
+                              placeholder="可选限制来源 IP"
+                              className="w-36 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
+                            />
+                          </td>
+                          <td className="py-2 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handlePreviewSingleRow(row, idx)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                                title="弹窗预览单条 NAT 脚本"
+                              >
+                                <Eye className="h-3 w-3 text-sky-400" />
+                                预览
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeMappingRow(idx)}
+                                className="rounded p-1.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                                title="删除此条映射"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -529,26 +666,43 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                   生成的 NAT 脚本（{pmRuleCount} 组映射）
                 </h2>
               </div>
-              {pmScript && (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopy(pmScript, 'NAT 规则脚本')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    复制脚本
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadText('port-mapping.rsc', pmScript)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载 .rsc
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={includeCleanupHeader}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIncludeCleanupHeader(next);
+                      if (selectedRows.length > 0) {
+                        void handleGeneratePortMapping(next);
+                      }
+                    }}
+                    className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                  />
+                  包含清空旧规则头部
+                </label>
+                {pmScript && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(pmScript, 'NAT 规则脚本')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      复制脚本
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadText('port-mapping.rsc', pmScript)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      下载 .rsc
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             {activeOverview?.script_error && !pmScript ? (
@@ -806,6 +960,41 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {previewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <FileCode2 className="h-4 w-4 text-sky-400" />
+                <span className="text-sm font-semibold text-slate-100">
+                  单条 NAT 脚本预览 · {previewModal.title}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(previewModal.script, '单条 NAT 脚本')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  <Copy className="h-3 w-3" />
+                  复制
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewModal(null)}
+                  className="rounded px-2.5 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+            <pre className="flex-1 overflow-auto p-4 font-mono text-xs leading-6 text-slate-200">
+              {previewModal.script}
+            </pre>
+          </div>
         </div>
       )}
 

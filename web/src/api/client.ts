@@ -146,6 +146,7 @@ export const api = {
   generateROSPortMapping: (payload: {
     config_path?: string;
     from_file?: boolean;
+    include_header?: boolean;
     port_mapping: ROSPortMappingConfig;
   }) =>
     request<ROSPortMappingResult>('/api/ros/port-mapping', {

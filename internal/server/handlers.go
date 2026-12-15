@@ -340,13 +340,18 @@ func (a *App) handleROSOverview(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ConfigPath  string                 `json:"config_path,omitempty"`
-		FromFile    bool                   `json:"from_file,omitempty"`
-		PortMapping ros.PortMappingConfig  `json:"port_mapping"`
+		ConfigPath    string                `json:"config_path,omitempty"`
+		FromFile      bool                  `json:"from_file,omitempty"`
+		IncludeHeader *bool                 `json:"include_header,omitempty"`
+		PortMapping   ros.PortMappingConfig `json:"port_mapping"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	includeHeader := true
+	if req.IncludeHeader != nil {
+		includeHeader = *req.IncludeHeader
 	}
 	var (
 		res *ros.PortMappingResult
@@ -355,7 +360,7 @@ func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
 	if req.FromFile {
 		res, err = a.ROS.GeneratePortMappingFromFile(req.ConfigPath)
 	} else {
-		res, err = ros.GeneratePortMapping(req.PortMapping)
+		res, err = ros.GeneratePortMappingWithOptions(req.PortMapping, includeHeader)
 	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

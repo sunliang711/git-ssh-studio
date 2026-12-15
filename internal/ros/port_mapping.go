@@ -15,6 +15,11 @@ const portMappingCleanupHeader = `use the forllowing to remove all rules(numbers
 
 // GeneratePortMapping produces the RouterOS NAT rules script equivalent to portMapping.sh.
 func GeneratePortMapping(cfg PortMappingConfig) (*PortMappingResult, error) {
+	return GeneratePortMappingWithOptions(cfg, true)
+}
+
+// GeneratePortMappingWithOptions produces NAT rules with an optional cleanup header.
+func GeneratePortMappingWithOptions(cfg PortMappingConfig, includeHeader bool) (*PortMappingResult, error) {
 	subnet := strings.TrimSpace(cfg.Subnet)
 	bridge := strings.TrimSpace(cfg.Bridge)
 	addressList := strings.TrimSpace(cfg.AddressList)
@@ -31,7 +36,9 @@ func GeneratePortMapping(cfg PortMappingConfig) (*PortMappingResult, error) {
 	}
 
 	var b strings.Builder
-	b.WriteString(portMappingCleanupHeader)
+	if includeHeader {
+		b.WriteString(portMappingCleanupHeader)
+	}
 
 	for i, m := range cfg.Mappings {
 		protocol := strings.TrimSpace(m.Protocol)

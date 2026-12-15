@@ -67,6 +67,20 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	if strings.Contains(res.Script, `chain=srcnat action=masquerade protocol=tcp src-address=47.92.194.5`) {
 		t.Fatalf("src-address should not replace subnet on srcnat:\n%s", res.Script)
 	}
+
+	// Single-rule preview without cleanup header.
+	singleCfg := parsed.PortMapping
+	singleCfg.Mappings = parsed.PortMapping.Mappings[1:2]
+	singleRes, err := GeneratePortMappingWithOptions(singleCfg, false)
+	if err != nil {
+		t.Fatalf("GeneratePortMappingWithOptions(false) failed: %v", err)
+	}
+	if strings.Contains(singleRes.Script, `/ip firewall nat remove`) {
+		t.Fatalf("single-rule preview without header should not emit remove snippet:\n%s", singleRes.Script)
+	}
+	if !strings.Contains(singleRes.Script, `comment="socks33 ssh"`) {
+		t.Fatalf("single-rule preview missing rule:\n%s", singleRes.Script)
+	}
 }
 
 func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
