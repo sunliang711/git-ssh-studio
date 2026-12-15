@@ -3,6 +3,7 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"git-ssh-studio/internal/gitcfg"
@@ -64,6 +65,9 @@ func TestDoctorDetectsRealPatterns(t *testing.T) {
 	foundOrphanWarn := false
 	for _, c := range rep.Checks {
 		if c.ID == "git-includeif-wildmatch" && c.Status == "warn" {
+			if !strings.Contains(c.Suggestion, ":*/**") {
+				t.Fatalf("expected :*/** suggestion, got %q", c.Suggestion)
+			}
 			foundWildmatchWarn = true
 		}
 		if c.ID == "ssh-orphan-legacy_local" && c.Status == "warn" {

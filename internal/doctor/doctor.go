@@ -160,7 +160,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			Status:     "warn",
 			Title:      fmt.Sprintf("发现 %d 条 Git includeIf 匹配规则可能不生效", len(brokenRules)),
 			Detail:     strings.Join(brokenRules, "；") + " — 在 Git wildmatch 规则中，冒号后的 `**` 没有前置 `/` 时不会跨斜杠匹配 `org/repo.git`",
-			Suggestion: "在 Git 页面将该条件改为 `git@域名:**/**`（或 `git@域名:*/*`），并用模拟器验证",
+			Suggestion: "在 Git 页面将该条件改为 `git@域名:*/**`，并用模拟器验证",
 		})
 	} else {
 		add(CheckItem{

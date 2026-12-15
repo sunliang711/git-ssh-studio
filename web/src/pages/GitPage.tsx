@@ -110,7 +110,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
       setRuleKey(rule.identity.signing_key);
     } else {
       setOrigCond('');
-      setCond('hasconfig:remote.*.url:git@example.com:**/**');
+      setCond('hasconfig:remote.*.url:git@example.com:*/**');
       setRawPath('.gitconfig-custom');
       setRuleName('');
       setRuleEmail('');
@@ -138,7 +138,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
   };
 
   const handleFixWildmatchRule = (rule: GitOverview['include_if_rules'][number]) => {
-    const fixedCond = rule.condition.replace(/:\*\*$/, ':**/**');
+    const fixedCond = rule.condition.replace(/:\*\*$/, ':*/**');
     const payload = {
       original_condition: rule.condition,
       condition: fixedCond,
@@ -148,7 +148,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
       signing_key: rule.identity.signing_key,
     };
     onRequestDiff(
-      '修复 Git wildmatch 规则（补充 /**）',
+      '修复 Git wildmatch 规则（改为 :*/**）',
       () => api.upsertIncludeIf({ ...payload, dry_run: true }),
       () => api.upsertIncludeIf({ ...payload, dry_run: false }),
     );
@@ -394,7 +394,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
                       className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300 hover:bg-amber-500/20"
                     >
                       <Wrench className="h-3 w-3" />
-                      修为 :**/**
+                      修为 :*/**
                     </button>
                   )}
                   <button
