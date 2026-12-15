@@ -57,6 +57,45 @@ export interface UserIdentity {
   signing_key: string;
 }
 
+export interface GitConfigEntry {
+  section: string;
+  subsection?: string;
+  key: string;
+  value: string;
+}
+
+export interface GitConfigFileSnapshot {
+  path: string;
+  display_path: string;
+  exists: boolean;
+  entries: GitConfigEntry[];
+}
+
+export interface GitConfigOp {
+  action: 'set' | 'delete' | 'replace_all';
+  section: string;
+  subsection?: string;
+  key: string;
+  value?: string;
+  values?: string[];
+}
+
+export interface GitIncludeRule {
+  raw_path: string;
+  path: string;
+  exists: boolean;
+  config: GitConfigFileSnapshot;
+}
+
+export interface GitIncludeIfRule {
+  condition: string;
+  raw_path: string;
+  path: string;
+  exists: boolean;
+  identity: UserIdentity;
+  config: GitConfigFileSnapshot;
+}
+
 export interface GitOverview {
   global_user: UserIdentity;
   core_settings: {
@@ -66,10 +105,12 @@ export interface GitOverview {
     excludes_file: string;
   };
   signing: {
-    mode: '1password' | 'local' | 'disabled' | 'custom';
+    mode: '1password' | 'local' | 'gpg' | 'disabled' | 'custom';
     commit_gpg_sign: boolean;
+    tag_gpg_sign: boolean;
     gpg_format: string;
     ssh_program: string;
+    gpg_program?: string;
     signing_key: string;
     allowed_signers_file: string;
     one_password_bin_ready: boolean;
@@ -77,13 +118,9 @@ export interface GitOverview {
     local_key_ready: boolean;
     commented_one_pass_key?: string;
   };
-  include_if_rules: {
-    condition: string;
-    raw_path: string;
-    path: string;
-    exists: boolean;
-    identity: UserIdentity;
-  }[];
+  global_config: GitConfigFileSnapshot;
+  include_rules: GitIncludeRule[];
+  include_if_rules: GitIncludeIfRule[];
   allowed_signers: {
     principal: string;
     key_type: string;
@@ -100,11 +137,13 @@ export interface GitOverview {
     value: string;
     comment?: string;
     file_path?: string;
+    public_key_line?: string;
   }[];
   one_password_keys: {
     source: string;
     value: string;
     comment?: string;
+    public_key_line?: string;
   }[];
 }
 

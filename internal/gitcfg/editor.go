@@ -30,11 +30,14 @@ type GlobalUpdateRequest struct {
 	DryRun      bool   `json:"dry_run"`
 }
 
-// SwitchSigningRequest toggles SSH commit signing between 1Password and local key modes.
+// SwitchSigningRequest toggles commit/tag signing between 1Password, local SSH, GPG, and disabled modes.
 type SwitchSigningRequest struct {
-	Mode               string `json:"mode"` // "1password", "local", "disabled"
+	TargetFile         string `json:"target_file,omitempty"`
+	Mode               string `json:"mode"` // "1password", "local", "gpg", "disabled"
 	SigningKey         string `json:"signing_key"`
 	SSHProgram         string `json:"ssh_program,omitempty"`
+	GPGProgram         string `json:"gpg_program,omitempty"`
+	TagGpgSign         *bool  `json:"tag_gpg_sign,omitempty"`
 	AllowedSignersFile string `json:"allowed_signers_file,omitempty"`
 	SyncAllowedSigners bool   `json:"sync_allowed_signers"`
 	DryRun             bool   `json:"dry_run"`
@@ -45,16 +48,17 @@ type IncludeIfRequest struct {
 	OriginalCondition string `json:"original_condition,omitempty"`
 	Condition         string `json:"condition"`
 	RawPath           string `json:"raw_path"`
-	Name              string `json:"name"`
-	Email             string `json:"email"`
+	Name              string `json:"name,omitempty"`
+	Email             string `json:"email,omitempty"`
 	SigningKey        string `json:"signing_key,omitempty"`
 	DryRun            bool   `json:"dry_run"`
 }
 
 // AllowedSignersRequest replaces the managed entries of allowed_signers.
 type AllowedSignersRequest struct {
-	Entries []AllowedSigner `json:"entries"`
-	DryRun  bool            `json:"dry_run"`
+	FilePath string          `json:"file_path,omitempty"`
+	Entries  []AllowedSigner `json:"entries"`
+	DryRun   bool            `json:"dry_run"`
 }
 
 // CredentialHelpersRequest updates global credential.helper lines in ~/.gitconfig.
@@ -96,9 +100,13 @@ func (e *Editor) UpdateGlobal(req GlobalUpdateRequest) (*EditPreviewResponse, er
 	return e.commitChanges("更新 Git 全局配置", []safefs.FileChange{chg}, req.DryRun, e.verifyGitConfig(e.Paths.GitConfig))
 }
 
-// SwitchSigning switches commit signing between 1Password, local SSH key, and disabled.
+// SwitchSigning switches commit/tag signing between 1Password, local SSH key, GPG, and disabled.
 func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, error) {
-	orig, err := readOrEmpty(e.Paths.GitConfig)
+	targetAbs, mode, err := e.resolveWritableGitConfig(req.TargetFile)
+	if err != nil {
+		return nil, err
+	}
+	orig, err := readOrEmpty(targetAbs)
 	if err != nil {
 		return nil, err
 	}
@@ -127,10 +135,27 @@ func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, 
 		updated = upsertIniKey(updated, "gpg", "format", "ssh")
 		updated = upsertIniKey(updated, "user", "signingkey", key)
 		updated = commentOrDeleteIniKey(updated, `gpg "ssh"`, "program", true)
+	case "gpg":
+		updated = upsertIniKey(orig, "commit", "gpgsign", "true")
+		updated = deleteIniKeyPruningEmpty(updated, "gpg", "format")
+		if key := strings.TrimSpace(req.SigningKey); key != "" {
+			updated = upsertIniKey(updated, "user", "signingkey", key)
+		}
+		if prog := strings.TrimSpace(req.GPGProgram); prog != "" {
+			updated = upsertIniKey(updated, "gpg", "program", prog)
+		}
 	case "disabled":
 		updated = upsertIniKey(orig, "commit", "gpgsign", "false")
 	default:
 		return nil, fmt.Errorf("不支持的签名模式: %q", req.Mode)
+	}
+
+	if req.TagGpgSign != nil {
+		tagVal := "false"
+		if *req.TagGpgSign {
+			tagVal = "true"
+		}
+		updated = upsertIniKey(updated, "tag", "gpgsign", tagVal)
 	}
 
 	allowedFile := strings.TrimSpace(req.AllowedSignersFile)
@@ -146,13 +171,13 @@ func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, 
 	}
 
 	changes := make([]safefs.FileChange, 0, 2)
-	chg, err := e.SafeFS.BuildChange(e.Paths.GitConfig, e.Paths.CollapseHome(e.Paths.GitConfig), updated, 0o600)
+	chg, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updated, mode)
 	if err != nil {
 		return nil, err
 	}
 	changes = append(changes, chg)
 
-	if req.SyncAllowedSigners && req.Mode != "disabled" {
+	if req.SyncAllowedSigners && (req.Mode == "1password" || req.Mode == "local") {
 		pubLine, err := e.resolvePublicKeyLine(req.Mode, req.SigningKey)
 		if err == nil && pubLine != "" {
 			resolvedAllowed := e.Paths.ExpandHome(allowedFile)
@@ -166,7 +191,7 @@ func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, 
 		}
 	}
 
-	return e.commitChanges("切换 Git 提交签名模式为 "+req.Mode, changes, req.DryRun, e.verifyGitConfig(e.Paths.GitConfig))
+	return e.commitChanges("切换 Git 提交签名模式为 "+req.Mode, changes, req.DryRun, e.verifyGitConfig(targetAbs))
 }
 
 // UpsertIncludeIf adds or updates an [includeIf] block and its target profile file.
@@ -175,9 +200,6 @@ func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, er
 	rawPath := strings.TrimSpace(req.RawPath)
 	if cond == "" || rawPath == "" {
 		return nil, errors.New("条件 (condition) 和目标路径 (path) 不能为空")
-	}
-	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Email) == "" {
-		return nil, errors.New("身份 name 和 email 不能为空")
 	}
 
 	origMain, err := readOrEmpty(e.Paths.GitConfig)
@@ -190,37 +212,51 @@ func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, er
 	}
 	updatedMain = upsertIniKey(updatedMain, fmt.Sprintf(`includeIf "%s"`, cond), "path", rawPath)
 
-	targetAbs := e.Paths.ExpandHome(rawPath)
-	if !filepath.IsAbs(targetAbs) {
-		targetAbs = filepath.Join(filepath.Dir(e.Paths.GitConfig), targetAbs)
+	targetAbs, targetMode, err := e.resolveWritableGitConfig(rawPath)
+	if err != nil {
+		return nil, err
 	}
-	targetAbs = filepath.Clean(targetAbs)
 
 	origTarget, err := readOrEmpty(targetAbs)
 	if err != nil {
 		return nil, err
 	}
-	updatedTarget := upsertIniKey(origTarget, "user", "name", strings.TrimSpace(req.Name))
-	updatedTarget = upsertIniKey(updatedTarget, "user", "email", strings.TrimSpace(req.Email))
-	if strings.TrimSpace(req.SigningKey) != "" {
-		updatedTarget = upsertIniKey(updatedTarget, "user", "signingkey", strings.TrimSpace(req.SigningKey))
-	} else {
+	updatedTarget := origTarget
+	if name := strings.TrimSpace(req.Name); name != "" {
+		updatedTarget = upsertIniKey(updatedTarget, "user", "name", name)
+	}
+	if email := strings.TrimSpace(req.Email); email != "" {
+		updatedTarget = upsertIniKey(updatedTarget, "user", "email", email)
+	}
+	if key := strings.TrimSpace(req.SigningKey); key != "" {
+		updatedTarget = upsertIniKey(updatedTarget, "user", "signingkey", key)
+	} else if req.OriginalCondition != "" && (req.Name != "" || req.Email != "") {
 		updatedTarget = commentOrDeleteIniKey(updatedTarget, "user", "signingkey", false)
 	}
 
+	changes := make([]safefs.FileChange, 0, 2)
 	cMain, err := e.SafeFS.BuildChange(e.Paths.GitConfig, e.Paths.CollapseHome(e.Paths.GitConfig), updatedMain, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	cTarget, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updatedTarget, 0o644)
-	if err != nil {
-		return nil, err
+	changes = append(changes, cMain)
+
+	targetExists := fileExists(targetAbs)
+	if updatedTarget != origTarget || !targetExists {
+		cTarget, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updatedTarget, targetMode)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, cTarget)
 	}
-	return e.commitChanges("更新 Git includeIf 规则: "+cond, []safefs.FileChange{cMain, cTarget}, req.DryRun, func() error {
+	return e.commitChanges("更新 Git includeIf 规则: "+cond, changes, req.DryRun, func() error {
 		if err := e.verifyGitConfig(e.Paths.GitConfig)(); err != nil {
 			return err
 		}
-		return e.verifyGitConfig(targetAbs)()
+		if fileExists(targetAbs) {
+			return e.verifyGitConfig(targetAbs)()
+		}
+		return nil
 	})
 }
 
@@ -248,9 +284,21 @@ func (e *Editor) UpdateAllowedSigners(req AllowedSignersRequest) (*EditPreviewRe
 	if err != nil {
 		return nil, err
 	}
-	target := ov.Signing.AllowedSignersFile
-	if target == "" {
-		target = e.Paths.GitAllowedSigners
+	target := strings.TrimSpace(req.FilePath)
+	if target != "" {
+		target = filepath.Clean(e.Paths.ExpandHome(target))
+		if e.Paths.IsSensitivePath(target) {
+			return nil, fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(target))
+		}
+		relHome, err := filepath.Rel(e.Paths.HomeDir, target)
+		if err != nil || relHome == ".." || strings.HasPrefix(relHome, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("allowed_signers 路径必须在用户主目录下: %s", target)
+		}
+	} else {
+		target = ov.Signing.AllowedSignersFile
+		if target == "" {
+			target = e.Paths.GitAllowedSigners
+		}
 	}
 	var sb strings.Builder
 	for _, entry := range req.Entries {

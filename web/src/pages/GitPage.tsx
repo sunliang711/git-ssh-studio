@@ -1,9 +1,36 @@
-import React, { useEffect, useState } from 'react';
-import { KeyRound, Plus, Save, Trash2, Wrench } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, FileCode2, Plus, Search, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
-import type { EditPreviewResponse, GitOverview } from '../types/api';
-import { Select } from '../components/Select';
+import type {
+  EditPreviewResponse,
+  GitConfigFileSnapshot,
+  GitConfigOp,
+  GitOverview,
+} from '../types/api';
 import { StatusBadge } from '../components/StatusBadge';
+import { AllowedSignersCard } from '../components/git/AllowedSignersCard';
+import {
+  AliasCard,
+  SafeDirectoryCard,
+  UrlRewriteCard,
+} from '../components/git/CommonListCards';
+import {
+  CredentialCard,
+  CustomEntriesCard,
+} from '../components/git/CredentialAndCustomCards';
+import { IncludesModuleCard } from '../components/git/IncludesModuleCard';
+import { KeyValueModuleCard } from '../components/git/KeyValueModuleCard';
+import { ModulePickerModal } from '../components/git/ModulePickerModal';
+import { NetworkModuleCard } from '../components/git/NetworkModuleCard';
+import { SigningModuleCard } from '../components/git/SigningModuleCard';
+import { SimulatorModal } from '../components/git/SimulatorModal';
+import {
+  detectModulesFromEntries,
+  getCustomEntries,
+  getModuleDef,
+  GIT_MODULES,
+  type GitModuleId,
+} from '../components/git/catalog';
 
 interface GitPageProps {
   git: GitOverview | null;
@@ -15,544 +42,512 @@ interface GitPageProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
+interface TargetFileOption {
+  path: string;
+  label: string;
+  displayPath: string;
+  isGlobal: boolean;
+  reasons: string[];
+  snapshot: GitConfigFileSnapshot;
+}
+
 export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }) => {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [editor, setEditor] = useState('vim');
-  const [pullRebase, setPullRebase] = useState('false');
-  const [pushDefault, setPushDefault] = useState('simple');
-  const [commitSign, setCommitSign] = useState(true);
+  const [selectedFile, setSelectedFile] = useState<string>('');
+  const [manualModules, setManualModules] = useState<GitModuleId[]>([]);
+  const [hiddenModules, setHiddenModules] = useState<GitModuleId[]>([]);
+  const [initialFieldsMap, setInitialFieldsMap] = useState<Partial<Record<GitModuleId, string[]>>>({});
 
-  const [signKey, setSignKey] = useState('');
-  const [syncSigners, setSyncSigners] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [simOpen, setSimOpen] = useState(false);
 
-  const [showRuleForm, setShowRuleForm] = useState(false);
-  const [origCond, setOrigCond] = useState('');
-  const [cond, setCond] = useState('');
-  const [rawPath, setRawPath] = useState('');
-  const [ruleName, setRuleName] = useState('');
-  const [ruleEmail, setRuleEmail] = useState('');
-  const [ruleKey, setRuleKey] = useState('');
+  const fileOptions = useMemo<TargetFileOption[]>(() => {
+    if (!git) return [];
+    const globalSnap: GitConfigFileSnapshot = git.global_config || {
+      path: '~/.gitconfig',
+      display_path: '~/.gitconfig',
+      exists: true,
+      entries: [],
+    };
+    const map = new Map<string, TargetFileOption>();
+    map.set(globalSnap.path, {
+      path: globalSnap.path,
+      label: '~/.gitconfig',
+      displayPath: globalSnap.display_path,
+      isGlobal: true,
+      reasons: ['全局主配置'],
+      snapshot: globalSnap,
+    });
 
-  useEffect(() => {
-    if (!git) return;
-    setName(git.global_user.name || '');
-    setEmail(git.global_user.email || '');
-    setEditor(git.core_settings.editor || 'vim');
-    setPullRebase(git.core_settings.pull_rebase || 'false');
-    setPushDefault(git.core_settings.push_default || 'simple');
-    setCommitSign(git.signing.commit_gpg_sign);
-
-    if (git.signing.mode === '1password') {
-      setSignKey(git.signing.signing_key || git.one_password_keys[0]?.value || '');
-    } else if (git.signing.mode === 'disabled') {
-      setSignKey(git.signing.signing_key || '~/.ssh/id_ed25519');
-    } else {
-      setSignKey(git.signing.signing_key || '~/.ssh/id_ed25519');
+    for (const r of git.include_rules || []) {
+      const existing = map.get(r.path);
+      if (existing) {
+        existing.reasons.push(`include: ${r.raw_path}`);
+      } else {
+        map.set(r.path, {
+          path: r.path,
+          label: r.raw_path,
+          displayPath: r.config?.display_path || r.raw_path,
+          isGlobal: false,
+          reasons: ['[include] 公共引入'],
+          snapshot: r.config || {
+            path: r.path,
+            display_path: r.raw_path,
+            exists: r.exists,
+            entries: [],
+          },
+        });
+      }
     }
+
+    for (const r of git.include_if_rules || []) {
+      const existing = map.get(r.path);
+      if (existing) {
+        existing.reasons.push(r.condition);
+      } else {
+        map.set(r.path, {
+          path: r.path,
+          label: r.raw_path,
+          displayPath: r.config?.display_path || r.raw_path,
+          isGlobal: false,
+          reasons: [r.condition],
+          snapshot: r.config || {
+            path: r.path,
+            display_path: r.raw_path,
+            exists: r.exists,
+            entries: [],
+          },
+        });
+      }
+    }
+    return Array.from(map.values());
   }, [git]);
 
-  if (!git) {
+  useEffect(() => {
+    if (fileOptions.length === 0) return;
+    if (!selectedFile || !fileOptions.some((f) => f.path === selectedFile)) {
+      setSelectedFile(fileOptions[0].path);
+    }
+  }, [fileOptions, selectedFile]);
+
+  const currentFile = useMemo(
+    () => fileOptions.find((f) => f.path === selectedFile) || fileOptions[0] || null,
+    [fileOptions, selectedFile],
+  );
+
+  const switchTargetFile = (path: string) => {
+    setSelectedFile(path);
+    setManualModules([]);
+    setHiddenModules([]);
+    setInitialFieldsMap({});
+  };
+
+  const detectedModules = useMemo<GitModuleId[]>(() => {
+    if (!git || !currentFile) return [];
+    const hasSigners = (git.allowed_signers || []).length > 0;
+    return detectModulesFromEntries(
+      currentFile.snapshot.entries || [],
+      currentFile.isGlobal,
+      hasSigners,
+    );
+  }, [git, currentFile]);
+
+  const activeModules = useMemo<GitModuleId[]>(() => {
+    const activeSet = new Set<GitModuleId>(detectedModules);
+    for (const m of manualModules) activeSet.add(m);
+    for (const h of hiddenModules) {
+      if (currentFile?.isGlobal && h === 'identity') continue;
+      activeSet.delete(h);
+    }
+    return GIT_MODULES.map((m) => m.id).filter((id) => activeSet.has(id));
+  }, [detectedModules, manualModules, hiddenModules, currentFile]);
+
+  if (!git || !currentFile) {
     return <div className="text-sm text-slate-400">正在加载 Git 配置...</div>;
   }
 
-  const handleSaveGlobal = (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload = {
-      name,
-      email,
-      editor,
-      pull_rebase: pullRebase,
-      push_default: pushDefault,
-      commit_sign: commitSign,
-    };
+  const entries = currentFile.snapshot.entries || [];
+  const customEntries = getCustomEntries(entries, currentFile.isGlobal);
+  const targetFileParam = currentFile.isGlobal ? undefined : currentFile.path;
+
+  const handleSaveOps = (summary: string, ops: GitConfigOp[], clearManualId?: GitModuleId) => {
+    if (ops.length === 0) return;
+    const title = currentFile.isGlobal ? summary : `${summary} (${currentFile.displayPath})`;
     onRequestDiff(
-      '更新 Git 全局配置 (~/.gitconfig)',
-      () => api.updateGitGlobal({ ...payload, dry_run: true }),
-      () => api.updateGitGlobal({ ...payload, dry_run: false }),
+      title,
+      () =>
+        api.updateGitConfig({
+          target_file: targetFileParam,
+          summary: title,
+          ops,
+          dry_run: true,
+        }),
+      async () => {
+        const res = await api.updateGitConfig({
+          target_file: targetFileParam,
+          summary: title,
+          ops,
+          dry_run: false,
+        });
+        if (clearManualId) {
+          setManualModules((prev) => prev.filter((x) => x !== clearManualId));
+        }
+        setInitialFieldsMap({});
+        return res;
+      },
     );
   };
 
-  const handleSwitchSigning = (targetMode: '1password' | 'local' | 'disabled') => {
-    let keyToUse = signKey;
-    if (targetMode === '1password' && (!keyToUse || !keyToUse.startsWith('ssh-'))) {
-      keyToUse =
-        git.signing.commented_one_pass_key ||
-        git.one_password_keys[0]?.value ||
-        '';
+  const makeCardSaveOps = (modId: GitModuleId) => (summary: string, ops: GitConfigOp[]) => {
+    const isRemoval = ops.every(
+      (o) => o.action === 'delete' || (o.action === 'replace_all' && (!o.values || o.values.length === 0)),
+    );
+    handleSaveOps(summary, ops, isRemoval ? modId : undefined);
+  };
+
+  const handleAddModule = (id: GitModuleId, selectedFieldIds?: string[]) => {
+    setHiddenModules((prev) => prev.filter((x) => x !== id));
+    setManualModules((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    if (selectedFieldIds && selectedFieldIds.length > 0) {
+      setInitialFieldsMap((prev) => ({
+        ...prev,
+        [id]: Array.from(new Set([...(prev[id] || []), ...selectedFieldIds])),
+      }));
     }
-    if (targetMode === 'local' && (!keyToUse || keyToUse.startsWith('ssh-'))) {
-      keyToUse = '~/.ssh/id_ed25519';
-    }
-    if (targetMode === '1password' && !keyToUse) {
-      onNotify('error', '未检测到 1Password SSH 公钥，请在下方输入框填入 ssh-ed25519 公钥');
-      return;
-    }
-    setSignKey(keyToUse);
-    const payload = {
-      mode: targetMode,
-      signing_key: keyToUse,
-      sync_allowed_signers: syncSigners,
-    };
-    onRequestDiff(
-      `切换提交签名为 ${targetMode} 模式`,
-      () => api.switchGitSigning({ ...payload, dry_run: true }),
-      () => api.switchGitSigning({ ...payload, dry_run: false }),
-    );
   };
 
-  const openRuleModal = (rule?: GitOverview['include_if_rules'][number]) => {
-    if (rule) {
-      setOrigCond(rule.condition);
-      setCond(rule.condition);
-      setRawPath(rule.raw_path);
-      setRuleName(rule.identity.name);
-      setRuleEmail(rule.identity.email);
-      setRuleKey(rule.identity.signing_key);
-    } else {
-      setOrigCond('');
-      setCond('hasconfig:remote.*.url:git@example.com:*/**');
-      setRawPath('.gitconfig-custom');
-      setRuleName('');
-      setRuleEmail('');
-      setRuleKey('');
-    }
-    setShowRuleForm(true);
+  const handleRemoveModuleFromView = (id: GitModuleId) => {
+    setManualModules((prev) => prev.filter((x) => x !== id));
+    setHiddenModules((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setInitialFieldsMap((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
-  const handleSaveRule = (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload = {
-      original_condition: origCond || undefined,
-      condition: cond,
-      raw_path: rawPath,
-      name: ruleName,
-      email: ruleEmail,
-      signing_key: ruleKey,
-    };
-    setShowRuleForm(false);
-    onRequestDiff(
-      '保存 Git includeIf 条件分身规则',
-      () => api.upsertIncludeIf({ ...payload, dry_run: true }),
-      () => api.upsertIncludeIf({ ...payload, dry_run: false }),
-    );
-  };
-
-  const handleFixWildmatchRule = (rule: GitOverview['include_if_rules'][number]) => {
-    const fixedCond = rule.condition.replace(/:\*\*$/, ':*/**');
-    const payload = {
-      original_condition: rule.condition,
-      condition: fixedCond,
-      raw_path: rule.raw_path,
-      name: rule.identity.name,
-      email: rule.identity.email,
-      signing_key: rule.identity.signing_key,
-    };
-    onRequestDiff(
-      '修复 Git wildmatch 规则（改为 :*/**）',
-      () => api.upsertIncludeIf({ ...payload, dry_run: true }),
-      () => api.upsertIncludeIf({ ...payload, dry_run: false }),
-    );
-  };
-
-  const handleKeepSingleCredentialHelper = (helper: string) => {
-    onRequestDiff(
-      `整理 ~/.gitconfig 的 credential.helper 为 ${helper}`,
-      () => api.setCredentialHelpers([helper], true),
-      () => api.setCredentialHelpers([helper], false),
-    );
-  };
+  const unaddedQuickChips = GIT_MODULES.filter(
+    (m) =>
+      !activeModules.includes(m.id) &&
+      (currentFile.isGlobal || !m.globalOnly) &&
+      m.id !== 'identity',
+  );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-100">Git 身份与提交签名</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          原位管理 <code className="text-slate-300">~/.gitconfig</code>、条件分身规则（<code className="text-slate-300">includeIf</code>）与 SSH 签名模式
-        </p>
-      </div>
-
-      {/* Signing mode switcher */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-sky-400" />
-            <h2 className="text-base font-semibold text-slate-100">SSH 提交签名模式切换</h2>
-          </div>
-          <div className="flex items-center gap-2">
-            <StatusBadge tone={git.signing.mode === '1password' ? 'info' : git.signing.mode === 'local' ? 'ok' : 'warn'}>
-              当前：{git.signing.mode}
-            </StatusBadge>
-            <StatusBadge tone={git.signing.one_password_sock_ready ? 'ok' : 'warn'}>
-              1Password Socket {git.signing.one_password_sock_ready ? '在线' : '离线'}
-            </StatusBadge>
-          </div>
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-100">Git 通用模块化配置</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            按需拼装 <code className="text-slate-300">~/.gitconfig</code> 与{' '}
+            <code className="text-slate-300">includeIf</code> 子文件，原位无损编辑、Diff 预览与自动备份
+          </p>
         </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => handleSwitchSigning('1password')}
-            className={`rounded-lg border p-3.5 text-left transition ${
-              git.signing.mode === '1password'
-                ? 'border-sky-500/60 bg-sky-500/10'
-                : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-            }`}
+            onClick={() => setSimOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
           >
-            <div className="text-sm font-medium text-slate-100">1Password 生物识别签名</div>
-            <div className="mt-1 text-xs text-slate-400">
-              启用 op-ssh-sign 与 1Password SSH 公钥
-            </div>
+            <Search className="h-3.5 w-3.5 text-sky-400" />
+            生效配置检测
           </button>
-
           <button
             type="button"
-            onClick={() => handleSwitchSigning('local')}
-            className={`rounded-lg border p-3.5 text-left transition ${
-              git.signing.mode === 'local'
-                ? 'border-emerald-500/60 bg-emerald-500/10'
-                : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-            }`}
-          >
-            <div className="text-sm font-medium text-slate-100">本地密钥离线签名</div>
-            <div className="mt-1 text-xs text-slate-400">
-              注释 op-ssh-sign，使用 ~/.ssh/id_ed25519
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSwitchSigning('disabled')}
-            className={`rounded-lg border p-3.5 text-left transition ${
-              git.signing.mode === 'disabled'
-                ? 'border-amber-500/60 bg-amber-500/10'
-                : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-            }`}
-          >
-            <div className="text-sm font-medium text-slate-100">暂关闭自动签名</div>
-            <div className="mt-1 text-xs text-slate-400">设 commit.gpgsign = false</div>
-          </button>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="text-xs text-slate-400">当前/待切换 signingkey（可从候选公钥选择）</label>
-            <input
-              type="text"
-              value={signKey}
-              onChange={(e) => setSignKey(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-            />
-          </div>
-          <div className="flex flex-col justify-end gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {git.one_password_keys.map((k) => (
-                <button
-                  key={k.value}
-                  type="button"
-                  onClick={() => setSignKey(k.value)}
-                  className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-700"
-                >
-                  填入 1Password 公钥
-                </button>
-              ))}
-              {git.local_pub_keys.map((k) => (
-                <button
-                  key={k.value}
-                  type="button"
-                  onClick={() => setSignKey(k.value.replace(/\.pub$/, ''))}
-                  className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-emerald-300 hover:bg-slate-700"
-                >
-                  填入 {k.value.replace(/\.pub$/, '')}
-                </button>
-              ))}
-            </div>
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={syncSigners}
-                onChange={(e) => setSyncSigners(e.target.checked)}
-                className="rounded border-slate-700"
-              />
-              切换时自动同步更新 allowed_signers（个人+工作邮箱）
-            </label>
-          </div>
-        </div>
-      </section>
-
-      {/* Global identity form */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <h2 className="text-base font-semibold text-slate-100">默认全局身份与行为</h2>
-        <form onSubmit={handleSaveGlobal} className="mt-4 grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="text-xs text-slate-400">user.name</label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-400">user.email</label>
-            <input
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-400">core.editor</label>
-            <input
-              value={editor}
-              onChange={(e) => setEditor(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-400">pull.rebase</label>
-            <Select
-              className="mt-1 py-2 text-sm"
-              value={pullRebase}
-              onChange={setPullRebase}
-              options={[
-                { value: 'false', label: 'false (merge)' },
-                { value: 'true', label: 'true (rebase)' },
-              ]}
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-400">push.default</label>
-            <input
-              value={pushDefault}
-              onChange={(e) => setPushDefault(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            />
-          </div>
-          <div className="flex items-end justify-between">
-            <label className="inline-flex items-center gap-2 pb-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={commitSign}
-                onChange={(e) => setCommitSign(e.target.checked)}
-              />
-              默认签名提交
-            </label>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
-            >
-              <Save className="h-3.5 w-3.5" />
-              预览保存
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* includeIf rules */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">条件身份分身 (includeIf)</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              按仓库 Remote URL 或本地目录自动切换工作/个人账号
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openRuleModal()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            onClick={() => setPickerOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500"
           >
             <Plus className="h-3.5 w-3.5" />
-            新增规则
+            添加配置模块
           </button>
         </div>
+      </div>
 
-        <div className="mt-4 space-y-2.5">
-          {git.include_if_rules.map((r) => {
-            const hasScpBug =
-              r.condition.startsWith('hasconfig:remote.*.url:git@') && r.condition.endsWith(':**');
-            return (
-              <div
-                key={r.condition}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-sky-300">{r.condition}</span>
-                    {hasScpBug && <StatusBadge tone="warn">SSH 冒号通配符可能不匹配 org/repo</StatusBadge>}
-                  </div>
-                  <div className="text-xs text-slate-300">
-                    加载 <code className="text-slate-400">{r.raw_path}</code> →{' '}
-                    <span className="font-medium text-slate-100">
-                      {r.identity.name} &lt;{r.identity.email}&gt;
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {hasScpBug && (
-                    <button
-                      type="button"
-                      onClick={() => handleFixWildmatchRule(r)}
-                      className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300 hover:bg-amber-500/20"
-                    >
-                      <Wrench className="h-3 w-3" />
-                      修为 :*/**
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => openRuleModal(r)}
-                    className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    编辑
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onRequestDiff(
-                        `删除 includeIf 规则 ${r.condition}`,
-                        () => api.deleteIncludeIf(r.condition, true),
-                        () => api.deleteIncludeIf(r.condition, false),
-                      )
-                    }
-                    className="rounded border border-rose-500/30 p-1.5 text-rose-300 hover:bg-rose-500/15"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+      {/* Target config file switcher */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+        <span className="inline-flex items-center gap-1.5 px-1 text-xs text-slate-400">
+          <FileCode2 className="h-3.5 w-3.5 text-sky-400" />
+          编辑目标：
+        </span>
+        {fileOptions.map((opt) => {
+          const active = opt.path === currentFile.path;
+          return (
+            <button
+              key={opt.path}
+              type="button"
+              onClick={() => switchTargetFile(opt.path)}
+              title={opt.reasons.join(' | ')}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs transition ${
+                active
+                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+                  : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:text-slate-100'
+              }`}
+            >
+              <span>{opt.label}</span>
+              <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] text-slate-400">
+                {opt.snapshot.entries.length}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-file context banner */}
+      {!currentFile.isGlobal && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-sky-200">
+                正在编辑子配置文件：<code className="text-white">{currentFile.displayPath}</code>
+              </span>
+              {!currentFile.snapshot.exists && <StatusBadge tone="warn">保存时将自动创建</StatusBadge>}
+            </div>
+            <div className="text-[11px] text-sky-200/80">
+              触发条件：{currentFile.reasons.join(' ； ')}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => switchTargetFile(fileOptions[0].path)}
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-slate-900/70 px-3 py-1.5 text-xs text-sky-200 hover:bg-slate-900"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            返回 ~/.gitconfig
+          </button>
         </div>
-      </section>
+      )}
 
-      {/* Credential helpers + Allowed Signers */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-100">Credential Helper 层级</h2>
+      {/* Modular cards stack */}
+      <div className="space-y-4">
+        {activeModules.length === 0 && (
+          <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/40 px-6 py-10 text-center space-y-3">
+            <div className="text-sm font-medium text-slate-200">该子配置文件目前为空</div>
+            <p className="text-xs text-slate-400">
+              点击「添加配置模块」按需加入基础身份、代理、自定义 SSH 命令或签名等任意模块
+            </p>
             <button
               type="button"
-              onClick={() => handleKeepSingleCredentialHelper('store')}
-              className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+              onClick={() => setPickerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
             >
-              收敛为仅 store
+              <Plus className="h-3.5 w-3.5" />
+              添加配置模块
             </button>
           </div>
-          <div className="mt-3 space-y-2 text-xs">
-            {git.credential_helpers.map((h, i) => (
-              <div
-                key={`${h.origin}-${i}`}
-                className="flex items-center justify-between rounded border border-slate-800 bg-slate-950/60 px-3 py-2"
+        )}
+
+        {activeModules.map((modId) => {
+          const mod = getModuleDef(modId);
+
+          if (modId === 'identity' || modId === 'core' || modId === 'workflow' || modId === 'diffmerge') {
+            return (
+              <KeyValueModuleCard
+                key={`${currentFile.path}-${modId}`}
+                module={mod}
+                entries={entries}
+                initialFieldIds={initialFieldsMap[modId]}
+                pinned={currentFile.isGlobal && modId === 'identity'}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView(modId)}
+              />
+            );
+          }
+
+          if (modId === 'network') {
+            return (
+              <NetworkModuleCard
+                key={`${currentFile.path}-network`}
+                module={mod}
+                entries={entries}
+                initialFieldIds={initialFieldsMap.network}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('network')}
+              />
+            );
+          }
+
+          if (modId === 'alias') {
+            return (
+              <AliasCard
+                key={`${currentFile.path}-alias`}
+                entries={entries}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('alias')}
+              />
+            );
+          }
+
+          if (modId === 'signing') {
+            return (
+              <SigningModuleCard
+                key={`${currentFile.path}-signing`}
+                git={git}
+                entries={entries}
+                isGlobal={currentFile.isGlobal}
+                onSwitchSigning={(payload) =>
+                  onRequestDiff(
+                    `更新提交签名配置 (${payload.mode})`,
+                    () =>
+                      api.switchGitSigning({
+                        ...payload,
+                        target_file: targetFileParam,
+                        dry_run: true,
+                      }),
+                    () =>
+                      api.switchGitSigning({
+                        ...payload,
+                        target_file: targetFileParam,
+                        dry_run: false,
+                      }),
+                  )
+                }
+                onSaveOps={makeCardSaveOps(modId)}
+                onOpenAllowedSigners={
+                  currentFile.isGlobal ? () => handleAddModule('allowed_signers') : undefined
+                }
+                onRemoveModule={() => handleRemoveModuleFromView('signing')}
+                onNotify={onNotify}
+              />
+            );
+          }
+
+          if (modId === 'allowed_signers' && currentFile.isGlobal) {
+            return (
+              <AllowedSignersCard
+                key="global-allowed-signers"
+                git={git}
+                onSaveSigners={(signerEntries) =>
+                  onRequestDiff(
+                    '更新 Git allowed_signers 授权公钥',
+                    () => api.updateAllowedSigners({ entries: signerEntries, dry_run: true }),
+                    () => api.updateAllowedSigners({ entries: signerEntries, dry_run: false }),
+                  )
+                }
+                onRemoveModule={() => handleRemoveModuleFromView('allowed_signers')}
+                onNotify={onNotify}
+              />
+            );
+          }
+
+          if (modId === 'includes' && currentFile.isGlobal) {
+            return (
+              <IncludesModuleCard
+                key="global-includes"
+                git={git}
+                onUpsertIncludeIf={(payload) =>
+                  onRequestDiff(
+                    `保存 includeIf 规则 (${payload.condition})`,
+                    () => api.upsertIncludeIf({ ...payload, dry_run: true }),
+                    () => api.upsertIncludeIf({ ...payload, dry_run: false }),
+                  )
+                }
+                onDeleteIncludeIf={(condition) =>
+                  onRequestDiff(
+                    `删除 includeIf 规则 ${condition}`,
+                    () => api.deleteIncludeIf(condition, true),
+                    () => api.deleteIncludeIf(condition, false),
+                  )
+                }
+                onSaveOps={makeCardSaveOps(modId)}
+                onOpenSubFile={(path) => switchTargetFile(path)}
+                onRemoveModule={() => handleRemoveModuleFromView('includes')}
+              />
+            );
+          }
+
+          if (modId === 'url_rewrite') {
+            return (
+              <UrlRewriteCard
+                key={`${currentFile.path}-url-rewrite`}
+                entries={entries}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('url_rewrite')}
+              />
+            );
+          }
+
+          if (modId === 'credential') {
+            return (
+              <CredentialCard
+                key={`${currentFile.path}-credential`}
+                git={git}
+                entries={entries}
+                isGlobal={currentFile.isGlobal}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('credential')}
+              />
+            );
+          }
+
+          if (modId === 'safe_dir') {
+            return (
+              <SafeDirectoryCard
+                key={`${currentFile.path}-safe-dir`}
+                entries={entries}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('safe_dir')}
+              />
+            );
+          }
+
+          if (modId === 'custom') {
+            return (
+              <CustomEntriesCard
+                key={`${currentFile.path}-custom`}
+                entries={customEntries}
+                onSaveOps={makeCardSaveOps(modId)}
+                onRemoveModule={() => handleRemoveModuleFromView('custom')}
+              />
+            );
+          }
+
+          return null;
+        })}
+      </div>
+
+      {/* Bottom quick-add dock */}
+      {unaddedQuickChips.length > 0 && (
+        <section className="rounded-xl border border-dashed border-slate-800 bg-slate-900/35 p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-300">还可以动态添加更多模块：</span>
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              浏览全部模块与一键预设
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {unaddedQuickChips.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleAddModule(m.id)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-xs text-slate-300 hover:border-sky-500/50 hover:text-sky-200"
               >
-                <span className="font-mono text-slate-200">{h.helper}</span>
-                <span className="text-slate-400">
-                  {h.scope} · {h.origin}
-                </span>
-              </div>
+                <Plus className="h-3 w-3 text-sky-400" />
+                {m.title}
+                {m.tier === 'advanced' && (
+                  <span className="ml-0.5 text-[10px] text-amber-400/80">高级</span>
+                )}
+              </button>
             ))}
           </div>
         </section>
-
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-          <h2 className="text-base font-semibold text-slate-100">allowed_signers 授权公钥</h2>
-          <p className="mt-1 truncate font-mono text-[11px] text-slate-400">
-            {git.signing.allowed_signers_file}
-          </p>
-          <div className="mt-3 space-y-2 text-xs">
-            {git.allowed_signers.length === 0 ? (
-              <div className="text-slate-500">暂无条目</div>
-            ) : (
-              git.allowed_signers.map((a, i) => (
-                <div
-                  key={`${a.principal}-${i}`}
-                  className="rounded border border-slate-800 bg-slate-950/60 px-3 py-2"
-                >
-                  <div className="font-medium text-slate-200">{a.principal}</div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                    {a.key_type} {a.public_key}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* Modal for adding/editing includeIf rule */}
-      {showRuleForm && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={handleSaveRule}
-            className="w-full max-w-lg space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
-          >
-            <h3 className="text-base font-semibold text-slate-100">
-              {origCond ? '编辑 includeIf 规则' : '新增 includeIf 规则'}
-            </h3>
-            <div>
-              <label className="text-xs text-slate-400">匹配条件 (condition)</label>
-              <input
-                required
-                value={cond}
-                onChange={(e) => setCond(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-slate-400">配置文件路径 (path)</label>
-              <input
-                required
-                value={rawPath}
-                onChange={(e) => setRawPath(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-slate-400">user.name</label>
-                <input
-                  required
-                  value={ruleName}
-                  onChange={(e) => setRuleName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">user.email</label>
-                <input
-                  required
-                  value={ruleEmail}
-                  onChange={(e) => setRuleEmail(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="text-xs text-slate-400">可选独立 signingkey（留空则继承全局）</label>
-              <input
-                value={ruleKey}
-                onChange={(e) => setRuleKey(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowRuleForm(false)}
-                className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
-              >
-                预览 Diff
-              </button>
-            </div>
-          </form>
-        </div>
       )}
+
+      <ModulePickerModal
+        open={pickerOpen}
+        isGlobal={currentFile.isGlobal}
+        activeModules={activeModules}
+        onClose={() => setPickerOpen(false)}
+        onAddModule={handleAddModule}
+        onApplyPreset={handleSaveOps}
+      />
+
+      <SimulatorModal open={simOpen} onClose={() => setSimOpen(false)} onNotify={onNotify} />
     </div>
   );
 };

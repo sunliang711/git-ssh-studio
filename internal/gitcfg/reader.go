@@ -47,14 +47,18 @@ func (r *Reader) Overview() (*Overview, error) {
 	}
 
 	sshProgram := firstVal(globalVals["gpg.ssh.program"])
+	gpgProgram := firstVal(globalVals["gpg.program"])
 	commitSign := strings.EqualFold(firstVal(globalVals["commit.gpgsign"]), "true")
+	tagSign := strings.EqualFold(firstVal(globalVals["tag.gpgsign"]), "true")
 	gpgFormat := firstVal(globalVals["gpg.format"])
 	signingKey := ov.GlobalUser.SigningKey
 
 	ov.Signing = SigningStatus{
 		CommitGpgSign:        commitSign,
+		TagGpgSign:           tagSign,
 		GpgFormat:            gpgFormat,
 		SSHProgram:           sshProgram,
+		GPGProgram:           gpgProgram,
 		SigningKey:           signingKey,
 		AllowedSignersFile:   allowedFile,
 		OnePasswordBinReady:  fileExists(r.Paths.OnePasswordSignBin),
@@ -64,6 +68,8 @@ func (r *Reader) Overview() (*Overview, error) {
 	}
 	ov.Signing.Mode = classifySigningMode(ov.Signing)
 
+	ov.GlobalConfig = r.ReadConfigFile(r.Paths.GitConfig)
+	ov.IncludeRules = r.readIncludeRules()
 	ov.IncludeIfRules = r.readIncludeIfRules()
 	ov.AllowedSigners = r.readAllowedSigners(allowedFile)
 	ov.CredentialHelpers = r.readCredentialHelpers()
@@ -153,6 +159,96 @@ func (r *Reader) simulateDir(dir, rawInput, mode string) (*SimulateResult, error
 	return res, nil
 }
 
+// ReadConfigFile parses all active key-value entries of a single Git config file via `git config --list --null`.
+func (r *Reader) ReadConfigFile(path string) ConfigFileSnapshot {
+	clean := filepath.Clean(r.Paths.ExpandHome(path))
+	snap := ConfigFileSnapshot{
+		Path:        clean,
+		DisplayPath: r.Paths.CollapseHome(clean),
+		Exists:      fileExists(clean),
+		Entries:     []ConfigEntry{},
+	}
+	if !snap.Exists {
+		return snap
+	}
+	out, err := r.gitCmd("", "config", "--file", clean, "--list", "--null").Output()
+	if err != nil {
+		return snap
+	}
+	for _, rec := range strings.Split(string(out), "\x00") {
+		if rec == "" {
+			continue
+		}
+		fullKey, val, hasVal := strings.Cut(rec, "\n")
+		if !hasVal {
+			val = "true"
+		}
+		firstDot := strings.IndexByte(fullKey, '.')
+		lastDot := strings.LastIndexByte(fullKey, '.')
+		if firstDot <= 0 || lastDot >= len(fullKey)-1 {
+			continue
+		}
+		entry := ConfigEntry{
+			Section: fullKey[:firstDot],
+			Key:     fullKey[lastDot+1:],
+			Value:   val,
+		}
+		if lastDot > firstDot {
+			entry.Subsection = fullKey[firstDot+1 : lastDot]
+		}
+		snap.Entries = append(snap.Entries, entry)
+	}
+	return snap
+}
+
+func (r *Reader) readIncludeRules() []IncludeRule {
+	raw, err := os.ReadFile(r.Paths.GitConfig)
+	if err != nil {
+		return []IncludeRule{}
+	}
+	rules := []IncludeRule{}
+	inInclude := false
+	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inner := strings.TrimSpace(line[1 : len(line)-1])
+			inInclude = strings.EqualFold(inner, "include")
+			continue
+		}
+		if !inInclude {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "path") {
+			continue
+		}
+		rawPath := strings.Trim(strings.TrimSpace(v), `"`)
+		if rawPath == "" {
+			continue
+		}
+		resolved := r.resolveConfigPath(rawPath)
+		rules = append(rules, IncludeRule{
+			RawPath: rawPath,
+			Path:    resolved,
+			Exists:  fileExists(resolved),
+			Config:  r.ReadConfigFile(resolved),
+		})
+	}
+	return rules
+}
+
+func (r *Reader) resolveConfigPath(rawPath string) string {
+	resolved := r.Paths.ExpandHome(rawPath)
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(filepath.Dir(r.Paths.GitConfig), resolved)
+	}
+	return filepath.Clean(resolved)
+}
+
 func (r *Reader) readGitFileAll(path string) map[string][]string {
 	result := make(map[string][]string)
 	if !fileExists(path) {
@@ -207,11 +303,7 @@ func (r *Reader) readIncludeIfRules() []IncludeIfRule {
 		if strings.EqualFold(strings.TrimSpace(k), "path") {
 			rawPath := strings.TrimSpace(v)
 			rawPath = strings.Trim(rawPath, `"`)
-			resolved := r.Paths.ExpandHome(rawPath)
-			if !filepath.IsAbs(resolved) {
-				resolved = filepath.Join(filepath.Dir(r.Paths.GitConfig), resolved)
-			}
-			resolved = filepath.Clean(resolved)
+			resolved := r.resolveConfigPath(rawPath)
 			vals := r.readGitFileAll(resolved)
 			rules = append(rules, IncludeIfRule{
 				Condition: currentCond,
@@ -223,6 +315,7 @@ func (r *Reader) readIncludeIfRules() []IncludeIfRule {
 					Email:      firstVal(vals["user.email"]),
 					SigningKey: firstVal(vals["user.signingkey"]),
 				},
+				Config: r.ReadConfigFile(resolved),
 			})
 		}
 	}
@@ -306,10 +399,11 @@ func (r *Reader) readLocalPubKeys() []PubKeyCandidate {
 			comment = strings.Join(fields[2:], " ")
 		}
 		res = append(res, PubKeyCandidate{
-			Source:   "local",
-			Value:    r.Paths.CollapseHome(p),
-			Comment:  comment + " (" + line + ")",
-			FilePath: p,
+			Source:        "local",
+			Value:         r.Paths.CollapseHome(p),
+			Comment:       comment + " (" + line + ")",
+			FilePath:      p,
+			PublicKeyLine: line,
 		})
 	}
 	return res
@@ -342,9 +436,10 @@ func (r *Reader) readOnePasswordKeys() []PubKeyCandidate {
 				}
 				seen[keyVal] = true
 				candidates = append(candidates, PubKeyCandidate{
-					Source:  "1password-agent",
-					Value:   keyVal,
-					Comment: comment,
+					Source:        "1password-agent",
+					Value:         keyVal,
+					Comment:       comment,
+					PublicKeyLine: line,
 				})
 			}
 		}
@@ -358,9 +453,10 @@ func (r *Reader) readOnePasswordKeys() []PubKeyCandidate {
 		}
 		if !seen[keyVal] {
 			candidates = append(candidates, PubKeyCandidate{
-				Source:  "gitconfig-comment",
-				Value:   ck,
-				Comment: "来自 ~/.gitconfig 注释中的 1Password 公钥",
+				Source:        "gitconfig-comment",
+				Value:         ck,
+				Comment:       "来自 ~/.gitconfig 注释中的 1Password 公钥",
+				PublicKeyLine: ck,
 			})
 		}
 	}
@@ -445,6 +541,9 @@ func classifySigningMode(s SigningStatus) string {
 	}
 	if strings.EqualFold(s.GpgFormat, "ssh") {
 		return "local"
+	}
+	if s.GpgFormat == "" || strings.EqualFold(s.GpgFormat, "openpgp") {
+		return "gpg"
 	}
 	return "custom"
 }

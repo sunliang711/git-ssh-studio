@@ -8,11 +8,37 @@ type Overview struct {
 	GlobalUser        UserIdentity       `json:"global_user"`
 	CoreSettings      CoreSettings       `json:"core_settings"`
 	Signing           SigningStatus      `json:"signing"`
+	GlobalConfig      ConfigFileSnapshot `json:"global_config"`
+	IncludeRules      []IncludeRule      `json:"include_rules"`
 	IncludeIfRules    []IncludeIfRule    `json:"include_if_rules"`
 	AllowedSigners    []AllowedSigner    `json:"allowed_signers"`
 	CredentialHelpers []CredentialHelper `json:"credential_helpers"`
 	LocalPubKeys      []PubKeyCandidate  `json:"local_pub_keys"`
 	OnePasswordKeys   []PubKeyCandidate  `json:"one_password_keys"`
+}
+
+// ConfigEntry represents a single active key-value entry in a Git config file.
+type ConfigEntry struct {
+	Section    string `json:"section"`
+	Subsection string `json:"subsection,omitempty"`
+	Key        string `json:"key"`
+	Value      string `json:"value"`
+}
+
+// ConfigFileSnapshot captures the full parsed entries of a single Git config file.
+type ConfigFileSnapshot struct {
+	Path        string        `json:"path"`
+	DisplayPath string        `json:"display_path"`
+	Exists      bool          `json:"exists"`
+	Entries     []ConfigEntry `json:"entries"`
+}
+
+// IncludeRule describes an unconditional [include] path entry and its loaded config snapshot.
+type IncludeRule struct {
+	RawPath string             `json:"raw_path"`
+	Path    string             `json:"path"`
+	Exists  bool               `json:"exists"`
+	Config  ConfigFileSnapshot `json:"config"`
 }
 
 // UserIdentity represents a Git name/email/signingKey tuple.
@@ -30,27 +56,30 @@ type CoreSettings struct {
 	ExcludesFile string `json:"excludes_file"`
 }
 
-// SigningStatus describes SSH commit signing configuration and runtime readiness.
+// SigningStatus describes commit/tag signing configuration and runtime readiness.
 type SigningStatus struct {
-	Mode               string `json:"mode"` // "1password", "local", "disabled", "custom"
-	CommitGpgSign      bool   `json:"commit_gpg_sign"`
-	GpgFormat          string `json:"gpg_format"`
-	SSHProgram         string `json:"ssh_program"`
-	SigningKey         string `json:"signing_key"`
-	AllowedSignersFile string `json:"allowed_signers_file"`
-	OnePasswordBinReady  bool `json:"one_password_bin_ready"`
-	OnePasswordSockReady bool `json:"one_password_sock_ready"`
-	LocalKeyReady      bool   `json:"local_key_ready"`
-	CommentedOnePassKey string `json:"commented_one_pass_key,omitempty"`
+	Mode                 string `json:"mode"` // "1password", "local", "gpg", "disabled", "custom"
+	CommitGpgSign        bool   `json:"commit_gpg_sign"`
+	TagGpgSign           bool   `json:"tag_gpg_sign"`
+	GpgFormat            string `json:"gpg_format"`
+	SSHProgram           string `json:"ssh_program"`
+	GPGProgram           string `json:"gpg_program,omitempty"`
+	SigningKey           string `json:"signing_key"`
+	AllowedSignersFile   string `json:"allowed_signers_file"`
+	OnePasswordBinReady  bool   `json:"one_password_bin_ready"`
+	OnePasswordSockReady bool   `json:"one_password_sock_ready"`
+	LocalKeyReady        bool   `json:"local_key_ready"`
+	CommentedOnePassKey  string `json:"commented_one_pass_key,omitempty"`
 }
 
 // IncludeIfRule describes an [includeIf "..."] entry and the target profile file it loads.
 type IncludeIfRule struct {
-	Condition  string       `json:"condition"`
-	RawPath    string       `json:"raw_path"`
-	Path       string       `json:"path"`
-	Exists     bool         `json:"exists"`
-	Identity   UserIdentity `json:"identity"`
+	Condition string             `json:"condition"`
+	RawPath   string             `json:"raw_path"`
+	Path      string             `json:"path"`
+	Exists    bool               `json:"exists"`
+	Identity  UserIdentity       `json:"identity"`
+	Config    ConfigFileSnapshot `json:"config"`
 }
 
 // AllowedSigner represents one principal-to-key mapping in allowed_signers.
@@ -70,10 +99,11 @@ type CredentialHelper struct {
 
 // PubKeyCandidate represents a public key discovered from disk or 1Password agent.
 type PubKeyCandidate struct {
-	Source    string `json:"source"`
-	Value     string `json:"value"`
-	Comment   string `json:"comment,omitempty"`
-	FilePath  string `json:"file_path,omitempty"`
+	Source        string `json:"source"`
+	Value         string `json:"value"`
+	Comment       string `json:"comment,omitempty"`
+	FilePath      string `json:"file_path,omitempty"`
+	PublicKeyLine string `json:"public_key_line,omitempty"`
 }
 
 // SimulateResult reports which Git identity and signing settings resolve for a path or remote URL.

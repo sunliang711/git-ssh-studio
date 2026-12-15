@@ -2,6 +2,7 @@ import type {
   BackupRecord,
   DoctorResponse,
   EditPreviewResponse,
+  GitConfigOp,
   GitOverview,
   GitSimulateResult,
   HostOption,
@@ -35,6 +36,12 @@ export const api = {
     request<{ restored: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
 
   getGit: () => request<GitOverview>('/api/git'),
+  updateGitConfig: (payload: {
+    target_file?: string;
+    summary?: string;
+    ops: GitConfigOp[];
+    dry_run: boolean;
+  }) => request<EditPreviewResponse>('/api/git/config', { method: 'POST', body: JSON.stringify(payload) }),
   simulateGit: (input: string) =>
     request<GitSimulateResult>('/api/git/simulate', {
       method: 'POST',
@@ -50,9 +57,12 @@ export const api = {
     dry_run: boolean;
   }) => request<EditPreviewResponse>('/api/git/global', { method: 'POST', body: JSON.stringify(payload) }),
   switchGitSigning: (payload: {
+    target_file?: string;
     mode: string;
     signing_key: string;
     ssh_program?: string;
+    gpg_program?: string;
+    tag_gpg_sign?: boolean;
     allowed_signers_file?: string;
     sync_allowed_signers: boolean;
     dry_run: boolean;
@@ -61,8 +71,8 @@ export const api = {
     original_condition?: string;
     condition: string;
     raw_path: string;
-    name: string;
-    email: string;
+    name?: string;
+    email?: string;
     signing_key?: string;
     dry_run: boolean;
   }) => request<EditPreviewResponse>('/api/git/includeif', { method: 'POST', body: JSON.stringify(payload) }),
@@ -72,6 +82,7 @@ export const api = {
       body: JSON.stringify({ condition, dry_run }),
     }),
   updateAllowedSigners: (payload: {
+    file_path?: string;
     entries: { principal: string; key_type: string; public_key: string; comment?: string }[];
     dry_run: boolean;
   }) => request<EditPreviewResponse>('/api/git/allowed-signers', { method: 'POST', body: JSON.stringify(payload) }),
