@@ -17,6 +17,7 @@ import type {
   SSHProbeResult,
   SSHResolveResult,
 } from '../types/api';
+import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 
 interface SshPageProps {
@@ -477,17 +478,13 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
             </h3>
             <div>
               <label className="text-xs text-slate-400">写入层级文件（决定是否同步）</label>
-              <select
+              <Select
+                className="mt-1"
+                mono
                 value={editing.targetFile}
-                onChange={(e) => setEditing({ ...editing, targetFile: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-              >
-                {writableTargets.map((t) => (
-                  <option key={t.path} value={t.path}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setEditing({ ...editing, targetFile: val })}
+                options={writableTargets.map((t) => ({ value: t.path, label: t.label }))}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -538,15 +535,17 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
               </div>
               <div>
                 <label className="text-xs text-slate-400">ForwardAgent</label>
-                <select
+                <Select
+                  className="mt-1"
+                  mono
                   value={editing.forwardAgent}
-                  onChange={(e) => setEditing({ ...editing, forwardAgent: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                >
-                  <option value="">继承默认</option>
-                  <option value="yes">yes</option>
-                  <option value="no">no</option>
-                </select>
+                  onChange={(val) => setEditing({ ...editing, forwardAgent: val })}
+                  options={[
+                    { value: '', label: '继承默认' },
+                    { value: 'yes', label: 'yes' },
+                    { value: 'no', label: 'no' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="text-xs text-slate-400">ProxyJump</label>

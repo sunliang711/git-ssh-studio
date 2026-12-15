@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { HostEntry, TunnelInfo } from '../types/api';
+import { ComboInput } from '../components/ComboInput';
+import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 
 interface TunnelPageProps {
@@ -141,29 +143,25 @@ export const TunnelPage: React.FC<TunnelPageProps> = ({
           </div>
           <div>
             <label className="text-xs text-slate-400">转发模式</label>
-            <select
+            <Select
+              className="mt-1"
               value={mode}
-              onChange={(e) => setMode(e.target.value as 'local' | 'remote')}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
-            >
-              <option value="local">local (-L 本机端口映射到远端)</option>
-              <option value="remote">remote (-R 远端端口映射回本机)</option>
-            </select>
+              onChange={(val) => setMode(val as 'local' | 'remote')}
+              options={[
+                { value: 'local', label: 'local (-L 本机端口映射到远端)' },
+                { value: 'remote', label: 'remote (-R 远端端口映射回本机)' },
+              ]}
+            />
           </div>
           <div>
             <label className="text-xs text-slate-400">SSH 跳板/目标主机 (--ssh)</label>
-            <input
-              list="ssh-host-options"
+            <ComboInput
+              className="mt-1"
               value={sshHost}
-              onChange={(e) => setSshHost(e.target.value)}
+              onChange={setSshHost}
+              suggestions={selectableHosts}
               placeholder="选择或输入 user@host"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
             />
-            <datalist id="ssh-host-options">
-              {selectableHosts.map((alias) => (
-                <option key={alias} value={alias} />
-              ))}
-            </datalist>
           </div>
           <div>
             <label className="text-xs text-slate-400">监听端点 (--listen，可只填端口)</label>

@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 import type {
   EditPreviewResponse,
@@ -449,14 +450,17 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                     {pmCfg.mappings.map((row, idx) => (
                       <tr key={idx}>
                         <td className="py-2 pr-2">
-                          <select
+                          <Select
+                            size="sm"
+                            mono
+                            className="w-20"
                             value={row.protocol}
-                            onChange={(e) => updateMappingRow(idx, 'protocol', e.target.value)}
-                            className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-100"
-                          >
-                            <option value="tcp">tcp</option>
-                            <option value="udp">udp</option>
-                          </select>
+                            onChange={(val) => updateMappingRow(idx, 'protocol', val)}
+                            options={[
+                              { value: 'tcp', label: 'tcp' },
+                              { value: 'udp', label: 'udp' },
+                            ]}
+                          />
                         </td>
                         <td className="py-2 pr-2">
                           <input

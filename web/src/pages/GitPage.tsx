@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound, Plus, Save, Trash2, Wrench } from 'lucide-react';
 import { api } from '../api/client';
 import type { EditPreviewResponse, GitOverview } from '../types/api';
+import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 
 interface GitPageProps {
@@ -309,14 +310,15 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
           </div>
           <div>
             <label className="text-xs text-slate-400">pull.rebase</label>
-            <select
+            <Select
+              className="mt-1 py-2 text-sm"
               value={pullRebase}
-              onChange={(e) => setPullRebase(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-            >
-              <option value="false">false (merge)</option>
-              <option value="true">true (rebase)</option>
-            </select>
+              onChange={setPullRebase}
+              options={[
+                { value: 'false', label: 'false (merge)' },
+                { value: 'true', label: 'true (rebase)' },
+              ]}
+            />
           </div>
           <div>
             <label className="text-xs text-slate-400">push.default</label>
