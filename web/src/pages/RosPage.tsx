@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { SetupConfImportCard } from '../components/ros/SetupConfImportCard';
 import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 import type {
@@ -90,6 +91,8 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   // Setup state
   const [setupCfg, setSetupCfg] = useState<ROSSetupConfig>(emptySetupConfig);
   const [setupResult, setSetupResult] = useState<ROSSetupResult | null>(null);
+  const [importingSetupConf, setImportingSetupConf] = useState(false);
+  const [importedSetupPath, setImportedSetupPath] = useState('');
   const [showRawModal, setShowRawModal] = useState(false);
 
   const applyOverview = (ov: ROSOverview) => {
@@ -210,6 +213,31 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     }
   };
 
+  const handleImportSetupConf = async (confPath: string) => {
+    setImportingSetupConf(true);
+    try {
+      const ov = await api.getROS(confPath);
+      if (ov.parse_error) {
+        onNotify('error', `配置解析失败: ${ov.parse_error}`);
+        return;
+      }
+      if (!ov.config_exists) {
+        onNotify('error', `配置文件不存在: ${ov.display_path}`);
+        return;
+      }
+      setSetupCfg({
+        ...emptySetupConfig,
+        ...ov.setup,
+      });
+      setImportedSetupPath(ov.display_path);
+      onNotify('ok', `已从 ${ov.display_path} 导入 ros-setup 参数`);
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    } finally {
+      setImportingSetupConf(false);
+    }
+  };
+
   const handleCopy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -284,8 +312,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
           <h1 className="text-xl font-semibold text-slate-100">RouterOS 脚本工具</h1>
           <p className="mt-1 text-sm text-slate-400">
             集成 <code className="text-slate-300">portMapping.sh</code>（DNAT + HairpinNAT）与{' '}
-            <code className="text-slate-300">ros-setup.sh</code>（初始化 setup.rsc），默认读取{' '}
-            <code className="text-cyan-300">~/.local/apps/init/tools/rosScripts/config</code>
+            <code className="text-slate-300">ros-setup.sh</code>（初始化 setup.rsc）
           </p>
         </div>
 
@@ -315,67 +342,67 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
         </div>
       </div>
 
-      {/* Default config path bar */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs">
-            <FolderOpen className="h-4 w-4 text-sky-400" />
-            <span className="font-medium text-slate-200">配置文件路径</span>
-            {activeOverview?.config_exists ? (
-              <StatusBadge tone="ok">已读取 config</StatusBadge>
-            ) : (
-              <StatusBadge tone="warn">未找到默认 config</StatusBadge>
-            )}
-          </div>
-          {activeOverview?.default_config_path && (
-            <span className="font-mono text-[11px] text-slate-400">
-              默认路径: {activeOverview.default_config_path}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <input
-            value={configPathInput}
-            onChange={(e) => setConfigPathInput(e.target.value)}
-            placeholder="留空默认读取 ~/.local/apps/init/tools/rosScripts/config"
-            className="min-w-72 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-          />
-          <button
-            type="button"
-            disabled={loadingCfg}
-            onClick={() => void handleLoadConfig()}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-          >
-            {loadingCfg ? '读取中...' : '读取该路径'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleLoadConfig('')}
-            className="rounded-lg border border-slate-700 bg-slate-800/60 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
-          >
-            恢复默认 config
-          </button>
-          {activeOverview?.raw_config && (
-            <button
-              type="button"
-              onClick={() => setShowRawModal(true)}
-              className="rounded-lg border border-slate-700 bg-slate-800/60 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              查看 config 原文
-            </button>
-          )}
-        </div>
-
-        {activeOverview?.parse_error && (
-          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            解析报错：{activeOverview.parse_error}
-          </div>
-        )}
-      </section>
-
       {subTab === 'port-mapping' ? (
         <div className="space-y-6">
+          {/* Default config path bar (portMapping only) */}
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs">
+                <FolderOpen className="h-4 w-4 text-sky-400" />
+                <span className="font-medium text-slate-200">portMapping 配置文件路径</span>
+                {activeOverview?.config_exists ? (
+                  <StatusBadge tone="ok">已读取 config</StatusBadge>
+                ) : (
+                  <StatusBadge tone="warn">未找到默认 config</StatusBadge>
+                )}
+              </div>
+              {activeOverview?.default_config_path && (
+                <span className="font-mono text-[11px] text-slate-400">
+                  默认路径: {activeOverview.default_config_path}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={configPathInput}
+                onChange={(e) => setConfigPathInput(e.target.value)}
+                placeholder="留空默认读取 ~/.local/apps/init/tools/rosScripts/config"
+                className="min-w-72 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={loadingCfg}
+                onClick={() => void handleLoadConfig()}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                {loadingCfg ? '读取中...' : '读取该路径'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLoadConfig('')}
+                className="rounded-lg border border-slate-700 bg-slate-800/60 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                恢复默认 config
+              </button>
+              {activeOverview?.raw_config && (
+                <button
+                  type="button"
+                  onClick={() => setShowRawModal(true)}
+                  className="rounded-lg border border-slate-700 bg-slate-800/60 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  查看 config 原文
+                </button>
+              )}
+            </div>
+
+            {activeOverview?.parse_error && (
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                解析报错：{activeOverview.parse_error}
+              </div>
+            )}
+          </section>
+
           {/* Network metadata */}
           <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -718,6 +745,17 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
         </div>
       ) : (
         <div className="space-y-6">
+          <SetupConfImportCard
+            template={activeOverview?.config_template}
+            importing={importingSetupConf}
+            importedPath={importedSetupPath}
+            onImport={(p) => void handleImportSetupConf(p)}
+            onDownloadTemplate={() =>
+              activeOverview?.config_template &&
+              downloadText('ros-setup.conf', activeOverview.config_template)
+            }
+          />
+
           {/* ros-setup form */}
           <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -729,18 +767,6 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {activeOverview?.config_template && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadText('ros-setup.conf', activeOverview.config_template)
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载配置模板
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => void handleGenerateSetup()}
