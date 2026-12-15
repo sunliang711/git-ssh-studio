@@ -23,7 +23,7 @@ interface LayoutProps {
 
 const navItems: { id: NavTab; label: string; desc: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'doctor', label: '体检总览', desc: '链条健康 & 模拟器 & 备份', icon: Activity },
-  { id: 'git', label: 'Git 身份与签名', desc: 'includeIf & 1Password 切换', icon: GitBranch },
+  { id: 'git', label: 'Git 配置', desc: '~/.gitconfig & includeIf 模块化管理', icon: GitBranch },
   { id: 'ssh', label: 'SSH 分层主机', desc: '共享层 vs ~/.ssh/config.local', icon: Server },
   { id: 'tunnels', label: 'SSH 隧道', desc: '兼容 sshTunnel 后台转发', icon: ArrowLeftRight },
   { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Network },
