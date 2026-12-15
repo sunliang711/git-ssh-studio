@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"git-ssh-studio/internal/gitcfg"
+	"git-ssh-studio/internal/ros"
 	"git-ssh-studio/internal/sshcfg"
 	"git-ssh-studio/internal/tunnel"
 )
@@ -325,4 +326,80 @@ func (a *App) handleTunnelLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"log": txt})
+}
+
+func (a *App) handleROSOverview(w http.ResponseWriter, r *http.Request) {
+	cfgPath := r.URL.Query().Get("config")
+	ov, err := a.ROS.Overview(cfgPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ConfigPath  string                 `json:"config_path,omitempty"`
+		FromFile    bool                   `json:"from_file,omitempty"`
+		PortMapping ros.PortMappingConfig  `json:"port_mapping"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var (
+		res *ros.PortMappingResult
+		err error
+	)
+	if req.FromFile {
+		res, err = a.ROS.GeneratePortMappingFromFile(req.ConfigPath)
+	} else {
+		res, err = ros.GeneratePortMapping(req.PortMapping)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleROSSetup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ConfigPath string          `json:"config_path,omitempty"`
+		UseConfig  bool            `json:"use_config,omitempty"`
+		Setup      ros.SetupConfig `json:"setup"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var (
+		res *ros.SetupResult
+		err error
+	)
+	if req.UseConfig {
+		res, err = a.ROS.SetupFromConfig(req.ConfigPath, req.ConfigPath != "", req.Setup)
+	} else {
+		res, err = ros.GenerateSetup(req.Setup)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleROSSaveConfig(w http.ResponseWriter, r *http.Request) {
+	var req ros.SaveConfigRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.ROS.SaveConfig(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

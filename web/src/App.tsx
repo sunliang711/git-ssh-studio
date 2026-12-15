@@ -4,6 +4,7 @@ import { DiffModal } from './components/DiffModal';
 import { Layout, type NavTab } from './components/Layout';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitPage } from './pages/GitPage';
+import { RosPage } from './pages/RosPage';
 import { SshPage } from './pages/SshPage';
 import { TunnelPage } from './pages/TunnelPage';
 import type {
@@ -11,6 +12,7 @@ import type {
   DoctorResponse,
   EditPreviewResponse,
   GitOverview,
+  ROSOverview,
   SSHOverview,
   TunnelInfo,
 } from './types/api';
@@ -31,6 +33,7 @@ export const App: React.FC = () => {
   const [git, setGit] = useState<GitOverview | null>(null);
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
+  const [ros, setRos] = useState<ROSOverview | null>(null);
 
   const [pendingDiff, setPendingDiff] = useState<PendingDiff | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -42,18 +45,20 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [docRes, bkRes, gitRes, sshRes, tunRes] = await Promise.all([
+      const [docRes, bkRes, gitRes, sshRes, tunRes, rosRes] = await Promise.all([
         api.getDoctor(),
         api.listBackups(),
         api.getGit(),
         api.getSSH(),
         api.listTunnels(),
+        api.getROS(),
       ]);
       setDoctor(docRes);
       setBackups(bkRes.backups || []);
       setGit(gitRes);
       setSsh(sshRes);
       setTunnels(tunRes.tunnels || []);
+      setRos(rosRes);
     } catch (err) {
       notify('error', (err as Error).message);
     } finally {
@@ -128,6 +133,9 @@ export const App: React.FC = () => {
           onRefresh={refreshAll}
           onNotify={notify}
         />
+      )}
+      {tab === 'ros' && (
+        <RosPage ros={ros} onRequestDiff={handleRequestDiff} onNotify={notify} />
       )}
 
       <DiffModal

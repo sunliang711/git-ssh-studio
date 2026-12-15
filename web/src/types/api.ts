@@ -219,3 +219,80 @@ export interface TunnelInfo {
   started_at?: string;
   command_preview: string;
 }
+
+export interface ROSPortMapping {
+  protocol: string;
+  dst_port: string;
+  to_addresses: string;
+  to_ports: string;
+  comment: string;
+  src_address: string;
+}
+
+export interface ROSPortMappingConfig {
+  gateway: string;
+  subnet: string;
+  bridge: string;
+  wan: string;
+  dyn_wan_tag: string;
+  hairpin_tag: string;
+  address_list: string;
+  mappings: ROSPortMapping[];
+}
+
+export interface ROSSetupConfig {
+  subnet: string;
+  dns_server: string;
+  ssh_port: string;
+  www_port: string;
+  winbox_port: string;
+  admin_user: string;
+  admin_user_password: string;
+  pppoe_user: string;
+  pppoe_password: string;
+  email_host: string;
+  email_user: string;
+  email_password: string;
+  br_name: string;
+  pool_name: string;
+  pppoe_name: string;
+}
+
+export interface ROSNetworkCalc {
+  subnet: string;
+  host_min: string;
+  host_max: string;
+  netmask_prefix: number;
+  admin_ip: string;
+  gateway: string;
+  dhcp_network: string;
+  dhcp_range: string;
+}
+
+export interface ROSOverview {
+  default_config_path: string;
+  config_path: string;
+  display_path: string;
+  config_exists: boolean;
+  parse_error?: string;
+  port_mapping: ROSPortMappingConfig;
+  setup: ROSSetupConfig;
+  port_mapping_script?: string;
+  script_error?: string;
+  raw_config: string;
+  config_template: string;
+}
+
+export interface ROSPortMappingResult {
+  config_path?: string;
+  display_path?: string;
+  rule_count: number;
+  script: string;
+}
+
+export interface ROSSetupResult {
+  config_path?: string;
+  display_path?: string;
+  network: ROSNetworkCalc;
+  script: string;
+}

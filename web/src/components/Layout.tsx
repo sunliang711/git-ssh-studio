@@ -3,12 +3,13 @@ import {
   Activity,
   ArrowLeftRight,
   GitBranch,
+  Network,
   RefreshCw,
   Server,
   Shield,
 } from 'lucide-react';
 
-export type NavTab = 'doctor' | 'git' | 'ssh' | 'tunnels';
+export type NavTab = 'doctor' | 'git' | 'ssh' | 'tunnels' | 'ros';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -25,6 +26,7 @@ const navItems: { id: NavTab; label: string; desc: string; icon: React.FC<{ clas
   { id: 'git', label: 'Git 身份与签名', desc: 'includeIf & 1Password 切换', icon: GitBranch },
   { id: 'ssh', label: 'SSH 分层主机', desc: '共享层 vs ~/.ssh/config.local', icon: Server },
   { id: 'tunnels', label: 'SSH 隧道', desc: '兼容 sshTunnel 后台转发', icon: ArrowLeftRight },
+  { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Network },
 ];
 
 export const Layout: React.FC<LayoutProps> = ({

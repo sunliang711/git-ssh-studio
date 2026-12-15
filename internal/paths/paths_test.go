@@ -93,6 +93,48 @@ func TestIsSensitivePath(t *testing.T) {
 	}
 }
 
+func TestResolveDefaultROSConfig(t *testing.T) {
+	root := t.TempDir()
+	exeDir := filepath.Join(root, "app")
+	cwdDir := filepath.Join(root, "work")
+	tmpDir := filepath.Join(root, "tmp")
+	for _, dir := range []string{exeDir, cwdDir, tmpDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exePath := filepath.Join(exeDir, "gsctl")
+
+	// Neither exists -> defaults to same directory as executable.
+	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != filepath.Join(exeDir, "config") {
+		t.Fatalf("no file: got %q, want exeDir/config", got)
+	}
+
+	// Only cwd/config exists -> falls back to cwd/config.
+	cwdCfg := filepath.Join(cwdDir, "config")
+	if err := os.WriteFile(cwdCfg, []byte("subnet=10.1.1.0/24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != cwdCfg {
+		t.Fatalf("cwd exists: got %q, want %q", got, cwdCfg)
+	}
+
+	// Both exist -> prefers executable's directory.
+	exeCfg := filepath.Join(exeDir, "config")
+	if err := os.WriteFile(exeCfg, []byte("subnet=10.1.2.0/24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != exeCfg {
+		t.Fatalf("exe exists: got %q, want %q", got, exeCfg)
+	}
+
+	// Executable under go-build temp dir (go run) -> prefers cwd/config.
+	tmpExe := filepath.Join(tmpDir, "go-build12345", "b001", "exe", "gsctl")
+	if got := resolveDefaultROSConfig(tmpExe, cwdDir, tmpDir); got != cwdCfg {
+		t.Fatalf("temp exe: got %q, want %q", got, cwdCfg)
+	}
+}
+
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)

@@ -5,6 +5,11 @@ import type {
   GitOverview,
   GitSimulateResult,
   HostOption,
+  ROSOverview,
+  ROSPortMappingConfig,
+  ROSPortMappingResult,
+  ROSSetupConfig,
+  ROSSetupResult,
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
@@ -133,4 +138,38 @@ export const api = {
   cleanTunnels: () => request<{ removed: number }>('/api/tunnels/clean', { method: 'POST' }),
   getTunnelLog: (name: string) =>
     request<{ log: string }>(`/api/tunnels/${encodeURIComponent(name)}/log`),
+
+  getROS: (configPath?: string) => {
+    const q = configPath ? `?config=${encodeURIComponent(configPath)}` : '';
+    return request<ROSOverview>(`/api/ros${q}`);
+  },
+  generateROSPortMapping: (payload: {
+    config_path?: string;
+    from_file?: boolean;
+    port_mapping: ROSPortMappingConfig;
+  }) =>
+    request<ROSPortMappingResult>('/api/ros/port-mapping', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  generateROSSetup: (payload: {
+    config_path?: string;
+    use_config?: boolean;
+    setup: ROSSetupConfig;
+  }) =>
+    request<ROSSetupResult>('/api/ros/setup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  saveROSConfig: (payload: {
+    config_path?: string;
+    port_mapping: ROSPortMappingConfig;
+    raw_content?: string;
+    use_raw?: boolean;
+    dry_run: boolean;
+  }) =>
+    request<EditPreviewResponse>('/api/ros/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

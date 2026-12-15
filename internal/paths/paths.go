@@ -41,6 +41,7 @@ type Paths struct {
 	DefaultLocalSSHKeyPub string `json:"default_local_ssh_key_pub"`
 	OrbStackSSHConfig     string `json:"orbstack_ssh_config"`
 	LegacySSHLocal        string `json:"legacy_ssh_local"`
+	ROSConfigFile         string `json:"ros_config_file"`
 }
 
 // Discover resolves paths relative to the current user's home directory (or homeOverride in tests).
@@ -73,6 +74,14 @@ func Discover(homeOverride string) (*Paths, error) {
 		DefaultLocalSSHKeyPub: filepath.Join(sshDir, "id_ed25519.pub"),
 		OrbStackSSHConfig:     filepath.Join(home, ".orbstack", "ssh", "config"),
 		LegacySSHLocal:        filepath.Join(sshDir, "local"),
+	}
+
+	if homeOverride != "" {
+		p.ROSConfigFile = filepath.Join(home, "config")
+	} else {
+		exePath, _ := os.Executable()
+		cwd, _ := os.Getwd()
+		p.ROSConfigFile = resolveDefaultROSConfig(exePath, cwd, os.TempDir())
 	}
 
 	// Discover init repo paths from ~/.ssh/config Include directives or fallback default.
@@ -248,4 +257,34 @@ func (p *Paths) IsSensitivePath(target string) bool {
 		return true
 	}
 	return false
+}
+
+func resolveDefaultROSConfig(exePath, cwd, _ string) string {
+	exeDir := ""
+	if exePath != "" {
+		exeDir = filepath.Dir(filepath.Clean(exePath))
+	}
+	if exeDir != "" {
+		exeCfg := filepath.Join(exeDir, "config")
+		if info, err := os.Stat(exeCfg); err == nil && !info.IsDir() {
+			return exeCfg
+		}
+	}
+	if cwd != "" {
+		cwdCfg := filepath.Join(filepath.Clean(cwd), "config")
+		if info, err := os.Stat(cwdCfg); err == nil && !info.IsDir() {
+			return cwdCfg
+		}
+	}
+	if exeDir != "" && !isGoRunExeDir(exeDir) {
+		return filepath.Join(exeDir, "config")
+	}
+	if cwd != "" {
+		return filepath.Join(filepath.Clean(cwd), "config")
+	}
+	return "config"
+}
+
+func isGoRunExeDir(dir string) bool {
+	return strings.Contains(filepath.Clean(dir), string(filepath.Separator)+"go-build")
 }

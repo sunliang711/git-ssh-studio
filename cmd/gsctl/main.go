@@ -30,6 +30,9 @@ func main() {
 		case "doctor":
 			runDoctor()
 			return
+		case "ros":
+			runROS(os.Args[2:])
+			return
 		case "version", "-v", "--version":
 			fmt.Println("gsctl", version)
 			return
@@ -134,6 +137,7 @@ func printUsage() {
 用法:
   gsctl [serve] [--port 17890] [--no-open]   启动本地前后端一体服务
   gsctl doctor                              在终端执行环境体检
+  gsctl ros <subcommand> [options]          RouterOS 端口映射与初始化脚本工具
   gsctl version                             查看版本
 `)
 }

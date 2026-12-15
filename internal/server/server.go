@@ -14,6 +14,7 @@ import (
 	"git-ssh-studio/internal/doctor"
 	"git-ssh-studio/internal/gitcfg"
 	"git-ssh-studio/internal/paths"
+	"git-ssh-studio/internal/ros"
 	"git-ssh-studio/internal/safefs"
 	"git-ssh-studio/internal/sshcfg"
 	"git-ssh-studio/internal/tunnel"
@@ -30,6 +31,7 @@ type App struct {
 	SSHEditor *sshcfg.Editor
 	Tunnel    *tunnel.Manager
 	Doctor    *doctor.Runner
+	ROS       *ros.Service
 	UI        fs.FS
 }
 
@@ -45,6 +47,7 @@ func NewApp(p *paths.Paths) *App {
 	se := &sshcfg.Editor{Paths: p, SafeFS: sfs, Reader: sr}
 	tm := &tunnel.Manager{Paths: p}
 	dr := &doctor.Runner{Paths: p, Git: gr, SSH: sr, Tunnel: tm}
+	rs := &ros.Service{Paths: p, SafeFS: sfs}
 
 	return &App{
 		Paths:     p,
@@ -55,6 +58,7 @@ func NewApp(p *paths.Paths) *App {
 		SSHEditor: se,
 		Tunnel:    tm,
 		Doctor:    dr,
+		ROS:       rs,
 		UI:        ui.Dist(),
 	}
 }
@@ -100,6 +104,12 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tunnels/{name}/reconnect", a.handleTunnelReconnect)
 	mux.HandleFunc("POST /api/tunnels/{name}/stop", a.handleTunnelStop)
 	mux.HandleFunc("GET /api/tunnels/{name}/log", a.handleTunnelLog)
+
+	// RouterOS (portMapping & ros-setup)
+	mux.HandleFunc("GET /api/ros", a.handleROSOverview)
+	mux.HandleFunc("POST /api/ros/port-mapping", a.handleROSPortMapping)
+	mux.HandleFunc("POST /api/ros/setup", a.handleROSSetup)
+	mux.HandleFunc("POST /api/ros/config", a.handleROSSaveConfig)
 
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())
