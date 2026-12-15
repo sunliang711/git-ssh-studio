@@ -205,6 +205,25 @@ func TestCredentialHelperCleanupAndIncludeIfUpsert(t *testing.T) {
 	if len(ov.IncludeIfRules) != 3 {
 		t.Fatalf("expected 3 includeIf rules after delete, got %d", len(ov.IncludeIfRules))
 	}
+
+	// Renaming an includeIf condition (e.g. fixing :** -> :*/**) must edit the header in place.
+	_, err = ed.UpsertIncludeIf(IncludeIfRequest{
+		OriginalCondition: "hasconfig:remote.*.url:git@gitlab.finex18.com:**",
+		Condition:         "hasconfig:remote.*.url:git@gitlab.finex18.com:*/**",
+		RawPath:           ".gitconfig-work",
+		Name:              "eagle.sun",
+		Email:             "eagle.sun@finex.com",
+	})
+	if err != nil {
+		t.Fatalf("in-place rename includeIf failed: %v", err)
+	}
+	rawBytes, _ := os.ReadFile(ed.Paths.GitConfig)
+	rawStr := string(rawBytes)
+	fixedIdx := strings.Index(rawStr, `[includeIf "hasconfig:remote.*.url:git@gitlab.finex18.com:*/**"]`)
+	credIdx := strings.Index(rawStr, `[credential]`)
+	if fixedIdx < 0 || credIdx < 0 || fixedIdx > credIdx {
+		t.Fatalf("expected renamed includeIf to stay in place before [credential], got:\n%s", rawStr)
+	}
 }
 
 func TestGenericUpdateConfigAndSubfile(t *testing.T) {

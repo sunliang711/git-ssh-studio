@@ -207,10 +207,16 @@ func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, er
 		return nil, err
 	}
 	updatedMain := origMain
+	newSection := fmt.Sprintf(`includeIf "%s"`, cond)
 	if req.OriginalCondition != "" && req.OriginalCondition != cond {
-		updatedMain = removeIniSection(updatedMain, fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition))
+		oldSection := fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition)
+		if hasIniSection(updatedMain, newSection) {
+			updatedMain = removeIniSection(updatedMain, oldSection)
+		} else {
+			updatedMain = renameIniSection(updatedMain, oldSection, newSection)
+		}
 	}
-	updatedMain = upsertIniKey(updatedMain, fmt.Sprintf(`includeIf "%s"`, cond), "path", rawPath)
+	updatedMain = upsertIniKey(updatedMain, newSection, "path", rawPath)
 
 	targetAbs, targetMode, err := e.resolveWritableGitConfig(rawPath)
 	if err != nil {
@@ -557,6 +563,33 @@ func commentOrDeleteIniKey(content, section, key string, commentOut bool) string
 		out = append(out, line)
 	}
 	return joinLines(out)
+}
+
+func hasIniSection(content, section string) bool {
+	for _, line := range splitPreservingLines(content) {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			if sectionsMatch(normalizeSectionName(trimmed), section) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func renameIniSection(content, oldSection, newSection string) string {
+	lines := splitPreservingLines(content)
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			if sectionsMatch(normalizeSectionName(trimmed), oldSection) {
+				indent := leadingWhitespace(line)
+				lines[i] = indent + "[" + newSection + "]"
+				break
+			}
+		}
+	}
+	return joinLines(lines)
 }
 
 func removeIniSection(content, section string) string {
