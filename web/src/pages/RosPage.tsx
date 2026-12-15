@@ -222,8 +222,8 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
           <h1 className="text-xl font-semibold text-slate-100">RouterOS 脚本工具</h1>
           <p className="mt-1 text-sm text-slate-400">
             集成 <code className="text-slate-300">portMapping.sh</code>（DNAT + HairpinNAT）与{' '}
-            <code className="text-slate-300">ros-setup.sh</code>（初始化 setup.rsc），默认读取同目录下的{' '}
-            <code className="text-cyan-300">config</code>
+            <code className="text-slate-300">ros-setup.sh</code>（初始化 setup.rsc），默认读取{' '}
+            <code className="text-cyan-300">~/.local/apps/init/tools/rosScripts/config</code>
           </p>
         </div>
 
@@ -276,7 +276,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
           <input
             value={configPathInput}
             onChange={(e) => setConfigPathInput(e.target.value)}
-            placeholder="留空默认读取同目录下的 config"
+            placeholder="留空默认读取 ~/.local/apps/init/tools/rosScripts/config"
             className="min-w-72 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
           />
           <button

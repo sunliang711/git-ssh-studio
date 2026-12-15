@@ -93,45 +93,42 @@ func TestIsSensitivePath(t *testing.T) {
 	}
 }
 
-func TestResolveDefaultROSConfig(t *testing.T) {
-	root := t.TempDir()
-	exeDir := filepath.Join(root, "app")
-	cwdDir := filepath.Join(root, "work")
-	tmpDir := filepath.Join(root, "tmp")
-	for _, dir := range []string{exeDir, cwdDir, tmpDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exePath := filepath.Join(exeDir, "gsctl")
-
-	// Neither exists -> defaults to same directory as executable.
-	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != filepath.Join(exeDir, "config") {
-		t.Fatalf("no file: got %q, want exeDir/config", got)
-	}
-
-	// Only cwd/config exists -> falls back to cwd/config.
-	cwdCfg := filepath.Join(cwdDir, "config")
-	if err := os.WriteFile(cwdCfg, []byte("subnet=10.1.1.0/24\n"), 0o644); err != nil {
+func TestDefaultROSConfigPath(t *testing.T) {
+	// Without init repo -> falls back to <home>/.local/apps/init/tools/rosScripts/config.
+	home1 := t.TempDir()
+	p1, err := Discover(home1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != cwdCfg {
-		t.Fatalf("cwd exists: got %q, want %q", got, cwdCfg)
+	want1 := filepath.Join(home1, ".local", "apps", "init", "tools", "rosScripts", "config")
+	if p1.ROSConfigFile != want1 {
+		t.Fatalf("ROSConfigFile without init repo = %q, want %q", p1.ROSConfigFile, want1)
 	}
 
-	// Both exist -> prefers executable's directory.
-	exeCfg := filepath.Join(exeDir, "config")
-	if err := os.WriteFile(exeCfg, []byte("subnet=10.1.2.0/24\n"), 0o644); err != nil {
+	// With init repo discovered via ~/.ssh/config -> uses <InitRepoRoot>/tools/rosScripts/config.
+	home2 := t.TempDir()
+	customRepo := filepath.Join(home2, "custom", "init")
+	sshDir := filepath.Join(home2, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveDefaultROSConfig(exePath, cwdDir, tmpDir); got != exeCfg {
-		t.Fatalf("exe exists: got %q, want %q", got, exeCfg)
+	if err := os.MkdirAll(filepath.Join(customRepo, "config", "ssh"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-
-	// Executable under go-build temp dir (go run) -> prefers cwd/config.
-	tmpExe := filepath.Join(tmpDir, "go-build12345", "b001", "exe", "gsctl")
-	if got := resolveDefaultROSConfig(tmpExe, cwdDir, tmpDir); got != cwdCfg {
-		t.Fatalf("temp exe: got %q, want %q", got, cwdCfg)
+	shared := filepath.Join(customRepo, "config", "ssh", "shared.conf")
+	if err := os.WriteFile(shared, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include "+shared+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p2, err := Discover(home2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want2 := filepath.Join(customRepo, "tools", "rosScripts", "config")
+	if p2.ROSConfigFile != want2 {
+		t.Fatalf("ROSConfigFile with custom init repo = %q, want %q", p2.ROSConfigFile, want2)
 	}
 }
 

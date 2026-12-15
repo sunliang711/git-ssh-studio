@@ -76,14 +76,6 @@ func Discover(homeOverride string) (*Paths, error) {
 		LegacySSHLocal:        filepath.Join(sshDir, "local"),
 	}
 
-	if homeOverride != "" {
-		p.ROSConfigFile = filepath.Join(home, "config")
-	} else {
-		exePath, _ := os.Executable()
-		cwd, _ := os.Getwd()
-		p.ROSConfigFile = resolveDefaultROSConfig(exePath, cwd, os.TempDir())
-	}
-
 	// Discover init repo paths from ~/.ssh/config Include directives or fallback default.
 	includes := p.ReadSSHIncludes()
 	for _, inc := range includes {
@@ -111,6 +103,9 @@ func Discover(homeOverride string) (*Paths, error) {
 		if p.InitLocalSSHConfig == "" {
 			p.InitLocalSSHConfig = filepath.Join(p.InitRepoRoot, "config", "ssh", "local.conf")
 		}
+		p.ROSConfigFile = filepath.Join(p.InitRepoRoot, "tools", "rosScripts", "config")
+	} else {
+		p.ROSConfigFile = filepath.Join(home, ".local", "apps", "init", "tools", "rosScripts", "config")
 	}
 
 	return p, nil
@@ -257,34 +252,4 @@ func (p *Paths) IsSensitivePath(target string) bool {
 		return true
 	}
 	return false
-}
-
-func resolveDefaultROSConfig(exePath, cwd, _ string) string {
-	exeDir := ""
-	if exePath != "" {
-		exeDir = filepath.Dir(filepath.Clean(exePath))
-	}
-	if exeDir != "" {
-		exeCfg := filepath.Join(exeDir, "config")
-		if info, err := os.Stat(exeCfg); err == nil && !info.IsDir() {
-			return exeCfg
-		}
-	}
-	if cwd != "" {
-		cwdCfg := filepath.Join(filepath.Clean(cwd), "config")
-		if info, err := os.Stat(cwdCfg); err == nil && !info.IsDir() {
-			return cwdCfg
-		}
-	}
-	if exeDir != "" && !isGoRunExeDir(exeDir) {
-		return filepath.Join(exeDir, "config")
-	}
-	if cwd != "" {
-		return filepath.Join(filepath.Clean(cwd), "config")
-	}
-	return "config"
-}
-
-func isGoRunExeDir(dir string) bool {
-	return strings.Contains(filepath.Clean(dir), string(filepath.Separator)+"go-build")
 }

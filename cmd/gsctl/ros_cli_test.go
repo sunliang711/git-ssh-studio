@@ -27,6 +27,9 @@ mappings=(
 "tcp|2200|10.1.1.33|22|socks33 ssh"
 )
 `
+	if err := os.MkdirAll(filepath.Dir(p.ROSConfigFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(p.ROSConfigFile, []byte(cfgContent), 0o600); err != nil {
 		t.Fatal(err)
 	}

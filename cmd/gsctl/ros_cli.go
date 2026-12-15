@@ -60,8 +60,8 @@ func runROSPortMapping(args []string, p *paths.Paths, stdout io.Writer) error {
 	fs := flag.NewFlagSet("ros port-mapping", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var cfgFile string
-	fs.StringVar(&cfgFile, "c", "", "config file path (default: same-directory config)")
-	fs.StringVar(&cfgFile, "config", "", "config file path (default: same-directory config)")
+	fs.StringVar(&cfgFile, "c", "", "config file path (default: ~/.local/apps/init/tools/rosScripts/config)")
+	fs.StringVar(&cfgFile, "config", "", "config file path (default: ~/.local/apps/init/tools/rosScripts/config)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, _ = fmt.Fprintf(stdout, "Usage: gsctl ros port-mapping [-c|--config FILE]\n默认读取配置文件: %s\n", p.ROSConfigFile)

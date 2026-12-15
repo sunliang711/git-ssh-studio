@@ -120,6 +120,9 @@ func TestServiceDefaultConfigAndSave(t *testing.T) {
 	}
 	svc := &Service{Paths: p, SafeFS: sfs}
 
+	if err := os.MkdirAll(filepath.Dir(p.ROSConfigFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(p.ROSConfigFile, []byte(samplePortMappingConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +131,8 @@ func TestServiceDefaultConfigAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Overview failed: %v", err)
 	}
-	if !ov.ConfigExists || ov.ConfigPath != filepath.Join(home, "config") {
+	wantCfg := filepath.Join(home, ".local", "apps", "init", "tools", "rosScripts", "config")
+	if !ov.ConfigExists || ov.ConfigPath != wantCfg {
 		t.Fatalf("unexpected overview config path: %+v", ov)
 	}
 	if len(ov.PortMapping.Mappings) != 4 || ov.PortMappingScript == "" {
