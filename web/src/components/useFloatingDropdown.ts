@@ -47,7 +47,11 @@ export function useFloatingDropdown(
       onClose();
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        // 标记已处理，避免外层弹窗把同一次 Esc 当作“关闭弹窗”。
+        e.preventDefault();
+        onClose();
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleKey);

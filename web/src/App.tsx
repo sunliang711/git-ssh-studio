@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
-import { Layout, type NavTab } from './components/Layout';
+import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitPage } from './pages/GitPage';
 import { RosPage } from './pages/RosPage';
@@ -23,10 +23,32 @@ interface PendingDiff {
   commitFn: () => Promise<EditPreviewResponse>;
 }
 
+const tabFromHash = (): NavTab => {
+  const id = window.location.hash.replace(/^#\/?/, '');
+  return navItems.some((item) => item.id === id) ? (id as NavTab) : 'doctor';
+};
+
 export const App: React.FC = () => {
-  const [tab, setTab] = useState<NavTab>('doctor');
+  const [tab, setTabState] = useState<NavTab>(tabFromHash);
   const [refreshing, setRefreshing] = useState(false);
-  const [banner, setBanner] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const bannerSeq = useRef(0);
+
+  // 当前页面记在地址栏 hash 里：刷新后停留在原页面，浏览器前进/后退也能切换。
+  const setTab = useCallback((next: NavTab) => {
+    setTabState(next);
+    if (tabFromHash() !== next) window.history.pushState(null, '', `#${next}`);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const handlePop = () => {
+      setTabState(tabFromHash());
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
 
   const [doctor, setDoctor] = useState<DoctorResponse | null>(null);
   const [backups, setBackups] = useState<BackupRecord[]>([]);
@@ -39,8 +61,11 @@ export const App: React.FC = () => {
   const [committing, setCommitting] = useState(false);
 
   const notify = useCallback((tone: 'ok' | 'error', text: string) => {
-    setBanner({ tone, text });
+    bannerSeq.current += 1;
+    setBanner({ id: bannerSeq.current, tone, text });
   }, []);
+
+  const clearBanner = useCallback(() => setBanner(null), []);
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
@@ -110,7 +135,8 @@ export const App: React.FC = () => {
       onRefresh={() => void refreshAll()}
       refreshing={refreshing}
       banner={banner}
-      onClearBanner={() => setBanner(null)}
+      onClearBanner={clearBanner}
+      doctorIssues={doctor ? doctor.report.counts : null}
     >
       {tab === 'doctor' && (
         <DoctorPage
@@ -118,6 +144,7 @@ export const App: React.FC = () => {
           backups={backups}
           onRefreshAll={refreshAll}
           onNotify={notify}
+          onNavigate={setTab}
         />
       )}
       {tab === 'git' && (

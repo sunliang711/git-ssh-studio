@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { GitSimulateResult } from '../../types/api';
+import { Modal } from '../Modal';
 
 interface SimulatorModalProps {
   open: boolean;
@@ -31,7 +32,7 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({ open, onClose, o
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+    <Modal dismissible onClose={onClose}>
       <div className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -101,6 +102,6 @@ export const SimulatorModal: React.FC<SimulatorModalProps> = ({ open, onClose, o
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 };

@@ -1,14 +1,49 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, History, RotateCcw, Search, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  History,
+  RotateCcw,
+  Search,
+  XCircle,
+} from 'lucide-react';
 import { api } from '../api/client';
-import type { BackupRecord, DoctorResponse, GitSimulateResult } from '../types/api';
+import type { BackupRecord, CheckItem, DoctorResponse, GitSimulateResult } from '../types/api';
+import type { NavTab } from '../components/Layout';
+import { PageSkeleton } from '../components/PageSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
+
+const CATEGORY_TAB: Record<CheckItem['category'], { tab: NavTab; label: string }> = {
+  git: { tab: 'git', label: 'Git 配置' },
+  ssh: { tab: 'ssh', label: 'SSH 分层主机' },
+  tunnel: { tab: 'tunnels', label: 'SSH 隧道' },
+};
+
+const STATUS_STYLE: Record<CheckItem['status'], { icon: typeof CheckCircle2; iconCls: string; cardCls: string }> = {
+  ok: {
+    icon: CheckCircle2,
+    iconCls: 'text-emerald-400',
+    cardCls: 'border-slate-800 bg-slate-900/60',
+  },
+  warn: {
+    icon: AlertTriangle,
+    iconCls: 'text-amber-400',
+    cardCls: 'border-amber-500/25 bg-amber-500/[0.04]',
+  },
+  error: {
+    icon: XCircle,
+    iconCls: 'text-rose-400',
+    cardCls: 'border-rose-500/30 bg-rose-500/[0.05]',
+  },
+};
 
 interface DoctorPageProps {
   doctor: DoctorResponse | null;
   backups: BackupRecord[];
   onRefreshAll: () => Promise<void>;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
+  onNavigate: (tab: NavTab) => void;
 }
 
 export const DoctorPage: React.FC<DoctorPageProps> = ({
@@ -16,6 +51,7 @@ export const DoctorPage: React.FC<DoctorPageProps> = ({
   backups,
   onRefreshAll,
   onNotify,
+  onNavigate,
 }) => {
   const [simInput, setSimInput] = useState('https://github.com/sunliang711/init');
   const [simResult, setSimResult] = useState<GitSimulateResult | null>(null);
@@ -51,7 +87,7 @@ export const DoctorPage: React.FC<DoctorPageProps> = ({
   };
 
   if (!doctor) {
-    return <div className="text-sm text-slate-400">正在加载本机体检信息...</div>;
+    return <PageSkeleton label="正在加载本机体检信息..." rows={6} />;
   }
 
   const { counts, checks } = doctor.report;
@@ -75,31 +111,35 @@ export const DoctorPage: React.FC<DoctorPageProps> = ({
       {/* Diagnostic checklist */}
       <div className="grid gap-3">
         {checks.map((c) => {
-          const Icon =
-            c.status === 'ok' ? CheckCircle2 : c.status === 'warn' ? AlertTriangle : XCircle;
-          const iconColor =
-            c.status === 'ok'
-              ? 'text-emerald-400'
-              : c.status === 'warn'
-                ? 'text-amber-400'
-                : 'text-rose-400';
+          const style = STATUS_STYLE[c.status] ?? STATUS_STYLE.error;
+          const Icon = style.icon;
+          const target = CATEGORY_TAB[c.category];
           return (
-            <div
-              key={c.id}
-              className="rounded-xl border border-slate-800 bg-slate-900/60 p-4"
-            >
+            <div key={c.id} className={`rounded-xl border p-4 ${style.cardCls}`}>
               <div className="flex items-start gap-3">
-                <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${iconColor}`} />
-                <div className="flex-1 space-y-1">
+                <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${style.iconCls}`} />
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium text-slate-100">{c.title}</span>
-                    <StatusBadge tone="info">{c.category.toUpperCase()}</StatusBadge>
+                    <span className="rounded border border-slate-700 bg-slate-800/60 px-1.5 py-px font-mono text-[10px] tracking-wide text-slate-400">
+                      {c.category.toUpperCase()}
+                    </span>
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-300">{c.detail}</p>
+                  <p className="text-xs leading-relaxed break-words text-slate-300">{c.detail}</p>
                   {c.suggestion && (
                     <p className="text-xs text-amber-300/90">建议：{c.suggestion}</p>
                   )}
                 </div>
+                {c.status !== 'ok' && target && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(target.tab)}
+                    className="inline-flex shrink-0 items-center gap-1 self-center rounded-md border border-slate-700 bg-slate-800/60 px-2.5 py-1 text-xs text-slate-200 hover:border-slate-600 hover:bg-slate-800"
+                  >
+                    前往 {target.label}
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -187,9 +227,9 @@ export const DoctorPage: React.FC<DoctorPageProps> = ({
                   type="button"
                   disabled={restoringId === b.id}
                   onClick={() => handleRestore(b.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-600 hover:bg-slate-800 disabled:opacity-50"
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw className={`h-3 w-3 ${restoringId === b.id ? 'animate-spin' : ''}`} />
                   {restoringId === b.id ? '回滚中...' : '回滚至此版本'}
                 </button>
               </div>

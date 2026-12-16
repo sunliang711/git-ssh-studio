@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { Modal } from '../components/Modal';
 import { SetupConfImportCard } from '../components/ros/SetupConfImportCard';
 import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
@@ -990,7 +991,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
       )}
 
       {previewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+        <Modal zIndex="z-50" dismissible onClose={() => setPreviewModal(null)}>
           <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
               <div className="flex items-center gap-2">
@@ -1021,11 +1022,11 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
               {previewModal.script}
             </pre>
           </div>
-        </div>
+        </Modal>
       )}
 
       {showRawModal && activeOverview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <Modal zIndex="z-50" dismissible onClose={() => setShowRawModal(false)}>
           <div className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
               <span className="font-mono text-sm font-semibold text-slate-100">
@@ -1043,7 +1044,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
               {activeOverview.raw_config}
             </pre>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

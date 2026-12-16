@@ -18,6 +18,8 @@ import type {
   SSHResolveResult,
 } from '../types/api';
 import { Select } from '../components/Select';
+import { PageSkeleton } from '../components/PageSkeleton';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 
 interface SshPageProps {
@@ -92,7 +94,7 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
   }, [ssh, query, layerFilter]);
 
   if (!ssh) {
-    return <div className="text-sm text-slate-400">正在加载 SSH 分层配置...</div>;
+    return <PageSkeleton label="正在加载 SSH 分层配置..." />;
   }
 
   const openNewModal = () => {
@@ -468,7 +470,7 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
 
       {/* Edit/Create Host Modal */}
       {editing && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+        <Modal>
           <form
             onSubmit={handleSaveHost}
             className="w-full max-w-xl space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
@@ -581,12 +583,12 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* ssh -G detail modal */}
       {resolved && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+        <Modal dismissible onClose={() => setResolved(null)}>
           <div className="w-full max-w-lg space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="font-mono text-base font-semibold text-slate-100">
@@ -615,7 +617,7 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
               </div>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

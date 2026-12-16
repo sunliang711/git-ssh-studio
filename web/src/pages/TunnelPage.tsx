@@ -11,6 +11,7 @@ import {
 import { api } from '../api/client';
 import type { HostEntry, TunnelInfo } from '../types/api';
 import { ComboInput } from '../components/ComboInput';
+import { Modal } from '../components/Modal';
 import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -286,7 +287,7 @@ export const TunnelPage: React.FC<TunnelPageProps> = ({
 
       {/* Log viewer modal */}
       {logModal && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+        <Modal dismissible onClose={() => setLogModal(null)}>
           <div className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
               <span className="font-mono text-sm font-semibold text-slate-100">
@@ -304,7 +305,7 @@ export const TunnelPage: React.FC<TunnelPageProps> = ({
               {logModal.content}
             </pre>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

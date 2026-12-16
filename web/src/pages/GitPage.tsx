@@ -7,6 +7,7 @@ import type {
   GitConfigOp,
   GitOverview,
 } from '../types/api';
+import { PageSkeleton } from '../components/PageSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
 import { AllowedSignersCard } from '../components/git/AllowedSignersCard';
 import {
@@ -162,7 +163,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
   }, [detectedModules, manualModules, hiddenModules, currentFile]);
 
   if (!git || !currentFile) {
-    return <div className="text-sm text-slate-400">正在加载 Git 配置...</div>;
+    return <PageSkeleton label="正在加载 Git 配置..." />;
   }
 
   const entries = currentFile.snapshot.entries || [];

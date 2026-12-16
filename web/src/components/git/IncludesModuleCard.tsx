@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FolderGit2, Layers, Plus, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
 import type { GitConfigOp, GitIncludeIfRule, GitOverview } from '../../types/api';
 import { StatusBadge } from '../StatusBadge';
+import { Modal } from '../Modal';
 
 interface IncludesModuleCardProps {
   git: GitOverview;
@@ -304,7 +305,7 @@ export const IncludesModuleCard: React.FC<IncludesModuleCardProps> = ({
 
       {/* Modal for adding/editing includeIf rule */}
       {showRuleForm && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+        <Modal>
           <form
             onSubmit={handleSaveRule}
             className="w-full max-w-lg space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
@@ -397,7 +398,7 @@ export const IncludesModuleCard: React.FC<IncludesModuleCardProps> = ({
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </section>
   );

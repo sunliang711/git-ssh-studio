@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Plus, Search, Sparkles, X } from 'lucide-react';
 import type { GitConfigOp } from '../../types/api';
 import { StatusBadge } from '../StatusBadge';
+import { Modal } from '../Modal';
 import {
   buildPresetOps,
   GIT_MODULES,
@@ -91,7 +92,13 @@ export const ModulePickerModal: React.FC<ModulePickerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <Modal
+      dismissible
+      onClose={() => {
+        setPickingModule(null);
+        onClose();
+      }}
+    >
       <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 p-5">
@@ -327,6 +334,6 @@ export const ModulePickerModal: React.FC<ModulePickerModalProps> = ({
           </>
         )}
       </div>
-    </div>
+    </Modal>
   );
 };

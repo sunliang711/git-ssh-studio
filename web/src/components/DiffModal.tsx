@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileDiff, ShieldCheck, X } from 'lucide-react';
 import type { EditPreviewResponse } from '../types/api';
+import { Modal } from './Modal';
 
 interface DiffModalProps {
   title: string;
@@ -9,6 +10,21 @@ interface DiffModalProps {
   onCancel: () => void;
   onConfirm: () => void;
 }
+
+const DiffStat: React.FC<{ diff: string }> = ({ diff }) => {
+  let added = 0;
+  let removed = 0;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++')) added += 1;
+    else if (line.startsWith('-') && !line.startsWith('---')) removed += 1;
+  }
+  return (
+    <span className="font-mono font-medium">
+      <span className="text-emerald-400">+{added}</span>{' '}
+      <span className="text-rose-400">−{removed}</span>
+    </span>
+  );
+};
 
 export const DiffModal: React.FC<DiffModalProps> = ({
   title,
@@ -20,7 +36,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({
   if (!preview) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+    <Modal zIndex="z-50" dismissible={!busy} onClose={onCancel}>
       <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -56,7 +72,8 @@ export const DiffModal: React.FC<DiffModalProps> = ({
                 >
                   <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/70 px-3.5 py-2 text-xs">
                     <span className="font-mono font-medium text-slate-200">{c.display_path}</span>
-                    <span className="text-slate-400">
+                    <span className="flex items-center gap-2.5 text-slate-400">
+                      <DiffStat diff={c.diff} />
                       {c.exists_before ? '修改现有文件' : '新建文件'}
                     </span>
                   </div>
@@ -105,6 +122,6 @@ export const DiffModal: React.FC<DiffModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

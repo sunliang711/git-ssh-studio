@@ -1,11 +1,118 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    color-scheme: dark;
+    accent-color: var(--color-sky-500);
+  }
+
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
   code, pre, .font-mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-sky-500) 35%, transparent);
+  }
+
+  /* 键盘导航时给所有可交互元素一个清晰的焦点环，鼠标点击不显示。 */
+  :where(button, a, [role="button"], [role="option"], summary, input[type="checkbox"], input[type="radio"]):focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-sky-400) 80%, transparent);
+    outline-offset: 2px;
+  }
+
+  /* 文本输入框统一的聚焦态（各处原本只有边框或没有反馈）。 */
+  :where(input:not([type="checkbox"]):not([type="radio"]), textarea):focus {
+    outline: none;
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-sky-500) 70%, transparent),
+      0 0 0 4px color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+  }
+
+  :where(input, textarea)::placeholder {
+    color: var(--color-slate-500);
+  }
+
+  :where(input, textarea, button) {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 150ms;
+  }
+
+  :where(button:disabled) {
+    cursor: not-allowed;
+  }
+
+  /* 深色细滚动条 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-slate-700) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-slate-700);
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-slate-600);
+  }
+}
+
+@layer components {
+  .modal-backdrop {
+    animation: gs-fade-in 140ms ease-out;
+  }
+
+  /* 弹窗面板：入场动画；过高时限制在视口内可滚动（面板自身声明的尺寸优先）。 */
+  .modal-backdrop > * {
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    animation: gs-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .toast-enter {
+    animation: gs-slide-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .page-enter {
+    animation: gs-page-in 180ms ease-out;
+  }
+}
+
+@keyframes gs-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gs-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes gs-slide-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes gs-page-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
