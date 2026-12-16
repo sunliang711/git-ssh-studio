@@ -32,7 +32,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   enable_ddns: true,
   enable_upnp_drop: true,
 
-  enable_fasttrack: false,
+  enable_fasttrack: true,
 
   enable_ipv6: false,
   ipv6_pool_name: 'v6Pool',
@@ -175,7 +175,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `enableUPnPDrop=${cfg.enable_upnp_drop !== false}`,
     '',
     '# --- 高级 · FastTrack ---',
-    `enableFastTrack=${Boolean(cfg.enable_fasttrack)}`,
+    `enableFastTrack=${cfg.enable_fasttrack !== false}`,
     '',
     '# --- 高级 · IPv6 ---',
     `enableIPv6=${Boolean(cfg.enable_ipv6)}`,

@@ -284,7 +284,7 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		if err != nil {
 			return err
 		}
-		cfg.EnableFastTrack = b
+		cfg.EnableFastTrack = BoolPtr(b)
 	case "enableIPv6":
 		b, err := parseConfigBool(key, val)
 		if err != nil {

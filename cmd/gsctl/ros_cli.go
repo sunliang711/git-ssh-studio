@@ -87,6 +87,8 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	fs.SetOutput(io.Discard)
 	var cfgFile string
 	var overrides ros.SetupConfig
+	var enableFastTrackFlag bool
+	var disableFastTrackFlag bool
 
 	fs.StringVar(&cfgFile, "c", "", "config file path")
 	fs.StringVar(&cfgFile, "config", "", "config file path")
@@ -109,7 +111,8 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	fs.StringVar(&overrides.BrName, "br-name", "", "bridge name")
 	fs.StringVar(&overrides.PoolName, "pool-name", "", "DHCP pool name")
 	fs.StringVar(&overrides.PPPoEName, "pppoe-name", "", "PPPoE interface name")
-	fs.BoolVar(&overrides.EnableFastTrack, "enable-fasttrack", false, "enable FastTrack acceleration")
+	fs.BoolVar(&enableFastTrackFlag, "enable-fasttrack", false, "enable FastTrack acceleration (default true)")
+	fs.BoolVar(&disableFastTrackFlag, "disable-fasttrack", false, "disable FastTrack acceleration")
 	fs.BoolVar(&overrides.EnableIPv6, "enable-ipv6", false, "enable IPv6 (DHCPv6 PD + SLAAC + firewall)")
 	fs.StringVar(&overrides.IPv6PoolName, "ipv6-pool", "", "IPv6 pool name (default v6Pool)")
 	fs.IntVar(&overrides.IPv6PrefixLength, "ipv6-prefix-len", 0, "IPv6 pool prefix length (default 64)")
@@ -125,6 +128,16 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "enable-fasttrack":
+			overrides.EnableFastTrack = ros.BoolPtr(enableFastTrackFlag)
+		case "disable-fasttrack":
+			if disableFastTrackFlag {
+				overrides.EnableFastTrack = ros.BoolPtr(false)
+			}
+		}
+	})
 
 	envCfg := ros.SetupConfig{
 		Subnet:            os.Getenv("subnet"),
@@ -269,7 +282,7 @@ func mergeThree(envCfg, fileCfg, flagCfg ros.SetupConfig) ros.SetupConfig {
 		LanListName:         pickStr(envCfg.LanListName, fileCfg.LanListName, flagCfg.LanListName),
 		EnableDDNS:          pickBoolPtr(envCfg.EnableDDNS, fileCfg.EnableDDNS, flagCfg.EnableDDNS),
 		EnableUPnPDrop:      pickBoolPtr(envCfg.EnableUPnPDrop, fileCfg.EnableUPnPDrop, flagCfg.EnableUPnPDrop),
-		EnableFastTrack:     envCfg.EnableFastTrack || fileCfg.EnableFastTrack || flagCfg.EnableFastTrack,
+		EnableFastTrack:     pickBoolPtr(envCfg.EnableFastTrack, fileCfg.EnableFastTrack, flagCfg.EnableFastTrack),
 		EnableIPv6:          envCfg.EnableIPv6 || fileCfg.EnableIPv6 || flagCfg.EnableIPv6,
 		IPv6PoolName:        pickStr(envCfg.IPv6PoolName, fileCfg.IPv6PoolName, flagCfg.IPv6PoolName),
 		IPv6PrefixLength:    pickInt(envCfg.IPv6PrefixLength, fileCfg.IPv6PrefixLength, flagCfg.IPv6PrefixLength),
@@ -394,7 +407,8 @@ func printROSSetupHelp(w io.Writer, p *paths.Paths) {
   --br-name NAME               网桥名称 (默认 br-lan)
   --pool-name NAME             DHCP 地址池名 (默认 dhcpPool1)
   --pppoe-name NAME            PPPoE 接口名 (默认 pppoe-out1)
-  --enable-fasttrack           开启 FastTrack 加速 (同时开启 IPv6 时附带 fasttrack6)
+  --enable-fasttrack           开启 FastTrack 加速 (默认开启，同时开启 IPv6 时附带 fasttrack6)
+  --disable-fasttrack          关闭 FastTrack 加速
   --enable-ipv6                开启 IPv6 (DHCPv6 PD + SLAAC + 防火墙)
   --ipv6-pool NAME             IPv6 地址池名 (默认 v6Pool)
   --ipv6-prefix-len N          IPv6 前缀长度 (默认 64)

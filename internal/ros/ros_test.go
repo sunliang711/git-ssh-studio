@@ -202,7 +202,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		WanMode:           WanModeDHCP,
 		WanPort:           2,
 		AdminUserPassword: "admin-secret",
-		EnableFastTrack:   true,
+		EnableFastTrack:   BoolPtr(true),
 		EnableIPv6:        true,
 		IPv6PoolName:      "v6Pool",
 		IPv6PrefixLength:  64,
@@ -244,12 +244,11 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 }
 
 func TestGenerateSetupSnippets(t *testing.T) {
-	// 1. IPv6 standalone snippet does not require admin or PPPoE passwords.
+	// 1. IPv6 standalone snippet does not require admin or PPPoE passwords, and enables fasttrack6 by default.
 	v6Res, err := GenerateSetupSnippet(SetupConfig{
-		WanMode:         WanModePPPoE,
-		PPPoEName:       "pppoe-out1",
-		BrName:          "br-lan",
-		EnableFastTrack: true,
+		WanMode:   WanModePPPoE,
+		PPPoEName: "pppoe-out1",
+		BrName:    "br-lan",
 	}, SetupSnippetOptions{
 		Module:          ModuleIPv6,
 		CleanupExisting: true,
@@ -318,7 +317,30 @@ wwwLanOnly=true
 	if err != nil {
 		t.Fatalf("ParseConfig strict failed: %v", err)
 	}
-	if parsed.Setup.WanMode != WanModeDHCP || !parsed.Setup.EnableFastTrack || !parsed.Setup.EnableIPv6 || parsed.Setup.IPv6PoolName != "myV6" || !BoolOr(parsed.Setup.WWWLanOnly, false) {
+	if parsed.Setup.WanMode != WanModeDHCP || !BoolOr(parsed.Setup.EnableFastTrack, false) || !parsed.Setup.EnableIPv6 || parsed.Setup.IPv6PoolName != "myV6" || !BoolOr(parsed.Setup.WWWLanOnly, false) {
 		t.Fatalf("unexpected parsed setup: %+v", parsed.Setup)
+	}
+
+	// 5. FastTrack defaults to enabled, and can be explicitly disabled.
+	defaultRes, err := GenerateSetup(SetupConfig{
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "secret",
+	})
+	if err != nil {
+		t.Fatalf("default GenerateSetup failed: %v", err)
+	}
+	if !strings.Contains(defaultRes.Script, `defconf: fasttrack`) {
+		t.Fatalf("FastTrack should be enabled by default:\n%s", defaultRes.Script)
+	}
+	noFTRes, err := GenerateSetup(SetupConfig{
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "secret",
+		EnableFastTrack:   BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup with FastTrack disabled failed: %v", err)
+	}
+	if strings.Contains(noFTRes.Script, `defconf: fasttrack`) {
+		t.Fatalf("FastTrack should be omitted when explicitly disabled:\n%s", noFTRes.Script)
 	}
 }

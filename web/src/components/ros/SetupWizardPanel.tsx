@@ -175,7 +175,7 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   const enabledAdvancedTags: string[] = [];
   if (cfg.enable_services !== false) enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
   if (cfg.enable_firewall !== false) enabledAdvancedTags.push(`IPv4 基础防火墙${cfg.enable_ddns !== false ? ' + DDNS' : ''}`);
-  if (cfg.enable_fasttrack) enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
+  if (cfg.enable_fasttrack !== false) enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
   if (cfg.enable_ipv6) enabledAdvancedTags.push(`IPv6 (${effectiveIPv6Interface(cfg)} → ${cfg.ipv6_pool_name || 'v6Pool'}/${cfg.ipv6_prefix_length || 64})`);
   if (cfg.enable_email) enabledAdvancedTags.push(`Email (${cfg.email_host})`);
 
@@ -289,9 +289,9 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
             <AdvancedToggleCard
               title="FastTrack 硬件/转发加速"
               desc="开启 forward 链 fasttrack-connection（同时开启 IPv6 时自动附带 fasttrack6）"
-              enabled={Boolean(cfg.enable_fasttrack)}
+              enabled={cfg.enable_fasttrack !== false}
               onToggle={(v) => onChange({ enable_fasttrack: v })}
-              badge="性能加速"
+              badge="推荐开启"
             >
               <FastTrackFields cfg={cfg} />
             </AdvancedToggleCard>

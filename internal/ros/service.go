@@ -168,7 +168,7 @@ func mergeSetupConfig(base, over SetupConfig) SetupConfig {
 		LanListName:         pickStr(over.LanListName, base.LanListName),
 		EnableDDNS:          pickBoolPtr(over.EnableDDNS, base.EnableDDNS),
 		EnableUPnPDrop:      pickBoolPtr(over.EnableUPnPDrop, base.EnableUPnPDrop),
-		EnableFastTrack:     over.EnableFastTrack || base.EnableFastTrack,
+		EnableFastTrack:     pickBoolPtr(over.EnableFastTrack, base.EnableFastTrack),
 		EnableIPv6:          over.EnableIPv6 || base.EnableIPv6,
 		IPv6PoolName:        pickStr(over.IPv6PoolName, base.IPv6PoolName),
 		IPv6PrefixLength:    pickInt(over.IPv6PrefixLength, base.IPv6PrefixLength),

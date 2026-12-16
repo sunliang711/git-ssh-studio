@@ -82,7 +82,7 @@ type SetupConfig struct {
 	EnableUPnPDrop *bool  `json:"enable_upnp_drop,omitempty"`
 
 	// 高级 · FastTrack 硬件/转发加速
-	EnableFastTrack bool `json:"enable_fasttrack,omitempty"`
+	EnableFastTrack *bool `json:"enable_fasttrack,omitempty"`
 
 	// 高级 · IPv6 (DHCPv6 PD + SLAAC + IPv6 基础防火墙)
 	EnableIPv6         bool   `json:"enable_ipv6,omitempty"`

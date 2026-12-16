@@ -47,7 +47,7 @@ enableDDNS=true
 enableUPnPDrop=true
 
 # --- 高级 · FastTrack ---
-enableFastTrack=false
+enableFastTrack=true
 
 # --- 高级 · IPv6 (DHCPv6 PD + SLAAC + 防火墙) ---
 enableIPv6=false
@@ -207,6 +207,9 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 	if cfg.EnableUPnPDrop == nil {
 		cfg.EnableUPnPDrop = BoolPtr(true)
+	}
+	if cfg.EnableFastTrack == nil {
+		cfg.EnableFastTrack = BoolPtr(true)
 	}
 
 	cfg.IPv6PoolName = def(cfg.IPv6PoolName, "v6Pool")
@@ -384,8 +387,9 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(fwBlock)
 	}
 
-	// 6. IPv4 FastTrack (可选)
-	if cfg.EnableFastTrack {
+	// 6. IPv4 FastTrack (可选，默认开启)
+	enableFT := BoolOr(cfg.EnableFastTrack, true)
+	if enableFT {
 		ftBlock := buildIPv4FastTrackBlock(false, false)
 		b.WriteString("\n# === 6. IPv4 FastTrack 加速 ===\n")
 		b.WriteString(ftBlock)
@@ -393,7 +397,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 
 	// 7. IPv6 (DHCPv6 PD + SLAAC + 防火墙 + 可选 fasttrack6)
 	if cfg.EnableIPv6 {
-		v6Block, err := buildIPv6Block(cfg, cfg.EnableFastTrack, false)
+		v6Block, err := buildIPv6Block(cfg, enableFT, false)
 		if err != nil {
 			return nil, err
 		}

@@ -170,7 +170,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleIPv6:
-		script, err := buildIPv6Block(cfg, cfg.EnableFastTrack, opts.CleanupExisting)
+		script, err := buildIPv6Block(cfg, BoolOr(cfg.EnableFastTrack, true), opts.CleanupExisting)
 		if err != nil {
 			return nil, err
 		}
