@@ -11,27 +11,74 @@ import (
 const defaultConfigTemplate = `# ros-setup config file
 # Lines beginning with # are ignored.
 
+# --- 基础 · 内网与 DHCP ---
 subnet=10.1.0.0/24
 dnsServer=223.5.5.5,114.114.114.114
+brName=br-lan
+poolName=dhcpPool1
+leaseTime=7d
+wanPort=1
 
-sshPort=20000
-wwwPort=8000
-winboxPort=8291
-
-adminUser=userxx1
-# adminUserPassword=
-
+# --- 基础 · 外网接入 (pppoe | dhcp) ---
+wanMode=pppoe
+pppoeName=pppoe-out1
 pppoeUser=
 # pppoePassword=
 
+# --- 基础 · 管理员账号 ---
+adminUser=userxx1
+# adminUserPassword=
+disableDefaultAdmin=true
+
+# --- 高级 · 常见服务端口 ---
+enableServices=true
+sshPort=20000
+wwwPort=8000
+winboxPort=8291
+sshLanOnly=true
+wwwLanOnly=false
+winboxLanOnly=true
+disableLegacySvcs=true
+
+# --- 高级 · 基础防火墙与 DDNS ---
+enableFirewall=true
+lanListName=lan
+enableDDNS=true
+enableUPnPDrop=true
+
+# --- 高级 · FastTrack ---
+enableFastTrack=false
+
+# --- 高级 · IPv6 (DHCPv6 PD + SLAAC + 防火墙) ---
+enableIPv6=false
+ipv6PoolName=v6Pool
+ipv6PrefixLength=64
+# ipv6Interface=
+# ipv6NDMTU=1492
+ipv6NDAdvertiseDNS=true
+ipv6EnableFirewall=true
+ipv6DropNonLAN=true
+
+# --- 高级 · Email 通知 (可选) ---
 emailHost=smtp.163.com
+# emailPort=
+# emailTLS=
 # emailUser=
 # emailPassword=
-
-brName=br-lan
-poolName=dhcpPool1
-pppoeName=pppoe-out1
 `
+
+// BoolPtr returns a pointer to v.
+func BoolPtr(v bool) *bool {
+	return &v
+}
+
+// BoolOr dereferences p or returns fallback when p is nil.
+func BoolOr(p *bool, fallback bool) bool {
+	if p == nil {
+		return fallback
+	}
+	return *p
+}
 
 // ConfigTemplate returns the ros-setup configuration template.
 func ConfigTemplate() string {
@@ -106,7 +153,7 @@ func uint32ToIPv4(v uint32) string {
 	return netip.AddrFrom4(b).String()
 }
 
-// WithSetupDefaults fills empty SetupConfig fields with ros-setup.sh defaults.
+// WithSetupDefaults fills empty SetupConfig fields with ros-setup defaults while preserving explicit settings.
 func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	def := func(val, fallback string) string {
 		if strings.TrimSpace(val) == "" {
@@ -114,43 +161,166 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 		}
 		return strings.TrimSpace(val)
 	}
+
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
 	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,114.114.114.114")
+	cfg.BrName = def(cfg.BrName, "br-lan")
+	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
+	cfg.LeaseTime = def(cfg.LeaseTime, "7d")
+	if cfg.WanPort <= 0 {
+		cfg.WanPort = 1
+	}
+
+	cfg.WanMode = strings.ToLower(def(cfg.WanMode, WanModePPPoE))
+	cfg.PPPoEName = def(cfg.PPPoEName, "pppoe-out1")
+
+	cfg.AdminUser = def(cfg.AdminUser, "userxx1")
+	if cfg.DisableDefaultAdmin == nil {
+		cfg.DisableDefaultAdmin = BoolPtr(true)
+	}
+
+	if cfg.EnableServices == nil {
+		cfg.EnableServices = BoolPtr(true)
+	}
 	cfg.SSHPort = def(cfg.SSHPort, "20000")
 	cfg.WWWPort = def(cfg.WWWPort, "8000")
 	cfg.WinboxPort = def(cfg.WinboxPort, "8291")
-	cfg.AdminUser = def(cfg.AdminUser, "userxx1")
+	if cfg.SSHLanOnly == nil {
+		cfg.SSHLanOnly = BoolPtr(true)
+	}
+	if cfg.WWWLanOnly == nil {
+		cfg.WWWLanOnly = BoolPtr(false)
+	}
+	if cfg.WinboxLanOnly == nil {
+		cfg.WinboxLanOnly = BoolPtr(true)
+	}
+	if cfg.DisableLegacySvcs == nil {
+		cfg.DisableLegacySvcs = BoolPtr(true)
+	}
+
+	if cfg.EnableFirewall == nil {
+		cfg.EnableFirewall = BoolPtr(true)
+	}
+	cfg.LanListName = def(cfg.LanListName, "lan")
+	if cfg.EnableDDNS == nil {
+		cfg.EnableDDNS = BoolPtr(true)
+	}
+	if cfg.EnableUPnPDrop == nil {
+		cfg.EnableUPnPDrop = BoolPtr(true)
+	}
+
+	cfg.IPv6PoolName = def(cfg.IPv6PoolName, "v6Pool")
+	if cfg.IPv6PrefixLength <= 0 {
+		cfg.IPv6PrefixLength = 64
+	}
+	if cfg.IPv6NDAdvertiseDNS == nil {
+		cfg.IPv6NDAdvertiseDNS = BoolPtr(true)
+	}
+	if cfg.IPv6EnableFirewall == nil {
+		cfg.IPv6EnableFirewall = BoolPtr(true)
+	}
+	if cfg.IPv6DropNonLAN == nil {
+		cfg.IPv6DropNonLAN = BoolPtr(true)
+	}
+
 	cfg.EmailHost = def(cfg.EmailHost, "smtp.163.com")
-	cfg.BrName = def(cfg.BrName, "br-lan")
-	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
-	cfg.PPPoEName = def(cfg.PPPoEName, "pppoe-out1")
+	cfg.EmailPort = strings.TrimSpace(cfg.EmailPort)
+	cfg.EmailTLS = strings.ToLower(strings.TrimSpace(cfg.EmailTLS))
 	return cfg
 }
 
-// GenerateSetup builds the RouterOS initialization script (setup.rsc) equivalent to ros-setup.sh.
+func effectiveWanEthName(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.WanEthName); s != "" {
+		return s
+	}
+	port := cfg.WanPort
+	if port <= 0 {
+		port = 1
+	}
+	return fmt.Sprintf("ether%d.wan", port)
+}
+
+func effectiveWanOutInterface(cfg SetupConfig) string {
+	if cfg.WanMode == WanModeDHCP {
+		return effectiveWanEthName(cfg)
+	}
+	return cfg.PPPoEName
+}
+
+func effectiveIPv6Interface(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.IPv6Interface); s != "" {
+		return s
+	}
+	return effectiveWanOutInterface(cfg)
+}
+
+func effectiveIPv6NDMTU(cfg SetupConfig) int {
+	if cfg.IPv6NDMTU < 0 {
+		return 0
+	}
+	if cfg.IPv6NDMTU > 0 {
+		return cfg.IPv6NDMTU
+	}
+	if cfg.WanMode == WanModePPPoE {
+		return 1492
+	}
+	return 0
+}
+
+func validatePort(name, val string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(val))
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("%s 必须是 1-65535 之间的端口号: %q", name, val)
+	}
+	return nil
+}
+
+func validateWanMode(mode string) error {
+	if mode != WanModePPPoE && mode != WanModeDHCP {
+		return fmt.Errorf("不支持的 wanMode %q，仅支持 pppoe 或 dhcp", mode)
+	}
+	return nil
+}
+
+func shouldEmitEmail(cfg SetupConfig) (bool, error) {
+	if cfg.EnableEmail != nil {
+		if !*cfg.EnableEmail {
+			return false, nil
+		}
+		if strings.TrimSpace(cfg.EmailHost) == "" {
+			return false, fmt.Errorf("已开启 Email 通知，缺少必填项: emailHost")
+		}
+		if strings.TrimSpace(cfg.EmailUser) == "" {
+			return false, fmt.Errorf("已开启 Email 通知，缺少必填项: emailUser")
+		}
+		if cfg.EmailPassword == "" {
+			return false, fmt.Errorf("已开启 Email 通知，缺少必填项: emailPassword")
+		}
+		return true, nil
+	}
+	// Legacy behavior when EnableEmail is nil: emit only when all three fields are populated.
+	return strings.TrimSpace(cfg.EmailUser) != "" && cfg.EmailPassword != "" && strings.TrimSpace(cfg.EmailHost) != "", nil
+}
+
+// GenerateSetup builds the full RouterOS initialization script (setup.rsc) from modular generators.
 func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	cfg = WithSetupDefaults(cfg)
 
+	if cfg.WanPort < 1 || cfg.WanPort > 64 {
+		return nil, fmt.Errorf("wanPort 必须是 1-64 之间的网口序号: %d", cfg.WanPort)
+	}
+	if err := validateWanMode(cfg.WanMode); err != nil {
+		return nil, err
+	}
 	if cfg.AdminUserPassword == "" {
 		return nil, fmt.Errorf("缺少必填项: adminUserPassword")
 	}
-	if cfg.PPPoEUser == "" {
-		return nil, fmt.Errorf("缺少必填项: pppoeUser")
-	}
-	if cfg.PPPoEPassword == "" {
-		return nil, fmt.Errorf("缺少必填项: pppoePassword")
-	}
-	for _, p := range []struct {
-		name string
-		val  string
-	}{
-		{"sshPort", cfg.SSHPort},
-		{"wwwPort", cfg.WWWPort},
-		{"winboxPort", cfg.WinboxPort},
-	} {
-		n, err := strconv.Atoi(p.val)
-		if err != nil || n < 1 || n > 65535 {
-			return nil, fmt.Errorf("%s 必须是 1-65535 之间的端口号: %q", p.name, p.val)
+	if cfg.WanMode == WanModePPPoE {
+		if cfg.PPPoEUser == "" {
+			return nil, fmt.Errorf("缺少必填项: pppoeUser")
+		}
+		if cfg.PPPoEPassword == "" {
+			return nil, fmt.Errorf("缺少必填项: pppoePassword")
 		}
 	}
 
@@ -159,126 +329,86 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		return nil, err
 	}
 
-	qBrName, err := QuoteROS(cfg.BrName)
-	if err != nil {
-		return nil, err
-	}
-	qPoolName, err := QuoteROS(cfg.PoolName)
-	if err != nil {
-		return nil, err
-	}
-	qWanName, err := QuoteROS("ether1.wan")
-	if err != nil {
-		return nil, err
-	}
-	qPPPoEUser, err := QuoteROS(cfg.PPPoEUser)
-	if err != nil {
-		return nil, err
-	}
-	qPPPoEPassword, err := QuoteROS(cfg.PPPoEPassword)
-	if err != nil {
-		return nil, err
-	}
-	qPPPoEName, err := QuoteROS(cfg.PPPoEName)
-	if err != nil {
-		return nil, err
-	}
-	qAdminUser, err := QuoteROS(cfg.AdminUser)
-	if err != nil {
-		return nil, err
-	}
-	qAdminPass, err := QuoteROS(cfg.AdminUserPassword)
-	if err != nil {
-		return nil, err
-	}
-
 	var b strings.Builder
 	b.WriteString(":global setup do={\n")
 
-	// setupInterface
-	b.WriteString(`  :global renameEthernetPort do={
+	// 1. 物理网口重命名 & 内网网桥 + DHCP
+	ifaceBlock, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, true, true)
+	if err != nil {
+		return nil, err
+	}
+	b.WriteString("# === 1. 网口、内网网桥与 DHCP ===\n")
+	b.WriteString(ifaceBlock)
 
-    # 设置wan口使用几号口
-    :local wanPort 1
-    :local portNum 0
+	// 2. 外网接入 (PPPoE / DHCP) + NAT + DNS
+	wanBlock, err := buildWANBlock(cfg)
+	if err != nil {
+		return nil, err
+	}
+	b.WriteString("\n# === 2. 外网接入 (WAN) 与 DNS ===\n")
+	b.WriteString(wanBlock)
 
-    :foreach i in=[/interface ethernet find] do={
-      :local oldName [/interface ethernet get $i name]
-      :set portNum ($portNum + 1)
-
-      # 提取端口号（假设格式为 etherX）
-      :if ($portNum = $wanPort) do={
-        /interface ethernet set $i name="$oldName.wan"
-        :log info "Set $oldName to WAN"
-      } else={
-        /interface ethernet set $i name="$oldName.lan"
-        :log info "Set $oldName to LAN"
-      }
-    }
-  }
-  $renameEthernetPort
-`)
-	fmt.Fprintf(&b, "/interface bridge add name=%s\n", qBrName)
-	fmt.Fprintf(&b, `  :foreach i in=[/interface ethernet find where name~".*[.]lan\$"] do={
-    :local lanName [/interface ethernet get $i name]
-    /interface bridge port add bridge=%s interface=$lanName
-  }
-`, qBrName)
-	fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
-
-	// setupDHCP
-	fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
-	fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=7d\n", qPoolName, qBrName)
-	fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, cfg.DNSServer, netCalc.Gateway)
-
-	// setupPPPoE
-	fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s\n",
-		qWanName, qPPPoEUser, qPPPoEPassword, qPPPoEName)
-	fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s\n", qPPPoEName)
-	fmt.Fprintf(&b, "/ip dns set servers=%s allow-remote-requests=yes\n", cfg.DNSServer)
-
-	// setupService
-	b.WriteString("/ip service disable telnet,ftp,api,api-ssl\n")
-	fmt.Fprintf(&b, "/ip service set ssh port=%s\n", cfg.SSHPort)
-	fmt.Fprintf(&b, "/ip service set www port=%s\n", cfg.WWWPort)
-
-	// setupEmail
-	if cfg.EmailUser != "" && cfg.EmailPassword != "" && cfg.EmailHost != "" {
-		qEmailUser, err := QuoteROS(cfg.EmailUser)
+	// 3. 常见管理服务端口 (可选，默认开启)
+	if BoolOr(cfg.EnableServices, true) {
+		svcBlock, err := buildServicesConfigBlock(cfg)
 		if err != nil {
 			return nil, err
 		}
-		qEmailPass, err := QuoteROS(cfg.EmailPassword)
-		if err != nil {
-			return nil, err
-		}
-		qEmailHost, err := QuoteROS(cfg.EmailHost)
-		if err != nil {
-			return nil, err
-		}
-		fmt.Fprintf(&b, "/tool e-mail set from=%s user=%s password=%s server=%s\n", qEmailUser, qEmailUser, qEmailPass, qEmailHost)
-	} else {
-		b.WriteString("# emailUser, emailPassword, emailHost is not set, skip email setup\n")
+		b.WriteString("\n# === 3. 管理服务端口 ===\n")
+		b.WriteString(svcBlock)
 	}
 
-	// setupFirewall
-	const lanList = "lan"
-	b.WriteString("/ip cloud set ddns-enabled=yes ddns-update-interval=2m update-time=yes\n")
-	fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, lanList)
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="established related" connection-state=established,related` + "\n")
-	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")
-	b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
-	b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 protocol=udp src-address-list=!upnplist` + "\n")
-	fmt.Fprintf(&b, "/ip firewall filter add action=accept chain=input comment=\"allow lan traffic\" src-address-list=%s\n", lanList)
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" protocol=icmp` + "\n")
-	fmt.Fprintf(&b, "/ip firewall filter add action=accept chain=input comment=\"allow ssh port from lan\" dst-port=%s protocol=tcp src-address-list=%s\n", cfg.SSHPort, lanList)
-	fmt.Fprintf(&b, "/ip firewall filter add action=accept chain=input comment=\"allow www port\" dst-port=%s protocol=tcp\n", cfg.WWWPort)
-	fmt.Fprintf(&b, "/ip firewall filter add action=accept chain=input comment=\"allow winbox port from lan\" dst-port=%s protocol=tcp src-address-list=%s\n", cfg.WinboxPort, lanList)
-	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop other traffic"` + "\n")
+	// 4. Email 通知 (可选)
+	emitEmail, err := shouldEmitEmail(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if emitEmail {
+		emailBlock, err := buildEmailBlock(cfg)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 4. Email 邮件通知 ===\n")
+		b.WriteString(emailBlock)
+	} else {
+		b.WriteString("\n# emailUser, emailPassword, emailHost is not set, skip email setup\n")
+	}
 
-	// setupUser
-	fmt.Fprintf(&b, "/user add name=%s password=%s group=full\n", qAdminUser, qAdminPass)
-	b.WriteString("/user disable admin\n")
+	// 5. IPv4 基础防火墙 & DDNS (可选，默认开启)
+	if BoolOr(cfg.EnableFirewall, true) {
+		fwBlock, err := buildIPv4FirewallBlock(cfg, netCalc, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 5. IPv4 基础防火墙与 DDNS ===\n")
+		b.WriteString(fwBlock)
+	}
+
+	// 6. IPv4 FastTrack (可选)
+	if cfg.EnableFastTrack {
+		ftBlock := buildIPv4FastTrackBlock(false, false)
+		b.WriteString("\n# === 6. IPv4 FastTrack 加速 ===\n")
+		b.WriteString(ftBlock)
+	}
+
+	// 7. IPv6 (DHCPv6 PD + SLAAC + 防火墙 + 可选 fasttrack6)
+	if cfg.EnableIPv6 {
+		v6Block, err := buildIPv6Block(cfg, cfg.EnableFastTrack, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 7. IPv6 (DHCPv6 PD + SLAAC + 防火墙) ===\n")
+		b.WriteString(v6Block)
+	}
+
+	// 8. 管理员账号
+	adminBlock, err := buildAdminBlock(cfg)
+	if err != nil {
+		return nil, err
+	}
+	b.WriteString("\n# === 8. 管理员账号 ===\n")
+	b.WriteString(adminBlock)
+
 	b.WriteString("}\n")
 	b.WriteString("$setup\n")
 

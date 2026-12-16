@@ -3,6 +3,7 @@ package ros
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -91,7 +92,9 @@ func ParseConfig(raw string, strictSetupOnly bool) (*ParsedConfig, error) {
 
 func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) error {
 	if isSetupKey(key) {
-		setSetupField(&res.Setup, key, val)
+		if err := setSetupField(&res.Setup, key, val); err != nil {
+			return err
+		}
 		if key == "subnet" {
 			res.PortMapping.Subnet = unquoteBashScalar(val)
 		}
@@ -137,15 +140,34 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 func isSetupKey(key string) bool {
 	switch key {
 	case "subnet", "pppoeUser", "pppoePassword", "emailUser", "emailPassword", "emailHost",
-		"sshPort", "wwwPort", "winboxPort", "adminUser", "adminUserPassword",
-		"dnsServer", "brName", "poolName", "pppoeName":
+		"emailPort", "emailTLS", "enableEmail",
+		"sshPort", "wwwPort", "winboxPort", "enableServices",
+		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
+		"adminUser", "adminUserPassword", "disableDefaultAdmin",
+		"dnsServer", "brName", "poolName", "leaseTime", "wanPort", "wanEthName",
+		"wanMode", "pppoeName",
+		"enableFirewall", "lanListName", "enableDDNS", "enableUPnPDrop",
+		"enableFastTrack",
+		"enableIPv6", "ipv6PoolName", "ipv6PrefixLength", "ipv6Interface",
+		"ipv6NDMTU", "ipv6NDAdvertiseDNS", "ipv6EnableFirewall", "ipv6DropNonLAN":
 		return true
 	default:
 		return false
 	}
 }
 
-func setSetupField(cfg *SetupConfig, key, val string) {
+func parseConfigBool(key, val string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(val)) {
+	case "true", "1", "yes", "on":
+		return true, nil
+	case "false", "0", "no", "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("配置项 %s 需要布尔值 (true/false)，收到 %q", key, val)
+	}
+}
+
+func setSetupField(cfg *SetupConfig, key, val string) error {
 	switch key {
 	case "subnet":
 		cfg.Subnet = val
@@ -159,25 +181,156 @@ func setSetupField(cfg *SetupConfig, key, val string) {
 		cfg.EmailPassword = val
 	case "emailHost":
 		cfg.EmailHost = val
+	case "emailPort":
+		cfg.EmailPort = val
+	case "emailTLS":
+		cfg.EmailTLS = val
+	case "enableEmail":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableEmail = BoolPtr(b)
 	case "sshPort":
 		cfg.SSHPort = val
 	case "wwwPort":
 		cfg.WWWPort = val
 	case "winboxPort":
 		cfg.WinboxPort = val
+	case "enableServices":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableServices = BoolPtr(b)
+	case "sshLanOnly":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.SSHLanOnly = BoolPtr(b)
+	case "wwwLanOnly":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.WWWLanOnly = BoolPtr(b)
+	case "winboxLanOnly":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.WinboxLanOnly = BoolPtr(b)
+	case "disableLegacySvcs":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.DisableLegacySvcs = BoolPtr(b)
 	case "adminUser":
 		cfg.AdminUser = val
 	case "adminUserPassword":
 		cfg.AdminUserPassword = val
+	case "disableDefaultAdmin":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.DisableDefaultAdmin = BoolPtr(b)
 	case "dnsServer":
 		cfg.DNSServer = val
 	case "brName":
 		cfg.BrName = val
 	case "poolName":
 		cfg.PoolName = val
+	case "leaseTime":
+		cfg.LeaseTime = val
+	case "wanPort":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 wanPort 需要整数，收到 %q", val)
+			}
+			cfg.WanPort = n
+		}
+	case "wanEthName":
+		cfg.WanEthName = val
+	case "wanMode":
+		cfg.WanMode = strings.ToLower(strings.TrimSpace(val))
 	case "pppoeName":
 		cfg.PPPoEName = val
+	case "enableFirewall":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableFirewall = BoolPtr(b)
+	case "lanListName":
+		cfg.LanListName = val
+	case "enableDDNS":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableDDNS = BoolPtr(b)
+	case "enableUPnPDrop":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableUPnPDrop = BoolPtr(b)
+	case "enableFastTrack":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableFastTrack = b
+	case "enableIPv6":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableIPv6 = b
+	case "ipv6PoolName":
+		cfg.IPv6PoolName = val
+	case "ipv6PrefixLength":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 ipv6PrefixLength 需要整数，收到 %q", val)
+			}
+			cfg.IPv6PrefixLength = n
+		}
+	case "ipv6Interface":
+		cfg.IPv6Interface = val
+	case "ipv6NDMTU":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 ipv6NDMTU 需要整数，收到 %q", val)
+			}
+			cfg.IPv6NDMTU = n
+		}
+	case "ipv6NDAdvertiseDNS":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.IPv6NDAdvertiseDNS = BoolPtr(b)
+	case "ipv6EnableFirewall":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.IPv6EnableFirewall = BoolPtr(b)
+	case "ipv6DropNonLAN":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.IPv6DropNonLAN = BoolPtr(b)
 	}
+	return nil
 }
 
 func unquoteBashScalar(s string) string {

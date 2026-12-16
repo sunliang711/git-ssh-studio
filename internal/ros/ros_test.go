@@ -195,3 +195,130 @@ func TestServiceDefaultConfigAndSave(t *testing.T) {
 		t.Fatalf("commented mapping line should be preserved:\n%s", string(savedRaw))
 	}
 }
+
+func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.2.0.0/24",
+		WanMode:           WanModeDHCP,
+		WanPort:           2,
+		AdminUserPassword: "admin-secret",
+		EnableFastTrack:   true,
+		EnableIPv6:        true,
+		IPv6PoolName:      "v6Pool",
+		IPv6PrefixLength:  64,
+		EmailHost:         "smtp.163.com",
+		EmailPort:         "465",
+		EmailTLS:          "yes",
+		EmailUser:         "bot@163.com",
+		EmailPassword:     "authcode",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup (dhcp+ft+v6) failed: %v", err)
+	}
+
+	checks := []string{
+		`:local wanPort 2`,
+		`/ip dhcp-client add interface="ether2.wan" disabled=no add-default-route=yes use-peer-dns=no`,
+		`/ip firewall nat add chain=srcnat action=masquerade out-interface="ether2.wan"`,
+		`/ip service set winbox port=8291`,
+		`/tool e-mail set from="bot@163.com" user="bot@163.com" password="authcode" server="smtp.163.com" port=465 tls=yes`,
+		`/ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related`,
+		`/ipv6 settings set disable-ipv6=no forward=yes`,
+		`/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface="ether2.wan" pool-name="v6Pool" pool-prefix-length=64 request=prefix`,
+		`/ipv6 address add comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
+		`/ipv6 nd set [ find default=yes ] advertise-dns=yes`,
+		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related`,
+		`in-interface=!"br-lan"`,
+	}
+	for _, want := range checks {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("missing expected line %q in script:\n%s", want, res.Script)
+		}
+	}
+	if strings.Contains(res.Script, "pppoe-client") {
+		t.Fatalf("DHCP WAN mode should not emit pppoe-client:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, "mtu=1492") {
+		t.Fatalf("DHCP WAN mode with auto MTU should not force mtu=1492:\n%s", res.Script)
+	}
+}
+
+func TestGenerateSetupSnippets(t *testing.T) {
+	// 1. IPv6 standalone snippet does not require admin or PPPoE passwords.
+	v6Res, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:         WanModePPPoE,
+		PPPoEName:       "pppoe-out1",
+		BrName:          "br-lan",
+		EnableFastTrack: true,
+	}, SetupSnippetOptions{
+		Module:          ModuleIPv6,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("IPv6 snippet failed: %v", err)
+	}
+	if strings.Contains(v6Res.Script, ":global setup") {
+		t.Fatalf("snippet must not wrap in :global setup:\n%s", v6Res.Script)
+	}
+	if !strings.Contains(v6Res.Script, `mtu=1492`) || !strings.Contains(v6Res.Script, `defconf: fasttrack6`) {
+		t.Fatalf("IPv6 PPPoE snippet missing mtu=1492 or fasttrack6:\n%s", v6Res.Script)
+	}
+	if !strings.Contains(v6Res.Script, `/ipv6 firewall filter remove [find comment~"^defconf:"]`) {
+		t.Fatalf("IPv6 snippet with cleanup_existing should remove existing rules:\n%s", v6Res.Script)
+	}
+
+	// 2. Services snippet must add firewall accept rules BEFORE changing /ip service ports.
+	svcRes, err := GenerateSetupSnippet(SetupConfig{
+		SSHPort:    "20022",
+		WWWPort:    "8080",
+		WinboxPort: "8292",
+	}, SetupSnippetOptions{
+		Module:          ModuleServices,
+		PlaceBeforeZero: true,
+	})
+	if err != nil {
+		t.Fatalf("services snippet failed: %v", err)
+	}
+	fwIdx := strings.Index(svcRes.Script, `dst-port=20022`)
+	svcIdx := strings.Index(svcRes.Script, `/ip service set ssh port=20022`)
+	if fwIdx < 0 || svcIdx < 0 || fwIdx > svcIdx {
+		t.Fatalf("services snippet must place firewall rule before /ip service set:\n%s", svcRes.Script)
+	}
+	if !strings.Contains(svcRes.Script, `/ip service set winbox port=8292`) {
+		t.Fatalf("services snippet missing winbox port set:\n%s", svcRes.Script)
+	}
+
+	// 3. FastTrack snippet with place_before_zero + IPv6 fasttrack6.
+	ftRes, err := GenerateSetupSnippet(SetupConfig{}, SetupSnippetOptions{
+		Module:          ModuleFastTrack,
+		PlaceBeforeZero: true,
+		IncludeIPv6FT:   true,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("fasttrack snippet failed: %v", err)
+	}
+	if !strings.Contains(ftRes.Script, `place-before=($ftFirst->0)`) || !strings.Contains(ftRes.Script, `place-before=($ft6First->0)`) {
+		t.Fatalf("fasttrack snippet missing safe place-before:\n%s", ftRes.Script)
+	}
+
+	// 4. ParseConfig supports new setup keys in strict mode.
+	rawConf := `subnet=10.9.0.0/24
+wanMode=dhcp
+wanPort=1
+enableFastTrack=true
+enableIPv6=true
+ipv6PoolName=myV6
+ipv6PrefixLength=60
+ipv6NDMTU=1480
+sshLanOnly=true
+wwwLanOnly=true
+`
+	parsed, err := ParseConfig(rawConf, true)
+	if err != nil {
+		t.Fatalf("ParseConfig strict failed: %v", err)
+	}
+	if parsed.Setup.WanMode != WanModeDHCP || !parsed.Setup.EnableFastTrack || !parsed.Setup.EnableIPv6 || parsed.Setup.IPv6PoolName != "myV6" || !BoolOr(parsed.Setup.WWWLanOnly, false) {
+		t.Fatalf("unexpected parsed setup: %+v", parsed.Setup)
+	}
+}

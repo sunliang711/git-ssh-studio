@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { Modal } from '../components/Modal';
-import { SetupConfImportCard } from '../components/ros/SetupConfImportCard';
+import { RosSetupWorkspace } from '../components/ros/RosSetupWorkspace';
+import { defaultSetupConfig, normalizeSetupConfig } from '../components/ros/setupTypes';
 import { Select } from '../components/Select';
 import { StatusBadge } from '../components/StatusBadge';
 import type {
@@ -47,24 +48,6 @@ const emptyPortMappingConfig: ROSPortMappingConfig = {
   mappings: [],
 };
 
-const emptySetupConfig: ROSSetupConfig = {
-  subnet: '10.1.0.0/24',
-  dns_server: '223.5.5.5,114.114.114.114',
-  ssh_port: '20000',
-  www_port: '8000',
-  winbox_port: '8291',
-  admin_user: 'userxx1',
-  admin_user_password: '',
-  pppoe_user: '',
-  pppoe_password: '',
-  email_host: 'smtp.163.com',
-  email_user: '',
-  email_password: '',
-  br_name: 'br-lan',
-  pool_name: 'dhcpPool1',
-  pppoe_name: 'pppoe-out1',
-};
-
 function downloadText(filename: string, content: string) {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -90,8 +73,9 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   const [previewModal, setPreviewModal] = useState<{ title: string; script: string } | null>(null);
 
   // Setup state
-  const [setupCfg, setSetupCfg] = useState<ROSSetupConfig>(emptySetupConfig);
+  const [setupCfg, setSetupCfg] = useState<ROSSetupConfig>(defaultSetupConfig);
   const [setupResult, setSetupResult] = useState<ROSSetupResult | null>(null);
+  const [generatingSetup, setGeneratingSetup] = useState(false);
   const [importingSetupConf, setImportingSetupConf] = useState(false);
   const [importedSetupPath, setImportedSetupPath] = useState('');
   const [showRawModal, setShowRawModal] = useState(false);
@@ -109,10 +93,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     setIncludeCleanupHeader(true);
     setPmScript(ov.port_mapping_script || '');
     setPmRuleCount(mappings.length);
-    setSetupCfg({
-      ...emptySetupConfig,
-      ...ov.setup,
-    });
+    setSetupCfg(normalizeSetupConfig(ov.setup));
   };
 
   useEffect(() => {
@@ -201,7 +182,8 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     );
   };
 
-  const handleGenerateSetup = async () => {
+  const handleGenerateSetup = async (): Promise<boolean> => {
+    setGeneratingSetup(true);
     try {
       const res = await api.generateROSSetup({
         use_config: false,
@@ -209,8 +191,12 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
       });
       setSetupResult(res);
       onNotify('ok', `已生成 RouterOS 初始化脚本 (${res.network.subnet})`);
+      return true;
     } catch (err) {
       onNotify('error', (err as Error).message);
+      return false;
+    } finally {
+      setGeneratingSetup(false);
     }
   };
 
@@ -226,10 +212,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
         onNotify('error', `配置文件不存在: ${ov.display_path}`);
         return;
       }
-      setSetupCfg({
-        ...emptySetupConfig,
-        ...ov.setup,
-      });
+      setSetupCfg(normalizeSetupConfig(ov.setup));
       setImportedSetupPath(ov.display_path);
       onNotify('ok', `已从 ${ov.display_path} 导入 ros-setup 参数`);
     } catch (err) {
@@ -745,249 +728,24 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
           </section>
         </div>
       ) : (
-        <div className="space-y-6">
-          <SetupConfImportCard
-            template={activeOverview?.config_template}
-            importing={importingSetupConf}
-            importedPath={importedSetupPath}
-            onImport={(p) => void handleImportSetupConf(p)}
-            onDownloadTemplate={() =>
-              activeOverview?.config_template &&
-              downloadText('ros-setup.conf', activeOverview.config_template)
-            }
-          />
-
-          {/* ros-setup form */}
-          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-100">RouterOS 初始化参数</h2>
-                <p className="text-xs text-slate-400">
-                  纯 Go 计算网段网关与 DHCP 地址池（无需系统安装 <code className="text-slate-300">ipcalc</code>），自动生成{' '}
-                  <code className="text-slate-300">setup.rsc</code>
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateSetup()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  生成 setup.rsc
-                </button>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="text-xs text-slate-400">内网网段 (subnet)</label>
-                <input
-                  value={setupCfg.subnet}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, subnet: e.target.value })}
-                  placeholder="10.1.0.0/24"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">DNS 服务器 (dnsServer)</label>
-                <input
-                  value={setupCfg.dns_server}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, dns_server: e.target.value })}
-                  placeholder="223.5.5.5,114.114.114.114"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">网桥名称 (brName)</label>
-                <input
-                  value={setupCfg.br_name}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, br_name: e.target.value })}
-                  placeholder="br-lan"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400">管理员用户名 (adminUser)</label>
-                <input
-                  value={setupCfg.admin_user}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, admin_user: e.target.value })}
-                  placeholder="userxx1"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">管理员密码 (adminUserPassword *)</label>
-                <input
-                  type="password"
-                  value={setupCfg.admin_user_password}
-                  onChange={(e) =>
-                    setSetupCfg({ ...setupCfg, admin_user_password: e.target.value })
-                  }
-                  placeholder="必填"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">DHCP 池名 (poolName)</label>
-                <input
-                  value={setupCfg.pool_name}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, pool_name: e.target.value })}
-                  placeholder="dhcpPool1"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400">PPPoE 用户名 (pppoeUser *)</label>
-                <input
-                  value={setupCfg.pppoe_user}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, pppoe_user: e.target.value })}
-                  placeholder="必填"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">PPPoE 密码 (pppoePassword *)</label>
-                <input
-                  type="password"
-                  value={setupCfg.pppoe_password}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, pppoe_password: e.target.value })}
-                  placeholder="必填"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">PPPoE 接口名 (pppoeName)</label>
-                <input
-                  value={setupCfg.pppoe_name}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, pppoe_name: e.target.value })}
-                  placeholder="pppoe-out1"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400">SSH 端口 (sshPort)</label>
-                <input
-                  value={setupCfg.ssh_port}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, ssh_port: e.target.value })}
-                  placeholder="20000"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">Web 端口 (wwwPort)</label>
-                <input
-                  value={setupCfg.www_port}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, www_port: e.target.value })}
-                  placeholder="8000"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">Winbox 端口 (winboxPort)</label>
-                <input
-                  value={setupCfg.winbox_port}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, winbox_port: e.target.value })}
-                  placeholder="8291"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400">SMTP 服务器 (可选 emailHost)</label>
-                <input
-                  value={setupCfg.email_host}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, email_host: e.target.value })}
-                  placeholder="smtp.163.com"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">发件邮箱 (可选 emailUser)</label>
-                <input
-                  value={setupCfg.email_user}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, email_user: e.target.value })}
-                  placeholder="留空则跳过邮件配置"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">邮箱密码 (可选 emailPassword)</label>
-                <input
-                  type="password"
-                  value={setupCfg.email_password}
-                  onChange={(e) => setSetupCfg({ ...setupCfg, email_password: e.target.value })}
-                  placeholder="留空则跳过邮件配置"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
-                />
-              </div>
-            </div>
-          </section>
-
-          {setupResult && (
-            <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FileCode2 className="h-4 w-4 text-sky-400" />
-                  <h2 className="text-base font-semibold text-slate-100">生成的 setup.rsc</h2>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopy(setupResult.script, 'setup.rsc')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    复制脚本
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadText('setup.rsc', setupResult.script)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载 setup.rsc
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3 font-mono text-xs sm:grid-cols-3">
-                <div>
-                  <span className="text-slate-500">adminIP: </span>
-                  <span className="text-emerald-300">{setupResult.network.admin_ip}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">gateway: </span>
-                  <span className="text-slate-200">{setupResult.network.gateway}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">dhcpRange: </span>
-                  <span className="text-slate-200">{setupResult.network.dhcp_range}</span>
-                </div>
-              </div>
-
-              <pre className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-200">
-                {setupResult.script}
-              </pre>
-
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs text-slate-300 space-y-1.5">
-                <div className="font-medium text-slate-200">RouterOS 导入与重置步骤：</div>
-                <div className="font-mono text-[11px] text-slate-400">
-                  1. 临时开启静态服务：python3 -m http.server 18080
-                </div>
-                <div className="font-mono text-[11px] text-slate-400">
-                  2. 在 RouterOS 拉取：/tool fetch url=&quot;http://HOST_IP:18080/setup.rsc&quot; mode=http dst-path=setup.rsc
-                </div>
-                <div className="font-mono text-[11px] text-slate-400">
-                  3. 重置并自动执行：/system/reset-configuration no-defaults=yes skip-backup=yes run-after-reset=setup.rsc
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
+        <RosSetupWorkspace
+          cfg={setupCfg}
+          onChange={(patch) => setSetupCfg((prev) => ({ ...prev, ...patch }))}
+          template={activeOverview?.config_template}
+          importing={importingSetupConf}
+          importedPath={importedSetupPath}
+          onImport={(p) => void handleImportSetupConf(p)}
+          onDownloadTemplate={() =>
+            activeOverview?.config_template &&
+            downloadText('ros-setup.conf', activeOverview.config_template)
+          }
+          setupResult={setupResult}
+          generatingSetup={generatingSetup}
+          onGenerateSetup={handleGenerateSetup}
+          onCopy={(text, label) => void handleCopy(text, label)}
+          onDownload={downloadText}
+          onNotify={onNotify}
+        />
       )}
 
       {previewModal && (

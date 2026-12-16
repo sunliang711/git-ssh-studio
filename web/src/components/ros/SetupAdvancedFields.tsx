@@ -1,0 +1,370 @@
+import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
+import type { ROSSetupConfig } from '../../types/api';
+import { Select } from '../Select';
+import { effectiveIPv6Interface } from './setupTypes';
+
+interface FieldsProps {
+  cfg: ROSSetupConfig;
+  onChange: (patch: Partial<ROSSetupConfig>) => void;
+  snippetMode?: boolean;
+}
+
+const inputCls =
+  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
+
+export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+          <label className="text-xs font-medium text-slate-300">SSH 端口</label>
+          <input
+            value={cfg.ssh_port}
+            onChange={(e) => onChange({ ssh_port: e.target.value })}
+            placeholder="20000"
+            className={inputCls}
+          />
+          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
+            <input
+              type="checkbox"
+              checked={cfg.ssh_lan_only !== false}
+              onChange={(e) => onChange({ ssh_lan_only: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            仅允许内网 LAN 访问
+          </label>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+          <label className="text-xs font-medium text-slate-300">Web (WWW) 端口</label>
+          <input
+            value={cfg.www_port}
+            onChange={(e) => onChange({ www_port: e.target.value })}
+            placeholder="8000"
+            className={inputCls}
+          />
+          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.www_lan_only)}
+              onChange={(e) => onChange({ www_lan_only: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            仅允许内网 LAN 访问
+          </label>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+          <label className="text-xs font-medium text-slate-300">Winbox 端口</label>
+          <input
+            value={cfg.winbox_port}
+            onChange={(e) => onChange({ winbox_port: e.target.value })}
+            placeholder="8291"
+            className={inputCls}
+          />
+          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
+            <input
+              type="checkbox"
+              checked={cfg.winbox_lan_only !== false}
+              onChange={(e) => onChange({ winbox_lan_only: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            仅允许内网 LAN 访问
+          </label>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+        <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+          <input
+            type="checkbox"
+            checked={cfg.disable_legacy_svcs !== false}
+            onChange={(e) => onChange({ disable_legacy_svcs: e.target.checked })}
+            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          禁用不常用服务（telnet, ftp, api, api-ssl）
+        </label>
+
+        {snippetMode && (
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-slate-400">LAN 地址列表名:</span>
+            <input
+              value={cfg.lan_list_name || 'lan'}
+              onChange={(e) => onChange({ lan_list_name: e.target.value })}
+              placeholder="lan"
+              className="w-28 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100"
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const FirewallFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">内网地址列表名 (address-list)</label>
+          <input
+            value={cfg.lan_list_name || 'lan'}
+            onChange={(e) => onChange({ lan_list_name: e.target.value })}
+            placeholder="lan"
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            按当前网段 ({cfg.subnet}) 自动写入该列表（例如 shros 上常用 local，默认 lan）
+          </p>
+        </div>
+        {snippetMode && (
+          <div>
+            <label className="text-xs text-slate-300">用于计算 LAN 范围的内网网段</label>
+            <input
+              value={cfg.subnet}
+              onChange={(e) => onChange({ subnet: e.target.value })}
+              placeholder="10.1.0.0/24"
+              className={inputCls}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <input
+            type="checkbox"
+            checked={cfg.enable_ddns !== false}
+            onChange={(e) => onChange({ enable_ddns: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">开启 IP Cloud DDNS 与自动校时</div>
+            <div className="text-[11px] text-slate-400">ddns-enabled=yes, 2m 刷新, update-time=yes</div>
+          </div>
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <input
+            type="checkbox"
+            checked={cfg.enable_upnp_drop !== false}
+            onChange={(e) => onChange({ enable_upnp_drop: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">限制非白名单 UPnP 请求</div>
+            <div className="text-[11px] text-slate-400">拒绝非 upnplist 对 TCP 2828 / UDP 1900 的访问</div>
+          </div>
+        </label>
+      </div>
+    </div>
+  );
+};
+
+export const FastTrackFields: React.FC<{ cfg: ROSSetupConfig }> = ({ cfg }) => {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3.5 text-xs text-slate-300 space-y-1.5">
+      <div className="font-medium text-slate-200">转发加速规则说明（对齐 shros 7.25.3 实测）</div>
+      <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-400">
+        <li>
+          在 <code className="text-sky-300">forward</code> 链添加{' '}
+          <code className="text-slate-200">fasttrack-connection</code> +{' '}
+          <code className="text-slate-200">accept established,related,untracked</code>，大幅降低千兆转发 CPU 占用。
+        </li>
+        <li>
+          {cfg.enable_ipv6 ? (
+            <span className="text-emerald-300">
+              当前已开启 IPv6，向导将自动附带 RouterOS 7 的 IPv6 FastTrack（defconf: fasttrack6）。
+            </span>
+          ) : (
+            <span>如同时开启 IPv6，也会自动附带 IPv6 FastTrack（defconf: fasttrack6）。</span>
+          )}
+        </li>
+        <li>若使用 Simple Queue 限速或特定 mangle 策略路由，请在生效后按需放行或排除对应连接。</li>
+      </ul>
+    </div>
+  );
+};
+
+export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
+  const autoIface = effectiveIPv6Interface({ ...cfg, ipv6_interface: '' });
+  const autoMtuHint = cfg.wan_mode === 'dhcp' ? '留空自动（DHCP 不强制设 MTU）' : '留空自动（PPPoE 默认 1492）';
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label className="text-xs text-slate-300">IPv6 地址池名</label>
+          <input
+            value={cfg.ipv6_pool_name || 'v6Pool'}
+            onChange={(e) => onChange({ ipv6_pool_name: e.target.value })}
+            placeholder="v6Pool"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">分配前缀长度 (PD)</label>
+          <input
+            type="number"
+            min={48}
+            max={64}
+            value={cfg.ipv6_prefix_length || 64}
+            onChange={(e) => onChange({ ipv6_prefix_length: Number(e.target.value) || 64 })}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">DHCPv6 绑定接口（可选）</label>
+          <input
+            value={cfg.ipv6_interface || ''}
+            onChange={(e) => onChange({ ipv6_interface: e.target.value })}
+            placeholder={`自动跟随 ${autoIface}`}
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">内网下发网桥</label>
+          <input
+            value={cfg.br_name}
+            onChange={(e) => onChange({ br_name: e.target.value })}
+            placeholder="br-lan"
+            className={inputCls}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">ND (SLAAC) 通告 MTU</label>
+          <input
+            type="number"
+            min={0}
+            max={1500}
+            value={cfg.ipv6_nd_mtu && cfg.ipv6_nd_mtu > 0 ? cfg.ipv6_nd_mtu : ''}
+            onChange={(e) => {
+              const raw = e.target.value.trim();
+              onChange({ ipv6_nd_mtu: raw === '' ? 0 : Number(raw) || 0 });
+            }}
+            placeholder={autoMtuHint}
+            className={inputCls}
+          />
+        </div>
+        <div className="flex flex-col justify-end gap-2">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={cfg.ipv6_nd_advertise_dns !== false}
+              onChange={(e) => onChange({ ipv6_nd_advertise_dns: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            ND 自动通告 DNS（advertise-dns=yes）
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={cfg.ipv6_enable_firewall !== false}
+              onChange={(e) => onChange({ ipv6_enable_firewall: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            生成 IPv6 基础防火墙（bad_ipv6 + ICMPv6 + DHCPv6 546）
+          </label>
+        </div>
+      </div>
+
+      {cfg.ipv6_enable_firewall !== false && (
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <input
+            type="checkbox"
+            checked={cfg.ipv6_drop_non_lan !== false}
+            onChange={(e) => onChange({ ipv6_drop_non_lan: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">拦截来自非 LAN 口的主动入站 IPv6 流量（推荐）</div>
+            <div className="mt-0.5 text-[11px] text-slate-400">
+              在 input 与 forward 链末尾添加 <code className="text-slate-300">action=drop in-interface=!&quot;{cfg.br_name || 'br-lan'}&quot;</code>，防止内网设备直接裸露公网 IPv6。
+            </div>
+          </div>
+        </label>
+      )}
+    </div>
+  );
+};
+
+export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
+  const [showPwd, setShowPwd] = useState(false);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className="text-xs text-slate-300">SMTP 服务器 *</label>
+          <input
+            value={cfg.email_host}
+            onChange={(e) => onChange({ email_host: e.target.value })}
+            placeholder="smtp.163.com"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">SMTP 端口（可选）</label>
+          <input
+            value={cfg.email_port || ''}
+            onChange={(e) => onChange({ email_port: e.target.value })}
+            placeholder="留空走 ROS 默认（或填 465 / 587）"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">TLS 加密（可选）</label>
+          <div className="mt-1">
+            <Select
+              mono
+              value={cfg.email_tls || ''}
+              onChange={(val) => onChange({ email_tls: val })}
+              options={[
+                { value: '', label: '默认（不显式指定）' },
+                { value: 'starttls', label: 'starttls (如 587)' },
+                { value: 'yes', label: 'yes (如 465)' },
+                { value: 'no', label: 'no' },
+              ]}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">发件邮箱账号 *</label>
+          <input
+            value={cfg.email_user}
+            onChange={(e) => onChange({ email_user: e.target.value })}
+            placeholder="example@163.com"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">邮箱授权码 / 密码 *</label>
+          <div className="relative mt-1">
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={cfg.email_password}
+              onChange={(e) => onChange({ email_password: e.target.value })}
+              placeholder="SMTP 授权码"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPwd((v) => !v)}
+              className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
+              title={showPwd ? '隐藏密码' : '显示密码'}
+            >
+              {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

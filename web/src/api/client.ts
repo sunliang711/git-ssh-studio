@@ -11,6 +11,8 @@ import type {
   ROSPortMappingResult,
   ROSSetupConfig,
   ROSSetupResult,
+  ROSSetupSnippetOptions,
+  ROSSetupSnippetResult,
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
@@ -170,6 +172,14 @@ export const api = {
     setup: ROSSetupConfig;
   }) =>
     request<ROSSetupResult>('/api/ros/setup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  generateROSSetupSnippet: (payload: {
+    setup: ROSSetupConfig;
+    options: ROSSetupSnippetOptions;
+  }) =>
+    request<ROSSetupSnippetResult>('/api/ros/setup/snippet', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

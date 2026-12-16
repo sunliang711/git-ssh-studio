@@ -110,6 +110,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ros", a.handleROSOverview)
 	mux.HandleFunc("POST /api/ros/port-mapping", a.handleROSPortMapping)
 	mux.HandleFunc("POST /api/ros/setup", a.handleROSSetup)
+	mux.HandleFunc("POST /api/ros/setup/snippet", a.handleROSSetupSnippet)
 	mux.HandleFunc("POST /api/ros/config", a.handleROSSaveConfig)
 
 	// Embedded React SPA

@@ -409,6 +409,23 @@ func (a *App) handleROSSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (a *App) handleROSSetupSnippet(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Setup   ros.SetupConfig         `json:"setup"`
+		Options ros.SetupSnippetOptions `json:"options"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := ros.GenerateSetupSnippet(req.Setup, req.Options)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (a *App) handleROSSaveConfig(w http.ResponseWriter, r *http.Request) {
 	var req ros.SaveConfigRequest
 	if err := decodeJSON(w, r, &req); err != nil {

@@ -145,4 +145,27 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 	if recROSSetup.Code != http.StatusOK {
 		t.Fatalf("POST /api/ros/setup failed: %d %s", recROSSetup.Code, recROSSetup.Body.String())
 	}
+
+	snippetPayload, _ := json.Marshal(map[string]any{
+		"setup": map[string]any{
+			"wan_mode":         "pppoe",
+			"pppoe_name":       "pppoe-out1",
+			"br_name":          "br-lan",
+			"enable_fasttrack": true,
+		},
+		"options": map[string]any{
+			"module":           "ipv6",
+			"cleanup_existing": true,
+		},
+	})
+	reqROSSnippet := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/setup/snippet", bytes.NewReader(snippetPayload))
+	reqROSSnippet.Header.Set("Origin", "http://127.0.0.1:17890")
+	recROSSnippet := httptest.NewRecorder()
+	h.ServeHTTP(recROSSnippet, reqROSSnippet)
+	if recROSSnippet.Code != http.StatusOK {
+		t.Fatalf("POST /api/ros/setup/snippet failed: %d %s", recROSSnippet.Code, recROSSnippet.Body.String())
+	}
+	if !bytes.Contains(recROSSnippet.Body.Bytes(), []byte("dhcpv6Client")) {
+		t.Fatalf("unexpected snippet body: %s", recROSSnippet.Body.String())
+	}
 }

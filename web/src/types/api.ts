@@ -279,22 +279,83 @@ export interface ROSPortMappingConfig {
   mappings: ROSPortMapping[];
 }
 
+export type ROSWanMode = 'pppoe' | 'dhcp';
+
+export type ROSSetupModule =
+  | 'lan_dhcp'
+  | 'wan'
+  | 'admin'
+  | 'services'
+  | 'firewall'
+  | 'fasttrack'
+  | 'ipv6'
+  | 'email';
+
 export interface ROSSetupConfig {
   subnet: string;
   dns_server: string;
+  br_name: string;
+  pool_name: string;
+  lease_time?: string;
+  wan_port?: number;
+  wan_eth_name?: string;
+
+  wan_mode?: ROSWanMode;
+  pppoe_user: string;
+  pppoe_password: string;
+  pppoe_name: string;
+
+  admin_user: string;
+  admin_user_password: string;
+  disable_default_admin?: boolean;
+
+  enable_services?: boolean;
   ssh_port: string;
   www_port: string;
   winbox_port: string;
-  admin_user: string;
-  admin_user_password: string;
-  pppoe_user: string;
-  pppoe_password: string;
+  ssh_lan_only?: boolean;
+  www_lan_only?: boolean;
+  winbox_lan_only?: boolean;
+  disable_legacy_svcs?: boolean;
+
+  enable_firewall?: boolean;
+  lan_list_name?: string;
+  enable_ddns?: boolean;
+  enable_upnp_drop?: boolean;
+
+  enable_fasttrack?: boolean;
+
+  enable_ipv6?: boolean;
+  ipv6_pool_name?: string;
+  ipv6_prefix_length?: number;
+  ipv6_interface?: string;
+  ipv6_nd_mtu?: number;
+  ipv6_nd_advertise_dns?: boolean;
+  ipv6_enable_firewall?: boolean;
+  ipv6_drop_non_lan?: boolean;
+
+  enable_email?: boolean;
   email_host: string;
+  email_port?: string;
+  email_tls?: string;
   email_user: string;
   email_password: string;
-  br_name: string;
-  pool_name: string;
-  pppoe_name: string;
+}
+
+export interface ROSSetupSnippetOptions {
+  module: ROSSetupModule;
+  cleanup_existing?: boolean;
+  place_before_zero?: boolean;
+  include_ipv6_ft?: boolean;
+  include_bridge?: boolean;
+}
+
+export interface ROSSetupSnippetResult {
+  module: ROSSetupModule;
+  title: string;
+  script: string;
+  warnings?: string[];
+  network?: ROSNetworkCalc;
 }
 
 export interface ROSNetworkCalc {

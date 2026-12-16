@@ -17,38 +17,39 @@ interface KeyGroup {
 
 const SETUP_KEY_GROUPS: KeyGroup[] = [
   {
-    title: '网络与接口',
+    title: '基础 · 内网与接口',
     items: [
       { key: 'subnet', desc: '内网 CIDR（默认 10.1.0.0/24）' },
       { key: 'dnsServer', desc: 'DNS 逗号分隔（默认 223.5.5.5,114.114.114.114）' },
-      { key: 'brName', desc: '网桥名（默认 br-lan）' },
-      { key: 'poolName', desc: 'DHCP 池名（默认 dhcpPool1）' },
-      { key: 'pppoeName', desc: 'PPPoE 接口名（默认 pppoe-out1）' },
+      { key: 'brName / poolName / leaseTime', desc: '网桥、DHCP 池名与租期（默认 br-lan / dhcpPool1 / 7d）' },
+      { key: 'wanPort / wanEthName', desc: 'WAN 物理口号（默认 1）或单模块接口名' },
     ],
   },
   {
-    title: '账号与拨号',
+    title: '基础 · 外网与管理员',
     items: [
-      { key: 'adminUser', desc: '管理员账号（默认 userxx1）' },
-      { key: 'adminUserPassword', required: true, desc: '管理员密码（必填）' },
-      { key: 'pppoeUser', required: true, desc: 'PPPoE 宽带账号（必填）' },
-      { key: 'pppoePassword', required: true, desc: 'PPPoE 宽带密码（必填）' },
+      { key: 'wanMode', desc: 'pppoe（默认）或 dhcp（光猫拨号）' },
+      { key: 'pppoeUser / pppoePassword', desc: 'PPPoE 拨号账号密码（pppoe 模式必填）' },
+      { key: 'adminUser / adminUserPassword', required: true, desc: '管理员账号（默认 userxx1）与密码' },
+      { key: 'disableDefaultAdmin', desc: '是否禁用自带 admin（默认 true）' },
     ],
   },
   {
-    title: '管理服务端口',
+    title: '高级 · 端口、防火墙与加速',
     items: [
-      { key: 'sshPort', desc: 'SSH 端口（默认 20000）' },
-      { key: 'wwwPort', desc: 'Web 端口（默认 8000）' },
-      { key: 'winboxPort', desc: 'Winbox 端口（默认 8291）' },
+      { key: 'sshPort / wwwPort / winboxPort', desc: '管理端口（默认 20000 / 8000 / 8291）' },
+      { key: 'sshLanOnly / wwwLanOnly / winboxLanOnly', desc: '端口是否仅限内网 LAN 访问' },
+      { key: 'enableFirewall / enableDDNS', desc: 'IPv4 基础防火墙与 IP Cloud DDNS 开关' },
+      { key: 'enableFastTrack', desc: '开启 FastTrack（开启 IPv6 时自动附带 fasttrack6）' },
     ],
   },
   {
-    title: '邮件通知（可选）',
+    title: '高级 · IPv6 与 Email',
     items: [
-      { key: 'emailHost', desc: 'SMTP 服务器（默认 smtp.163.com）' },
-      { key: 'emailUser', desc: '发件邮箱（留空跳过邮件配置）' },
-      { key: 'emailPassword', desc: '邮箱授权码/密码' },
+      { key: 'enableIPv6', desc: '开启 DHCPv6 PD + SLAAC + IPv6 防火墙' },
+      { key: 'ipv6PoolName / ipv6PrefixLength / ipv6NDMTU', desc: '地址池（v6Pool）、前缀（64）、ND MTU' },
+      { key: 'emailHost / emailPort / emailTLS', desc: 'SMTP 服务器、可选端口与 TLS（starttls/yes/no）' },
+      { key: 'emailUser / emailPassword', desc: '发件邮箱与授权码' },
     ],
   },
 ];
@@ -61,7 +62,7 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
   onDownloadTemplate,
 }) => {
   const [confPath, setConfPath] = useState('');
-  const [showSpec, setShowSpec] = useState(true);
+  const [showSpec, setShowSpec] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +75,7 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <FolderOpen className="h-4 w-4 text-sky-400" />
-          <span className="font-medium text-slate-200">从 .conf 配置文件导入（可选）</span>
+          <span className="font-medium text-slate-200">从 .conf 配置文件导入（可选，自动回填向导与单模块）</span>
           {importedPath && <StatusBadge tone="ok">已导入：{importedPath}</StatusBadge>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -94,7 +95,7 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
-              下载 ros-setup.conf 模板
+              下载空白模板
             </button>
           )}
         </div>
@@ -104,7 +105,7 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
         <input
           value={confPath}
           onChange={(e) => setConfPath(e.target.value)}
-          placeholder="输入本机 .conf 路径，例如 ~/ros-setup.conf（仅单向导入到下方表单，不写回文件）"
+          placeholder="输入本机 .conf 路径，例如 ~/ros-setup.conf（仅单向导入到表单，不写回文件）"
           className="min-w-72 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
         />
         <button
@@ -123,17 +124,10 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
             <ul className="list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-slate-400">
               <li>
                 纯文本键值对，每行一条 <code className="text-sky-300">key=value</code>；空行与{' '}
-                <code className="text-slate-300">#</code> 开头的行作为注释忽略。
+                <code className="text-slate-300">#</code> 开头的行作为注释忽略，完全兼容旧版配置。
               </li>
               <li>
-                值按原样读取，<strong>无需加引号</strong>（避免含引号或特殊字符的密码被误截断）；敏感密码可在文件中注释留空，导入后再在下方表单手填。
-              </li>
-              <li>
-                若直接导入 <code className="text-slate-300">portMapping</code> 的{' '}
-                <code className="text-slate-300">config</code> 文件，也会自动兼容读取其中的{' '}
-                <code className="text-slate-300">subnet</code>、
-                <code className="text-slate-300">bridge</code>（→ <code className="text-slate-300">brName</code>）、
-                <code className="text-slate-300">wan</code>（→ <code className="text-slate-300">pppoeName</code>）。
+                值按原样读取，<strong>无需加引号</strong>；敏感密码可在文件中注释留空，导入后再在页面手填。
               </li>
             </ul>
           </div>

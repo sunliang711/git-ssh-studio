@@ -64,4 +64,20 @@ mappings=(
 	if _, err := os.Stat(tmplPath); err != nil {
 		t.Fatalf("expected template file to be created: %v", err)
 	}
+
+	// Verify DHCP WAN + FastTrack + IPv6 via CLI flags without PPPoE credentials.
+	var dhcpOut, dhcpErr bytes.Buffer
+	err = executeROS([]string{
+		"setup",
+		"--wan-mode", "dhcp",
+		"--admin-user-password", "admin123",
+		"--enable-fasttrack",
+		"--enable-ipv6",
+	}, p, &dhcpOut, &dhcpErr, strings.NewReader(""))
+	if err != nil {
+		t.Fatalf("executeROS setup (dhcp+ipv6) failed: %v", err)
+	}
+	if !strings.Contains(dhcpOut.String(), `/ip dhcp-client add`) || !strings.Contains(dhcpOut.String(), `defconf: fasttrack6`) {
+		t.Fatalf("unexpected dhcp+ipv6 CLI output:\n%s", dhcpOut.String())
+	}
 }

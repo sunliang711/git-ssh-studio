@@ -123,28 +123,66 @@ func (s *Service) SetupFromConfig(customPath string, explicitConfig bool, overri
 }
 
 func mergeSetupConfig(base, over SetupConfig) SetupConfig {
-	pick := func(o, b string) string {
+	pickStr := func(o, b string) string {
 		if o != "" {
 			return o
 		}
 		return b
 	}
+	pickInt := func(o, b int) int {
+		if o != 0 {
+			return o
+		}
+		return b
+	}
+	pickBoolPtr := func(o, b *bool) *bool {
+		if o != nil {
+			return o
+		}
+		return b
+	}
 	return SetupConfig{
-		Subnet:            pick(over.Subnet, base.Subnet),
-		DNSServer:         pick(over.DNSServer, base.DNSServer),
-		SSHPort:           pick(over.SSHPort, base.SSHPort),
-		WWWPort:           pick(over.WWWPort, base.WWWPort),
-		WinboxPort:        pick(over.WinboxPort, base.WinboxPort),
-		AdminUser:         pick(over.AdminUser, base.AdminUser),
-		AdminUserPassword: pick(over.AdminUserPassword, base.AdminUserPassword),
-		PPPoEUser:         pick(over.PPPoEUser, base.PPPoEUser),
-		PPPoEPassword:     pick(over.PPPoEPassword, base.PPPoEPassword),
-		EmailHost:         pick(over.EmailHost, base.EmailHost),
-		EmailUser:         pick(over.EmailUser, base.EmailUser),
-		EmailPassword:     pick(over.EmailPassword, base.EmailPassword),
-		BrName:            pick(over.BrName, base.BrName),
-		PoolName:          pick(over.PoolName, base.PoolName),
-		PPPoEName:         pick(over.PPPoEName, base.PPPoEName),
+		Subnet:              pickStr(over.Subnet, base.Subnet),
+		DNSServer:           pickStr(over.DNSServer, base.DNSServer),
+		BrName:              pickStr(over.BrName, base.BrName),
+		PoolName:            pickStr(over.PoolName, base.PoolName),
+		LeaseTime:           pickStr(over.LeaseTime, base.LeaseTime),
+		WanPort:             pickInt(over.WanPort, base.WanPort),
+		WanEthName:          pickStr(over.WanEthName, base.WanEthName),
+		WanMode:             pickStr(over.WanMode, base.WanMode),
+		PPPoEUser:           pickStr(over.PPPoEUser, base.PPPoEUser),
+		PPPoEPassword:       pickStr(over.PPPoEPassword, base.PPPoEPassword),
+		PPPoEName:           pickStr(over.PPPoEName, base.PPPoEName),
+		AdminUser:           pickStr(over.AdminUser, base.AdminUser),
+		AdminUserPassword:   pickStr(over.AdminUserPassword, base.AdminUserPassword),
+		DisableDefaultAdmin: pickBoolPtr(over.DisableDefaultAdmin, base.DisableDefaultAdmin),
+		EnableServices:      pickBoolPtr(over.EnableServices, base.EnableServices),
+		SSHPort:             pickStr(over.SSHPort, base.SSHPort),
+		WWWPort:             pickStr(over.WWWPort, base.WWWPort),
+		WinboxPort:          pickStr(over.WinboxPort, base.WinboxPort),
+		SSHLanOnly:          pickBoolPtr(over.SSHLanOnly, base.SSHLanOnly),
+		WWWLanOnly:          pickBoolPtr(over.WWWLanOnly, base.WWWLanOnly),
+		WinboxLanOnly:       pickBoolPtr(over.WinboxLanOnly, base.WinboxLanOnly),
+		DisableLegacySvcs:   pickBoolPtr(over.DisableLegacySvcs, base.DisableLegacySvcs),
+		EnableFirewall:      pickBoolPtr(over.EnableFirewall, base.EnableFirewall),
+		LanListName:         pickStr(over.LanListName, base.LanListName),
+		EnableDDNS:          pickBoolPtr(over.EnableDDNS, base.EnableDDNS),
+		EnableUPnPDrop:      pickBoolPtr(over.EnableUPnPDrop, base.EnableUPnPDrop),
+		EnableFastTrack:     over.EnableFastTrack || base.EnableFastTrack,
+		EnableIPv6:          over.EnableIPv6 || base.EnableIPv6,
+		IPv6PoolName:        pickStr(over.IPv6PoolName, base.IPv6PoolName),
+		IPv6PrefixLength:    pickInt(over.IPv6PrefixLength, base.IPv6PrefixLength),
+		IPv6Interface:       pickStr(over.IPv6Interface, base.IPv6Interface),
+		IPv6NDMTU:           pickInt(over.IPv6NDMTU, base.IPv6NDMTU),
+		IPv6NDAdvertiseDNS:  pickBoolPtr(over.IPv6NDAdvertiseDNS, base.IPv6NDAdvertiseDNS),
+		IPv6EnableFirewall:  pickBoolPtr(over.IPv6EnableFirewall, base.IPv6EnableFirewall),
+		IPv6DropNonLAN:      pickBoolPtr(over.IPv6DropNonLAN, base.IPv6DropNonLAN),
+		EnableEmail:         pickBoolPtr(over.EnableEmail, base.EnableEmail),
+		EmailHost:           pickStr(over.EmailHost, base.EmailHost),
+		EmailPort:           pickStr(over.EmailPort, base.EmailPort),
+		EmailTLS:            pickStr(over.EmailTLS, base.EmailTLS),
+		EmailUser:           pickStr(over.EmailUser, base.EmailUser),
+		EmailPassword:       pickStr(over.EmailPassword, base.EmailPassword),
 	}
 }
 

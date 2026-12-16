@@ -25,23 +25,100 @@ type PortMappingConfig struct {
 	Mappings    []PortMapping `json:"mappings"`
 }
 
-// SetupConfig holds parameters for RouterOS initial setup script generation.
+// WAN mode constants.
+const (
+	WanModePPPoE = "pppoe"
+	WanModeDHCP  = "dhcp"
+)
+
+// Setup module identifiers for standalone snippet generation.
+const (
+	ModuleLanDHCP   = "lan_dhcp"
+	ModuleWAN       = "wan"
+	ModuleAdmin     = "admin"
+	ModuleServices  = "services"
+	ModuleFirewall  = "firewall"
+	ModuleFastTrack = "fasttrack"
+	ModuleIPv6      = "ipv6"
+	ModuleEmail     = "email"
+)
+
+// SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
 type SetupConfig struct {
-	Subnet            string `json:"subnet"`
-	DNSServer         string `json:"dns_server"`
+	// 基础 · 内网与 DHCP
+	Subnet     string `json:"subnet"`
+	DNSServer  string `json:"dns_server"`
+	BrName     string `json:"br_name"`
+	PoolName   string `json:"pool_name"`
+	LeaseTime  string `json:"lease_time,omitempty"`
+	WanPort    int    `json:"wan_port,omitempty"`
+	WanEthName string `json:"wan_eth_name,omitempty"`
+
+	// 基础 · 外网接入 (WAN)
+	WanMode       string `json:"wan_mode,omitempty"` // "pppoe" (default) | "dhcp"
+	PPPoEUser     string `json:"pppoe_user"`
+	PPPoEPassword string `json:"pppoe_password"`
+	PPPoEName     string `json:"pppoe_name"`
+
+	// 基础 · 管理员账号
+	AdminUser           string `json:"admin_user"`
+	AdminUserPassword   string `json:"admin_user_password"`
+	DisableDefaultAdmin *bool  `json:"disable_default_admin,omitempty"`
+
+	// 高级 · 常见服务端口与访问策略
+	EnableServices    *bool  `json:"enable_services,omitempty"`
 	SSHPort           string `json:"ssh_port"`
 	WWWPort           string `json:"www_port"`
 	WinboxPort        string `json:"winbox_port"`
-	AdminUser         string `json:"admin_user"`
-	AdminUserPassword string `json:"admin_user_password"`
-	PPPoEUser         string `json:"pppoe_user"`
-	PPPoEPassword     string `json:"pppoe_password"`
-	EmailHost         string `json:"email_host"`
-	EmailUser         string `json:"email_user"`
-	EmailPassword     string `json:"email_password"`
-	BrName            string `json:"br_name"`
-	PoolName          string `json:"pool_name"`
-	PPPoEName         string `json:"pppoe_name"`
+	SSHLanOnly        *bool  `json:"ssh_lan_only,omitempty"`
+	WWWLanOnly        *bool  `json:"www_lan_only,omitempty"`
+	WinboxLanOnly     *bool  `json:"winbox_lan_only,omitempty"`
+	DisableLegacySvcs *bool  `json:"disable_legacy_svcs,omitempty"`
+
+	// 高级 · IPv4 基础防火墙 & IP Cloud DDNS
+	EnableFirewall *bool  `json:"enable_firewall,omitempty"`
+	LanListName    string `json:"lan_list_name,omitempty"`
+	EnableDDNS     *bool  `json:"enable_ddns,omitempty"`
+	EnableUPnPDrop *bool  `json:"enable_upnp_drop,omitempty"`
+
+	// 高级 · FastTrack 硬件/转发加速
+	EnableFastTrack bool `json:"enable_fasttrack,omitempty"`
+
+	// 高级 · IPv6 (DHCPv6 PD + SLAAC + IPv6 基础防火墙)
+	EnableIPv6         bool   `json:"enable_ipv6,omitempty"`
+	IPv6PoolName       string `json:"ipv6_pool_name,omitempty"`
+	IPv6PrefixLength   int    `json:"ipv6_prefix_length,omitempty"`
+	IPv6Interface      string `json:"ipv6_interface,omitempty"`
+	IPv6NDMTU          int    `json:"ipv6_nd_mtu,omitempty"`
+	IPv6NDAdvertiseDNS *bool  `json:"ipv6_nd_advertise_dns,omitempty"`
+	IPv6EnableFirewall *bool  `json:"ipv6_enable_firewall,omitempty"`
+	IPv6DropNonLAN     *bool  `json:"ipv6_drop_non_lan,omitempty"`
+
+	// 高级 · Email 通知
+	EnableEmail   *bool  `json:"enable_email,omitempty"`
+	EmailHost     string `json:"email_host"`
+	EmailPort     string `json:"email_port,omitempty"`
+	EmailTLS      string `json:"email_tls,omitempty"`
+	EmailUser     string `json:"email_user"`
+	EmailPassword string `json:"email_password"`
+}
+
+// SetupSnippetOptions controls standalone RouterOS command snippet generation for a single module.
+type SetupSnippetOptions struct {
+	Module          string `json:"module"`
+	CleanupExisting bool   `json:"cleanup_existing,omitempty"`
+	PlaceBeforeZero bool   `json:"place_before_zero,omitempty"`
+	IncludeIPv6FT   bool   `json:"include_ipv6_ft,omitempty"`
+	IncludeBridge   bool   `json:"include_bridge,omitempty"`
+}
+
+// SetupSnippetResult returns a paste-ready RouterOS command snippet for one module.
+type SetupSnippetResult struct {
+	Module   string       `json:"module"`
+	Title    string       `json:"title"`
+	Script   string       `json:"script"`
+	Warnings []string     `json:"warnings,omitempty"`
+	Network  *NetworkCalc `json:"network,omitempty"`
 }
 
 // NetworkCalc holds IPv4 CIDR calculations matching ipcalc + ros-setup.sh.

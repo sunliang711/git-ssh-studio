@@ -1,0 +1,299 @@
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
+import type { ROSSetupConfig } from '../../types/api';
+import { effectiveWanEthName, previewIPv4Network } from './setupTypes';
+
+interface FieldsProps {
+  cfg: ROSSetupConfig;
+  onChange: (patch: Partial<ROSSetupConfig>) => void;
+  snippetMode?: boolean;
+}
+
+const inputCls =
+  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
+
+export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+  const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
+  const netPreview = previewIPv4Network(cfg.subnet);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
+          <input
+            value={cfg.subnet}
+            onChange={(e) => onChange({ subnet: e.target.value })}
+            placeholder="10.1.0.0/24"
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">路由器管理 IP 将使用网段首个可用地址，其余分给 DHCP</p>
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">DNS 服务器 (逗号分隔)</label>
+          <input
+            value={cfg.dns_server}
+            onChange={(e) => onChange({ dns_server: e.target.value })}
+            placeholder="223.5.5.5,114.114.114.114"
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">下发给 DHCP 客户端，同时设为路由器上游 DNS</p>
+        </div>
+      </div>
+
+      {netPreview.calc ? (
+        <div className="grid gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 font-mono text-xs sm:grid-cols-3">
+          <div>
+            <span className="text-slate-400">路由器管理 IP: </span>
+            <span className="text-emerald-300">{netPreview.calc.admin_ip}</span>
+          </div>
+          <div>
+            <span className="text-slate-400">默认网关: </span>
+            <span className="text-slate-200">{netPreview.calc.gateway}</span>
+          </div>
+          <div>
+            <span className="text-slate-400">DHCP 池范围: </span>
+            <span className="text-slate-200">{netPreview.calc.dhcp_range}</span>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          {netPreview.error}
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
+          <input
+            value={cfg.lease_time || '7d'}
+            onChange={(e) => onChange({ lease_time: e.target.value })}
+            placeholder="7d"
+            className={inputCls}
+          />
+        </div>
+        {!snippetMode && (
+          <div>
+            <label className="text-xs text-slate-300">WAN 物理网口序号 (etherN)</label>
+            <input
+              type="number"
+              min={1}
+              max={64}
+              value={cfg.wan_port || 1}
+              onChange={(e) => onChange({ wan_port: Math.max(1, Number(e.target.value) || 1) })}
+              className={inputCls}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              初始化时会把第 {cfg.wan_port || 1} 个网口命名为{' '}
+              <code className="text-slate-300">ether{cfg.wan_port || 1}.wan</code>，其余加入 LAN 网桥
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+        <button
+          type="button"
+          onClick={() => setShowCustomNames((v) => !v)}
+          className="flex w-full items-center justify-between text-xs font-medium text-slate-300"
+        >
+          <span>自定义接口与池名称（默认 br-lan / dhcpPool1）</span>
+          {showCustomNames ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+        {showCustomNames && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-slate-400">内网网桥名 (brName)</label>
+              <input
+                value={cfg.br_name}
+                onChange={(e) => onChange({ br_name: e.target.value })}
+                placeholder="br-lan"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400">DHCP 地址池名 (poolName)</label>
+              <input
+                value={cfg.pool_name}
+                onChange={(e) => onChange({ pool_name: e.target.value })}
+                placeholder="dhcpPool1"
+                className={inputCls}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+  const [showPwd, setShowPwd] = useState(false);
+  const wanMode = cfg.wan_mode || 'pppoe';
+  const defaultWanEth = `ether${cfg.wan_port || 1}.wan`;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => onChange({ wan_mode: 'pppoe' })}
+          className={`rounded-xl border p-3.5 text-left transition ${
+            wanMode === 'pppoe'
+              ? 'border-sky-500 bg-sky-500/10 text-slate-100'
+              : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
+          }`}
+        >
+          <div className="text-xs font-semibold">PPPoE 拨号（光猫桥接）</div>
+          <p className="mt-1 text-[11px] text-slate-400">
+            由 RouterOS 主动拨号获取公网 IP，并自动配置 NAT 伪装与默认路由
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange({ wan_mode: 'dhcp' })}
+          className={`rounded-xl border p-3.5 text-left transition ${
+            wanMode === 'dhcp'
+              ? 'border-sky-500 bg-sky-500/10 text-slate-100'
+              : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
+          }`}
+        >
+          <div className="text-xs font-semibold">DHCP 客户端（光猫/上级路由拨号）</div>
+          <p className="mt-1 text-[11px] text-slate-400">
+            无需宽带账号密码，在 WAN 口启用 DHCP Client 自动拿地址并做 NAT 伪装
+          </p>
+        </button>
+      </div>
+
+      {wanMode === 'pppoe' ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="text-xs text-slate-300">PPPoE 用户名 *</label>
+            <input
+              value={cfg.pppoe_user}
+              onChange={(e) => onChange({ pppoe_user: e.target.value })}
+              placeholder="宽带账号"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-300">PPPoE 密码 *</label>
+            <div className="relative mt-1">
+              <input
+                type={showPwd ? 'text' : 'password'}
+                value={cfg.pppoe_password}
+                onChange={(e) => onChange({ pppoe_password: e.target.value })}
+                placeholder="宽带密码"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
+                title={showPwd ? '隐藏密码' : '显示密码'}
+              >
+                {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs text-slate-300">PPPoE 接口名</label>
+            <input
+              value={cfg.pppoe_name}
+              onChange={(e) => onChange({ pppoe_name: e.target.value })}
+              placeholder="pppoe-out1"
+              className={inputCls}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+          DHCP 模式将在物理口{' '}
+          <code className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300">
+            {effectiveWanEthName(cfg)}
+          </code>{' '}
+          上创建 <code className="text-slate-200">/ip dhcp-client</code>，同时关闭{' '}
+          <code className="text-slate-200">use-peer-dns</code>，统一使用你填写的 DNS 服务器。
+        </div>
+      )}
+
+      {snippetMode && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="text-xs text-slate-300">目标路由器 WAN 物理口名</label>
+            <input
+              value={cfg.wan_eth_name || ''}
+              onChange={(e) => onChange({ wan_eth_name: e.target.value })}
+              placeholder={`留空默认 ${defaultWanEth}（如运行中路由可填 ether1）`}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-300">DNS 服务器</label>
+            <input
+              value={cfg.dns_server}
+              onChange={(e) => onChange({ dns_server: e.target.value })}
+              placeholder="223.5.5.5,114.114.114.114"
+              className={inputCls}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
+  const [showPwd, setShowPwd] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-xs text-slate-300">新建管理员用户名</label>
+          <input
+            value={cfg.admin_user}
+            onChange={(e) => onChange({ admin_user: e.target.value })}
+            placeholder="userxx1"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">管理员密码 *</label>
+          <div className="relative mt-1">
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={cfg.admin_user_password}
+              onChange={(e) => onChange({ admin_user_password: e.target.value })}
+              placeholder="建议使用强密码"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPwd((v) => !v)}
+              className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
+              title={showPwd ? '隐藏密码' : '显示密码'}
+            >
+              {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
+        <input
+          type="checkbox"
+          checked={cfg.disable_default_admin !== false}
+          onChange={(e) => onChange({ disable_default_admin: e.target.checked })}
+          className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+        />
+        <div>
+          <div className="font-medium text-slate-200">禁用系统自带 admin 账号（推荐）</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            创建完新账号并授予 full 权限后执行 <code className="text-slate-300">/user disable admin</code>，降低暴力破解风险。
+          </div>
+        </div>
+      </label>
+    </div>
+  );
+};
