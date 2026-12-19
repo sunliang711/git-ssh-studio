@@ -130,6 +130,14 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 				warnings = append(warnings, fmt.Sprintf("防火墙/NAT/mangle 已改用 interface-list=WAN；若还有其他旧规则直接引用 %s（如 DHCPv6 Client），重建后请检查其接口引用。", cfg.PPPoEName))
 			}
 		}
+		if cfg.EnableModemAccess {
+			if cfg.WanMode == WanModeDHCP {
+				warnings = append(warnings, "当前 WAN 模式为 DHCP 客户端，物理 WAN 口已由上级分配地址，已跳过静态光猫管理 IP 配置。")
+			} else {
+				addrCIDR, netCIDR, _ := validateModemAccess(cfg)
+				warnings = append(warnings, fmt.Sprintf("已在物理 WAN 口 %s 挂载光猫管理 IP (%s) 并对 %s 启用 masquerade，不影响 PPPoE 拨号。", effectiveWanEthName(cfg), addrCIDR, netCIDR))
+			}
+		}
 		return &SetupSnippetResult{
 			Module:   ModuleWAN,
 			Title:    "外网接入 (WAN)",
@@ -421,6 +429,43 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			Warnings: warnings,
 		}, nil
 
+	case ModuleLanRoutes:
+		netCalc, err := CalculateNetwork(cfg.Subnet)
+		if err != nil {
+			return nil, err
+		}
+		netCalc, err = applyCustomNetworkOverrides(netCalc, cfg.RouterIP, cfg.DHCPGateway, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
+		if err != nil {
+			return nil, err
+		}
+		script, err := buildLanRoutesBlock(cfg, netCalc, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(script) == "" {
+			return nil, fmt.Errorf("请至少配置一条跨网段旁路路由或自定义静态路由")
+		}
+		warnings := []string{
+			fmt.Sprintf("DHCP Option 121 会自动前置默认路由 0.0.0.0/0 → %s，确保兼容客户端不断网。", netCalc.Gateway),
+		}
+		hasNotrack := false
+		for _, r := range cfg.LanRoutes {
+			if BoolOr(r.RawNotrack, true) {
+				hasNotrack = true
+				break
+			}
+		}
+		if hasNotrack {
+			warnings = append(warnings, fmt.Sprintf("已为旁路目标网段生成 /ip firewall raw notrack（入接口 %s），避免非对称路由触发 conntrack 丢包。", cfg.BrName))
+		}
+		return &SetupSnippetResult{
+			Module:   ModuleLanRoutes,
+			Title:    "跨网段旁路路由与静态路由",
+			Script:   strings.TrimSpace(script) + "\n",
+			Warnings: warnings,
+			Network:  &netCalc,
+		}, nil
+
 	default:
 		return nil, fmt.Errorf("不支持的模块: %q", opts.Module)
 	}
@@ -578,6 +623,13 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		b.WriteString(wanList)
 		b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
 		b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
+	}
+	modemBlock, err := buildModemAccessBlock(cfg, cleanupExisting)
+	if err != nil {
+		return "", err
+	}
+	if modemBlock != "" {
+		b.WriteString(modemBlock)
 	}
 	dnsCacheSize, err := normalizeDNSCacheSize(cfg.DNSCacheSize)
 	if err != nil {

@@ -173,6 +173,12 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	if cfg.EnableIPv6 && BoolOr(cfg.EnableFastTrack, true) && !rosVersionAtLeast(ver, ROSVersion718) {
 		warnings = append(warnings, fmt.Sprintf("目标版本 %s+ 低于 7.18，已自动跳过 fasttrack6 规则。", ver))
 	}
+	if cfg.EnableModemAccess && cfg.WanMode == WanModeDHCP {
+		warnings = append(warnings, "已开启「光猫管理访问」，但当前 WAN 模式为 DHCP 客户端，物理 WAN 口已由上级分配地址，已跳过静态光猫 IP 配置。")
+	}
+	if cfg.EnableLanRoutes && len(cfg.LanRoutes) == 0 && len(cfg.StaticRoutes) == 0 {
+		warnings = append(warnings, "已开启「跨网段旁路路由与静态路由」，但未添加任何路由条目，已跳过生成。")
+	}
 	if !BoolOr(cfg.SelfDeleteScript, true) {
 		warnings = append(warnings, "已关闭脚本收尾自清理；setup.rsc 含明文密码，请在初始化验证完成后手动执行 /file remove [find name=\"setup.rsc\"]。")
 	}

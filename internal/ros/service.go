@@ -154,6 +154,18 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 	} else if len(extraServices) > 0 {
 		extraServices = append([]ExtraServiceConfig(nil), extraServices...)
 	}
+	lanRoutes := base.LanRoutes
+	if len(over.LanRoutes) > 0 {
+		lanRoutes = append([]LanRouteConfig(nil), over.LanRoutes...)
+	} else if len(lanRoutes) > 0 {
+		lanRoutes = append([]LanRouteConfig(nil), lanRoutes...)
+	}
+	staticRoutes := base.StaticRoutes
+	if len(over.StaticRoutes) > 0 {
+		staticRoutes = append([]StaticRouteConfig(nil), over.StaticRoutes...)
+	} else if len(staticRoutes) > 0 {
+		staticRoutes = append([]StaticRouteConfig(nil), staticRoutes...)
+	}
 	return SetupConfig{
 		TargetROSVersion:        pickStr(over.TargetROSVersion, base.TargetROSVersion),
 		StartupDelaySec:         pickIntPtr(over.StartupDelaySec, base.StartupDelaySec),
@@ -178,6 +190,8 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		PPPoEUser:               pickStr(over.PPPoEUser, base.PPPoEUser),
 		PPPoEPassword:           pickStr(over.PPPoEPassword, base.PPPoEPassword),
 		PPPoEName:               pickStr(over.PPPoEName, base.PPPoEName),
+		EnableModemAccess:       over.EnableModemAccess || base.EnableModemAccess,
+		ModemInterfaceIP:        pickStr(over.ModemInterfaceIP, base.ModemInterfaceIP),
 		AdminUser:               pickStr(over.AdminUser, base.AdminUser),
 		AdminUserPassword:       pickStr(over.AdminUserPassword, base.AdminUserPassword),
 		DisableDefaultAdmin:     pickBoolPtr(over.DisableDefaultAdmin, base.DisableDefaultAdmin),
@@ -247,6 +261,10 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		CFDDNSV4PubList:         pickStr(over.CFDDNSV4PubList, base.CFDDNSV4PubList),
 		CFDDNSFastInterval:      pickStr(over.CFDDNSFastInterval, base.CFDDNSFastInterval),
 		CFDDNSSyncInterval:      pickStr(over.CFDDNSSyncInterval, base.CFDDNSSyncInterval),
+		EnableLanRoutes:         over.EnableLanRoutes || base.EnableLanRoutes,
+		LanRouteOptionName:      pickStr(over.LanRouteOptionName, base.LanRouteOptionName),
+		LanRoutes:               lanRoutes,
+		StaticRoutes:            staticRoutes,
 	}
 }
 

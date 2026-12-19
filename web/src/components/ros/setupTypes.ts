@@ -50,6 +50,8 @@ export const defaultSetupConfig: ROSSetupConfig = {
   pppoe_user: '',
   pppoe_password: '',
   pppoe_name: 'pppoe-out1',
+  enable_modem_access: false,
+  modem_interface_ip: '192.168.1.2/24',
 
   admin_user: 'userxx1',
   admin_user_password: '',
@@ -129,6 +131,11 @@ export const defaultSetupConfig: ROSSetupConfig = {
   cf_ddns_v4_pub_list: 'pub_ip',
   cf_ddns_fast_interval: '2m',
   cf_ddns_sync_interval: '1d',
+
+  enable_lan_routes: false,
+  lan_route_option_name: 'opt121-lan-routes',
+  lan_routes: [],
+  static_routes: [],
 };
 
 export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null): ROSSetupConfig {
@@ -316,6 +323,10 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `pppoeName=${cfg.pppoe_name}`,
     `pppoeUser=${cfg.pppoe_user}`,
     secretLine('pppoePassword', cfg.pppoe_password),
+    `enableModemAccess=${Boolean(cfg.enable_modem_access)}`,
+    ...(cfg.enable_modem_access || cfg.modem_interface_ip?.trim()
+      ? [`modemInterfaceIP=${(cfg.modem_interface_ip || '192.168.1.2/24').trim()}`]
+      : []),
     '',
     '# --- 基础 · 管理员账号 ---',
     `adminUser=${cfg.admin_user}`,
@@ -427,6 +438,42 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `cfDdnsFastInterval=${cfg.cf_ddns_fast_interval || '2m'}`,
     `cfDdnsSyncInterval=${cfg.cf_ddns_sync_interval || '1d'}`,
     '',
+    '# --- 高级 · 跨网段旁路路由与静态路由 ---',
+    `enableLanRoutes=${Boolean(cfg.enable_lan_routes)}`,
+    `lanRouteOptionName=${cfg.lan_route_option_name || 'opt121-lan-routes'}`,
+    ...(cfg.lan_routes && cfg.lan_routes.length > 0
+      ? [
+          `lanRoutes=${cfg.lan_routes
+            .map((r) =>
+              [
+                r.dst_address.trim(),
+                r.gateway.trim(),
+                (r.comment || '').trim(),
+                r.option_121 !== false,
+                r.raw_notrack !== false,
+                r.static_route !== false,
+              ].join('|'),
+            )
+            .join(',')}`,
+        ]
+      : []),
+    ...(cfg.static_routes && cfg.static_routes.length > 0
+      ? [
+          `staticRoutes=${cfg.static_routes
+            .map((sr) =>
+              [
+                sr.dst_address.trim(),
+                sr.gateway.trim(),
+                (sr.routing_table || '').trim(),
+                sr.distance && sr.distance > 0 ? String(sr.distance) : '',
+                (sr.check_gateway || '').trim(),
+                (sr.comment || '').trim(),
+              ].join('|'),
+            )
+            .join(',')}`,
+        ]
+      : []),
+    '',
   );
   return lines.join('\n');
 }
@@ -454,4 +501,5 @@ export const SNIPPET_MODULES: SnippetModuleMeta[] = [
   { id: 'email', group: 'advanced', title: 'Email 邮件通知', subtitle: 'SMTP 服务器、端口、TLS 与发件账号' },
   { id: 'backup', group: 'advanced', title: '自动备份', subtitle: '定期生成 .backup / .rsc 并邮件发送' },
   { id: 'cf_ddns', group: 'advanced', title: 'Cloudflare DDNS', subtitle: 'A/AAAA 双栈快检与每日兜底校准' },
+  { id: 'lan_routes', group: 'advanced', title: '跨网段旁路与静态路由', subtitle: 'Option 121 + 静态路由 + Raw Notrack' },
 ];

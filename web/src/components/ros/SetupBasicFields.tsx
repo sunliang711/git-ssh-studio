@@ -170,44 +170,74 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
       </div>
 
       {wanMode === 'pppoe' ? (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="text-xs text-slate-300">PPPoE 用户名 *</label>
-            <input
-              value={cfg.pppoe_user}
-              onChange={(e) => onChange({ pppoe_user: e.target.value })}
-              placeholder="宽带账号"
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-300">PPPoE 密码 *</label>
-            <div className="relative mt-1">
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="text-xs text-slate-300">PPPoE 用户名 *</label>
               <input
-                type={showPwd ? 'text' : 'password'}
-                value={cfg.pppoe_password}
-                onChange={(e) => onChange({ pppoe_password: e.target.value })}
-                placeholder="宽带密码"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                value={cfg.pppoe_user}
+                onChange={(e) => onChange({ pppoe_user: e.target.value })}
+                placeholder="宽带账号"
+                className={inputCls}
               />
-              <button
-                type="button"
-                onClick={() => setShowPwd((v) => !v)}
-                className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
-                title={showPwd ? '隐藏密码' : '显示密码'}
-              >
-                {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
+            </div>
+            <div>
+              <label className="text-xs text-slate-300">PPPoE 密码 *</label>
+              <div className="relative mt-1">
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  value={cfg.pppoe_password}
+                  onChange={(e) => onChange({ pppoe_password: e.target.value })}
+                  placeholder="宽带密码"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
+                  title={showPwd ? '隐藏密码' : '显示密码'}
+                >
+                  {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs text-slate-300">PPPoE 接口名</label>
+              <input
+                value={cfg.pppoe_name}
+                onChange={(e) => onChange({ pppoe_name: e.target.value })}
+                placeholder="pppoe-out1"
+                className={inputCls}
+              />
             </div>
           </div>
-          <div>
-            <label className="text-xs text-slate-300">PPPoE 接口名</label>
-            <input
-              value={cfg.pppoe_name}
-              onChange={(e) => onChange({ pppoe_name: e.target.value })}
-              placeholder="pppoe-out1"
-              className={inputCls}
-            />
+
+          <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+              <input
+                type="checkbox"
+                checked={Boolean(cfg.enable_modem_access)}
+                onChange={(e) => onChange({ enable_modem_access: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+              />
+              顺带配置桥接光猫管理访问（在物理 WAN 口挂静态 IP + 精准 masquerade，不影响拨号）
+            </label>
+            {cfg.enable_modem_access && (
+              <div className="grid gap-3 sm:grid-cols-[240px_1fr]">
+                <div>
+                  <label className="text-[11px] text-slate-400">WAN 物理口辅助 IP (CIDR)</label>
+                  <input
+                    value={cfg.modem_interface_ip || '192.168.1.2/24'}
+                    onChange={(e) => onChange({ modem_interface_ip: e.target.value })}
+                    placeholder="192.168.1.2/24"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="flex items-end pb-1.5 text-[11px] text-slate-400">
+                  填与光猫同网段但非光猫本机的 IP（如光猫为 192.168.1.1 则填 192.168.1.2/24），请勿与内网网段冲突。
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (

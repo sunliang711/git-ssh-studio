@@ -296,13 +296,32 @@ export type ROSSetupModule =
   | 'conntrack'
   | 'email'
   | 'backup'
-  | 'cf_ddns';
+  | 'cf_ddns'
+  | 'lan_routes';
 
 export interface ROSExtraServiceConfig {
   name: 'telnet' | 'ftp' | 'api' | 'api-ssl' | 'reverse-proxy';
   enabled: boolean;
   port?: string;
   lan_only?: boolean;
+}
+
+export interface ROSLanRouteConfig {
+  dst_address: string;
+  gateway: string;
+  comment?: string;
+  option_121?: boolean;
+  raw_notrack?: boolean;
+  static_route?: boolean;
+}
+
+export interface ROSStaticRouteConfig {
+  dst_address: string;
+  gateway: string;
+  routing_table?: string;
+  distance?: number;
+  check_gateway?: string;
+  comment?: string;
 }
 
 export interface ROSSetupConfig {
@@ -332,6 +351,8 @@ export interface ROSSetupConfig {
   pppoe_user: string;
   pppoe_password: string;
   pppoe_name: string;
+  enable_modem_access?: boolean;
+  modem_interface_ip?: string;
 
   admin_user: string;
   admin_user_password: string;
@@ -412,6 +433,11 @@ export interface ROSSetupConfig {
   cf_ddns_v4_pub_list?: string;
   cf_ddns_fast_interval?: string;
   cf_ddns_sync_interval?: string;
+
+  enable_lan_routes?: boolean;
+  lan_route_option_name?: string;
+  lan_routes?: ROSLanRouteConfig[];
+  static_routes?: ROSStaticRouteConfig[];
 }
 
 export interface ROSSetupSnippetOptions {

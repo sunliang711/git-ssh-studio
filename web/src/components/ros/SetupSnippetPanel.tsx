@@ -22,6 +22,7 @@ import {
   UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
+import { LanRoutesFields } from './SetupRoutesFields';
 import { SetupSSHPushPanel } from './SetupSSHPushPanel';
 import { SNIPPET_MODULES } from './setupTypes';
 
@@ -148,6 +149,7 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
           {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'backup' && <BackupFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'cf_ddns' && <CFDDNSFields cfg={cfg} onChange={onChange} />}
+          {activeMod === 'lan_routes' && <LanRoutesFields cfg={cfg} onChange={onChange} />}
 
           {/* Module-specific runtime safety toggles */}
           <div className="flex flex-wrap gap-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
@@ -209,7 +211,8 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               activeMod === 'ipv6' ||
               activeMod === 'upnp' ||
               activeMod === 'backup' ||
-              activeMod === 'cf_ddns') && (
+              activeMod === 'cf_ddns' ||
+              activeMod === 'lan_routes') && (
               <label className="flex cursor-pointer items-center gap-2 text-slate-300">
                 <input
                   type="checkbox"

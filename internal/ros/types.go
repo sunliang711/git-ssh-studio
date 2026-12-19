@@ -48,6 +48,7 @@ const (
 	ModuleEmail     = "email"
 	ModuleBackup    = "backup"
 	ModuleCFDDNS    = "cf_ddns"
+	ModuleLanRoutes = "lan_routes"
 )
 
 // ExtraServiceConfig configures one optional/legacy RouterOS /ip service entry.
@@ -56,6 +57,26 @@ type ExtraServiceConfig struct {
 	Enabled bool   `json:"enabled"`
 	Port    string `json:"port,omitempty"`
 	LanOnly *bool  `json:"lan_only,omitempty"`
+}
+
+// LanRouteConfig configures a cross-subnet bypass route (static route + DHCP Option 121 + raw notrack).
+type LanRouteConfig struct {
+	DstAddress  string `json:"dst_address"`
+	Gateway     string `json:"gateway"`
+	Comment     string `json:"comment,omitempty"`
+	Option121   *bool  `json:"option_121,omitempty"`
+	RawNotrack  *bool  `json:"raw_notrack,omitempty"`
+	StaticRoute *bool  `json:"static_route,omitempty"`
+}
+
+// StaticRouteConfig configures a custom /ip route entry.
+type StaticRouteConfig struct {
+	DstAddress   string `json:"dst_address"`
+	Gateway      string `json:"gateway"`
+	RoutingTable string `json:"routing_table,omitempty"`
+	Distance     int    `json:"distance,omitempty"`
+	CheckGateway string `json:"check_gateway,omitempty"`
+	Comment      string `json:"comment,omitempty"`
 }
 
 // SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
@@ -86,10 +107,12 @@ type SetupConfig struct {
 	NTPServers    string `json:"ntp_servers,omitempty"`
 
 	// 基础 · 外网接入 (WAN)
-	WanMode       string `json:"wan_mode,omitempty"` // "pppoe" (default) | "dhcp"
-	PPPoEUser     string `json:"pppoe_user"`
-	PPPoEPassword string `json:"pppoe_password"`
-	PPPoEName     string `json:"pppoe_name"`
+	WanMode           string `json:"wan_mode,omitempty"` // "pppoe" (default) | "dhcp"
+	PPPoEUser         string `json:"pppoe_user"`
+	PPPoEPassword     string `json:"pppoe_password"`
+	PPPoEName         string `json:"pppoe_name"`
+	EnableModemAccess bool   `json:"enable_modem_access,omitempty"`
+	ModemInterfaceIP  string `json:"modem_interface_ip,omitempty"`
 
 	// 基础 · 管理员账号
 	AdminUser           string `json:"admin_user"`
@@ -181,6 +204,12 @@ type SetupConfig struct {
 	CFDDNSV4PubList    string `json:"cf_ddns_v4_pub_list,omitempty"`
 	CFDDNSFastInterval string `json:"cf_ddns_fast_interval,omitempty"`
 	CFDDNSSyncInterval string `json:"cf_ddns_sync_interval,omitempty"`
+
+	// 高级 · 跨网段旁路路由 (Option 121 + 静态路由 + Raw Notrack) 与自定义静态路由
+	EnableLanRoutes    bool                `json:"enable_lan_routes,omitempty"`
+	LanRouteOptionName string              `json:"lan_route_option_name,omitempty"`
+	LanRoutes          []LanRouteConfig    `json:"lan_routes,omitempty"`
+	StaticRoutes       []StaticRouteConfig `json:"static_routes,omitempty"`
 }
 
 // SetupSnippetOptions controls standalone RouterOS command snippet generation for a single module.

@@ -40,6 +40,8 @@ wanMode=pppoe
 pppoeName=pppoe-out1
 pppoeUser=
 # pppoePassword=
+enableModemAccess=false
+# modemInterfaceIP=192.168.1.2/24
 
 # --- 基础 · 管理员账号 ---
 adminUser=userxx1
@@ -129,6 +131,12 @@ cfDdnsSyncPubIP=true
 cfDdnsV4PubList=pub_ip
 cfDdnsFastInterval=2m
 cfDdnsSyncInterval=1d
+
+# --- 高级 · 跨网段旁路路由与静态路由 (可选) ---
+enableLanRoutes=false
+lanRouteOptionName=opt121-lan-routes
+# lanRoutes=10.2.0.0/16|10.1.1.70|tailscale subnet|true|true|true
+# staticRoutes=172.16.0.0/12|10.1.1.2|main|1|ping|lab
 `
 
 // BoolPtr returns a pointer to v.
@@ -259,6 +267,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 
 	cfg.WanMode = strings.ToLower(def(cfg.WanMode, WanModePPPoE))
 	cfg.PPPoEName = def(cfg.PPPoEName, "pppoe-out1")
+	cfg.ModemInterfaceIP = def(cfg.ModemInterfaceIP, "192.168.1.2/24")
 
 	cfg.AdminUser = def(cfg.AdminUser, "userxx1")
 	if cfg.DisableDefaultAdmin == nil {
@@ -351,6 +360,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.CFDDNSV4PubList = def(cfg.CFDDNSV4PubList, "pub_ip")
 	cfg.CFDDNSFastInterval = def(cfg.CFDDNSFastInterval, "2m")
 	cfg.CFDDNSSyncInterval = def(cfg.CFDDNSSyncInterval, "1d")
+	cfg.LanRouteOptionName = def(cfg.LanRouteOptionName, "opt121-lan-routes")
 	return cfg
 }
 
@@ -607,6 +617,18 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		}
 		b.WriteString("\n# === 12. UPnP 开关与白名单（容错执行） ===\n")
 		b.WriteString(wrapOptionalStep("upnp", upnpBlock))
+	}
+
+	// 12.1 跨网段旁路路由 (Option 121 + 静态路由 + Raw Notrack) 与自定义静态路由 (可选)
+	if cfg.EnableLanRoutes {
+		routesBlock, err := buildLanRoutesBlock(cfg, netCalc, false)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(routesBlock) != "" {
+			b.WriteString("\n# === 12.1 跨网段旁路路由与静态路由（容错执行） ===\n")
+			b.WriteString(wrapOptionalStep("lan-routes", routesBlock))
+		}
 	}
 
 	// 13. 日志降噪 (默认开启)

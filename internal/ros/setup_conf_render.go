@@ -56,6 +56,8 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"pppoeName", cfg.PPPoEName, true},
 		{"pppoeUser", cfg.PPPoEUser, cfg.PPPoEUser != ""},
 		func() kv { k, v, ok := secretPair("pppoePassword", cfg.PPPoEPassword); return kv{k, v, ok} }(),
+		{"enableModemAccess", boolStr(cfg.EnableModemAccess), true},
+		{"modemInterfaceIP", cfg.ModemInterfaceIP, cfg.EnableModemAccess || cfg.ModemInterfaceIP != ""},
 
 		{"adminUser", cfg.AdminUser, true},
 		func() kv { k, v, ok := secretPair("adminUserPassword", cfg.AdminUserPassword); return kv{k, v, ok} }(),
@@ -135,6 +137,11 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"cfDdnsV4PubList", cfg.CFDDNSV4PubList, true},
 		{"cfDdnsFastInterval", cfg.CFDDNSFastInterval, true},
 		{"cfDdnsSyncInterval", cfg.CFDDNSSyncInterval, true},
+
+		{"enableLanRoutes", boolStr(cfg.EnableLanRoutes), true},
+		{"lanRouteOptionName", cfg.LanRouteOptionName, true},
+		{"lanRoutes", formatLanRoutesConfig(cfg.LanRoutes), len(cfg.LanRoutes) > 0},
+		{"staticRoutes", formatStaticRoutesConfig(cfg.StaticRoutes), len(cfg.StaticRoutes) > 0},
 	}
 
 	if strings.TrimSpace(orig) == "" {
@@ -210,4 +217,50 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		res += "\n"
 	}
 	return res
+}
+
+func formatLanRoutesConfig(routes []LanRouteConfig) string {
+	if len(routes) == 0 {
+		return ""
+	}
+	boolStr := func(p *bool) string {
+		if BoolOr(p, true) {
+			return "true"
+		}
+		return "false"
+	}
+	parts := make([]string, 0, len(routes))
+	for _, r := range routes {
+		parts = append(parts, strings.Join([]string{
+			strings.TrimSpace(r.DstAddress),
+			strings.TrimSpace(r.Gateway),
+			strings.TrimSpace(r.Comment),
+			boolStr(r.Option121),
+			boolStr(r.RawNotrack),
+			boolStr(r.StaticRoute),
+		}, "|"))
+	}
+	return strings.Join(parts, ",")
+}
+
+func formatStaticRoutesConfig(routes []StaticRouteConfig) string {
+	if len(routes) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(routes))
+	for _, sr := range routes {
+		dist := ""
+		if sr.Distance > 0 {
+			dist = strconv.Itoa(sr.Distance)
+		}
+		parts = append(parts, strings.Join([]string{
+			strings.TrimSpace(sr.DstAddress),
+			strings.TrimSpace(sr.Gateway),
+			strings.TrimSpace(sr.RoutingTable),
+			dist,
+			strings.TrimSpace(sr.CheckGateway),
+			strings.TrimSpace(sr.Comment),
+		}, "|"))
+	}
+	return strings.Join(parts, ",")
 }

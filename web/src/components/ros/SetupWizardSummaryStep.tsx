@@ -56,6 +56,13 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   if (cfg.enable_cf_ddns) {
     enabledAdvancedTags.push(`CF DDNS (${cfg.cf_ddns_domain || '未填域名'})`);
   }
+  if (cfg.enable_lan_routes) {
+    const cnt = (cfg.lan_routes?.length || 0) + (cfg.static_routes?.length || 0);
+    enabledAdvancedTags.push(`旁路/静态路由 (${cnt} 条)`);
+  }
+  if (cfg.enable_modem_access && wanMode === 'pppoe') {
+    enabledAdvancedTags.push(`光猫访问 (${cfg.modem_interface_ip || '192.168.1.2/24'})`);
+  }
 
   return (
     <div className="space-y-4">

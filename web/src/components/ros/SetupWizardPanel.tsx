@@ -86,6 +86,18 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
       if (cfg.enable_ssh_config && (cfg.ssh_public_key || '').includes('\n')) {
         return 'SSH 公钥必须为单行 OpenSSH 格式';
       }
+      if (cfg.enable_lan_routes) {
+        for (const r of cfg.lan_routes || []) {
+          if (!r.dst_address.trim() || !r.gateway.trim()) {
+            return '已开启旁路路由，请补全每条路由的目标网段与下一跳网关';
+          }
+        }
+        for (const sr of cfg.static_routes || []) {
+          if (!sr.dst_address.trim() || !sr.gateway.trim()) {
+            return '已添加自定义静态路由，请补全每条路由的目标网段与网关';
+          }
+        }
+      }
     }
     return null;
   };

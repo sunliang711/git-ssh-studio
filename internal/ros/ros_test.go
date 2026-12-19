@@ -1111,3 +1111,115 @@ func TestCFDDNSSyncPubIP(t *testing.T) {
 		t.Fatalf("RenderUpdatedSetupConfig missing pub_ip fields:\n%s", rendered)
 	}
 }
+
+func TestEncodeDHCPOption121(t *testing.T) {
+	// Exact match against live shros configuration: 0x000a010101100a020a010146
+	got, err := EncodeDHCPOption121("10.1.1.1", []LanRouteConfig{
+		{DstAddress: "10.2.0.0/16", Gateway: "10.1.1.70", Option121: BoolPtr(true)},
+		{DstAddress: "192.168.50.0/24", Gateway: "10.1.1.80", Option121: BoolPtr(false)},
+	})
+	if err != nil {
+		t.Fatalf("EncodeDHCPOption121 failed: %v", err)
+	}
+	if got != "0x000a010101100a020a010146" {
+		t.Fatalf("EncodeDHCPOption121 = %q, want 0x000a010101100a020a010146", got)
+	}
+
+	// /24 (3 octets) + /32 (4 octets)
+	multi, err := EncodeDHCPOption121("10.1.0.1", []LanRouteConfig{
+		{DstAddress: "192.168.10.0/24", Gateway: "10.1.0.2"},
+		{DstAddress: "1.2.3.4/32", Gateway: "10.1.0.3"},
+	})
+	if err != nil {
+		t.Fatalf("EncodeDHCPOption121 multi failed: %v", err)
+	}
+	wantMulti := "0x000a010001" + "18c0a80a0a010002" + "20010203040a010003"
+	if multi != wantMulti {
+		t.Fatalf("multi = %q, want %q", multi, wantMulti)
+	}
+}
+
+func TestLanRoutesAndModemAccess(t *testing.T) {
+	cfg := SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModePPPoE,
+		PPPoEUser:         "ad123",
+		PPPoEPassword:     "pass123",
+		AdminUser:         "ops",
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableModemAccess: true,
+		ModemInterfaceIP:  "192.168.1.2/24",
+		EnableLanRoutes:   true,
+		LanRoutes: []LanRouteConfig{
+			{DstAddress: "10.2.0.0/16", Gateway: "10.1.1.70", Comment: "tailscale subnet"},
+		},
+		StaticRoutes: []StaticRouteConfig{
+			{DstAddress: "0.0.0.0/0", Gateway: "10.1.1.164", RoutingTable: "wg-mark", Distance: 1, CheckGateway: "ping", Comment: "pang luyou"},
+		},
+	}
+
+	res, err := GenerateSetup(cfg)
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip address add address=192.168.1.2/24 interface="ether1.wan" comment="modem mgmt"`,
+		`/ip firewall nat add chain=srcnat action=masquerade out-interface="ether1.wan" dst-address=192.168.1.0/24 comment="modem mgmt masquerade"`,
+		`/ip route add dst-address=10.2.0.0/16 gateway=10.1.1.70 routing-table="main" comment="tailscale subnet"`,
+		`/ip firewall raw add action=notrack chain=prerouting in-interface="br-lan" src-address=10.1.1.0/24 dst-address=10.2.0.0/16 comment="notrack 10.2.0.0/16 (tailscale subnet)"`,
+		`/ip dhcp-server option add code=121 name="opt121-lan-routes" value=0x000a010101100a020a010146`,
+		`/ip dhcp-server network set [find address="10.1.1.0/24"] dhcp-option="opt121-lan-routes"`,
+		`/routing table add name="wg-mark" fib`,
+		`/ip route add dst-address=0.0.0.0/0 gateway=10.1.1.164 routing-table="wg-mark" distance=1 check-gateway=ping comment="pang luyou"`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("GenerateSetup missing %q:\n%s", want, res.Script)
+		}
+	}
+
+	// Standalone lan_routes snippet with cleanupExisting.
+	snip, err := GenerateSetupSnippet(cfg, SetupSnippetOptions{Module: ModuleLanRoutes, CleanupExisting: true})
+	if err != nil {
+		t.Fatalf("GenerateSetupSnippet(lan_routes) failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip route remove [find dst-address="10.2.0.0/16" routing-table="main"]`,
+		`/ip firewall raw remove [find chain=prerouting action=notrack in-interface="br-lan" src-address="10.1.1.0/24" dst-address="10.2.0.0/16"]`,
+		`value=0x000a010101100a020a010146`,
+	} {
+		if !strings.Contains(snip.Script, want) {
+			t.Fatalf("lan_routes snippet missing %q:\n%s", want, snip.Script)
+		}
+	}
+
+	// Validation: modem subnet overlapping LAN subnet must fail.
+	badModem := cfg
+	badModem.ModemInterfaceIP = "10.1.1.2/24"
+	if _, err := GenerateSetup(badModem); err == nil {
+		t.Fatal("expected error when modem subnet overlaps LAN subnet")
+	}
+	badModem.ModemInterfaceIP = "192.168.1.0/24"
+	if _, err := GenerateSetup(badModem); err == nil {
+		t.Fatal("expected error for modem network address")
+	}
+
+	// Round-trip .conf parse & render & merge.
+	rendered := RenderUpdatedSetupConfig("", cfg, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed on rendered conf: %v\n%s", err, rendered)
+	}
+	if !parsed.Setup.EnableModemAccess || parsed.Setup.ModemInterfaceIP != "192.168.1.2/24" {
+		t.Fatalf("unexpected modem fields after round-trip: %+v", parsed.Setup)
+	}
+	if !parsed.Setup.EnableLanRoutes || len(parsed.Setup.LanRoutes) != 1 || len(parsed.Setup.StaticRoutes) != 1 {
+		t.Fatalf("unexpected route fields after round-trip: %+v", parsed.Setup)
+	}
+	if parsed.Setup.LanRoutes[0].DstAddress != "10.2.0.0/16" || parsed.Setup.StaticRoutes[0].RoutingTable != "wg-mark" {
+		t.Fatalf("unexpected route values: lan=%+v static=%+v", parsed.Setup.LanRoutes, parsed.Setup.StaticRoutes)
+	}
+	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
+	if len(merged.LanRoutes) != 1 || len(merged.StaticRoutes) != 1 || !merged.EnableModemAccess {
+		t.Fatalf("MergeSetupConfig dropped route/modem fields: %+v", merged)
+	}
+}

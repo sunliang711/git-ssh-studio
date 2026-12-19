@@ -16,6 +16,7 @@ import {
   UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
+import { LanRoutesFields } from './SetupRoutesFields';
 
 interface ToggleCardProps {
   title: string;
@@ -217,6 +218,16 @@ export const SetupWizardAdvancedStep: React.FC<SetupWizardAdvancedStepProps> = (
       onToggle={(v) => onChange({ enable_cf_ddns: v })}
     >
       <CFDDNSFields cfg={cfg} onChange={onChange} />
+    </AdvancedToggleCard>
+
+    <AdvancedToggleCard
+      title="跨网段旁路路由与静态路由（Option 121 + Notrack + /ip route）"
+      desc="自动编码 DHCP Option 121（含默认路由兜底）、下发主路由静态路由，并添加 raw notrack 防非对称丢包"
+      enabled={Boolean(cfg.enable_lan_routes)}
+      onToggle={(v) => onChange({ enable_lan_routes: v })}
+      badge="旁路互通"
+    >
+      <LanRoutesFields cfg={cfg} onChange={onChange} />
     </AdvancedToggleCard>
   </div>
 );

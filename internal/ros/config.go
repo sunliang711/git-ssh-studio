@@ -150,7 +150,7 @@ func isSetupKey(key string) bool {
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
 		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
 		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
-		"wanMode", "pppoeName",
+		"wanMode", "pppoeName", "enableModemAccess", "modemInterfaceIP",
 		"enableSSHConfig", "sshPublicKey", "sshKeyComment", "sshHostKeyType", "sshKnownHostsValidation",
 		"enableFirewall", "lanListName", "enableDDNS", "enableUPnPDrop",
 		"enableUPnP", "upnpAllowDisableExt", "upnpWhitelist",
@@ -163,7 +163,8 @@ func isSetupKey(key string) bool {
 		"enableCFDDNS", "cfDdnsZoneId", "cfDdnsToken", "cfDdnsDomain",
 		"cfDdnsRecordV4", "cfDdnsRecordV6", "cfDdnsEmailTo", "cfDdnsTitle",
 		"cfDdnsTTL", "cfDdnsProxied", "cfDdnsV4Interface", "cfDdnsV6Interface",
-		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsSyncPubIP", "cfDdnsV4PubList", "cfDdnsFastInterval", "cfDdnsSyncInterval":
+		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsSyncPubIP", "cfDdnsV4PubList", "cfDdnsFastInterval", "cfDdnsSyncInterval",
+		"enableLanRoutes", "lanRouteOptionName", "lanRoutes", "staticRoutes":
 		return true
 	default:
 		return false
@@ -365,6 +366,14 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.WanMode = strings.ToLower(strings.TrimSpace(val))
 	case "pppoeName":
 		cfg.PPPoEName = val
+	case "enableModemAccess":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableModemAccess = b
+	case "modemInterfaceIP":
+		cfg.ModemInterfaceIP = val
 	case "enableFirewall":
 		b, err := parseConfigBool(key, val)
 		if err != nil {
@@ -523,8 +532,120 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.CFDDNSFastInterval = val
 	case "cfDdnsSyncInterval":
 		cfg.CFDDNSSyncInterval = val
+	case "enableLanRoutes":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableLanRoutes = b
+	case "lanRouteOptionName":
+		cfg.LanRouteOptionName = val
+	case "lanRoutes":
+		routes, err := parseLanRoutesConfig(val)
+		if err != nil {
+			return err
+		}
+		cfg.LanRoutes = routes
+	case "staticRoutes":
+		routes, err := parseStaticRoutesConfig(val)
+		if err != nil {
+			return err
+		}
+		cfg.StaticRoutes = routes
 	}
 	return nil
+}
+
+func parseLanRoutesConfig(raw string) ([]LanRouteConfig, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var out []LanRouteConfig
+	for i, item := range strings.Split(trimmed, ",") {
+		entry := strings.TrimSpace(item)
+		if entry == "" {
+			continue
+		}
+		parts := strings.Split(entry, "|")
+		if len(parts) < 2 {
+			return nil, fmt.Errorf("lanRoutes 第 %d 项格式无效 (需要 dstAddress|gateway): %q", i+1, entry)
+		}
+		dst := strings.TrimSpace(parts[0])
+		gw := strings.TrimSpace(parts[1])
+		if dst == "" || gw == "" {
+			return nil, fmt.Errorf("lanRoutes 第 %d 项缺少目标网段或网关: %q", i+1, entry)
+		}
+		r := LanRouteConfig{DstAddress: dst, Gateway: gw}
+		if len(parts) > 2 {
+			r.Comment = strings.TrimSpace(parts[2])
+		}
+		if len(parts) > 3 && strings.TrimSpace(parts[3]) != "" {
+			b, err := parseConfigBool("lanRoutes.option121", parts[3])
+			if err != nil {
+				return nil, err
+			}
+			r.Option121 = BoolPtr(b)
+		}
+		if len(parts) > 4 && strings.TrimSpace(parts[4]) != "" {
+			b, err := parseConfigBool("lanRoutes.rawNotrack", parts[4])
+			if err != nil {
+				return nil, err
+			}
+			r.RawNotrack = BoolPtr(b)
+		}
+		if len(parts) > 5 && strings.TrimSpace(parts[5]) != "" {
+			b, err := parseConfigBool("lanRoutes.staticRoute", parts[5])
+			if err != nil {
+				return nil, err
+			}
+			r.StaticRoute = BoolPtr(b)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func parseStaticRoutesConfig(raw string) ([]StaticRouteConfig, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var out []StaticRouteConfig
+	for i, item := range strings.Split(trimmed, ",") {
+		entry := strings.TrimSpace(item)
+		if entry == "" {
+			continue
+		}
+		parts := strings.Split(entry, "|")
+		if len(parts) < 2 {
+			return nil, fmt.Errorf("staticRoutes 第 %d 项格式无效 (需要 dstAddress|gateway): %q", i+1, entry)
+		}
+		dst := strings.TrimSpace(parts[0])
+		gw := strings.TrimSpace(parts[1])
+		if dst == "" || gw == "" {
+			return nil, fmt.Errorf("staticRoutes 第 %d 项缺少目标网段或网关: %q", i+1, entry)
+		}
+		sr := StaticRouteConfig{DstAddress: dst, Gateway: gw}
+		if len(parts) > 2 {
+			sr.RoutingTable = strings.TrimSpace(parts[2])
+		}
+		if len(parts) > 3 && strings.TrimSpace(parts[3]) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(parts[3]))
+			if err != nil {
+				return nil, fmt.Errorf("staticRoutes 第 %d 项 distance 需要整数: %q", i+1, parts[3])
+			}
+			sr.Distance = n
+		}
+		if len(parts) > 4 {
+			sr.CheckGateway = strings.TrimSpace(parts[4])
+		}
+		if len(parts) > 5 {
+			sr.Comment = strings.TrimSpace(parts[5])
+		}
+		out = append(out, sr)
+	}
+	return out, nil
 }
 
 func unquoteBashScalar(s string) string {
