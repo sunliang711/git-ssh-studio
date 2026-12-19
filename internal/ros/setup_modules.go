@@ -279,6 +279,7 @@ func buildWANBlock(cfg SetupConfig) (string, error) {
 
 	var b strings.Builder
 	if cfg.WanMode == WanModeDHCP {
+		fmt.Fprintf(&b, "/ip dhcp-client remove [find interface=%s]\n", qWanEth)
 		fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no\n", qWanEth)
 		fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s\n", qWanEth)
 	} else {
@@ -360,15 +361,17 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 
 	var b strings.Builder
 	if placeBeforeZero {
-		b.WriteString(":local inFirst [/ip firewall filter find chain=input]\n")
-		b.WriteString(":if ([:len $inFirst] > 0) do={\n")
-		b.WriteString("  " + ruleLine("ssh", cfg.SSHPort, sshLan, " place-before=($inFirst->0)") + "\n")
-		b.WriteString("  " + ruleLine("www", cfg.WWWPort, wwwLan, " place-before=($inFirst->0)") + "\n")
-		b.WriteString("  " + ruleLine("winbox", cfg.WinboxPort, winboxLan, " place-before=($inFirst->0)") + "\n")
-		b.WriteString("} else={\n")
-		b.WriteString("  " + ruleLine("ssh", cfg.SSHPort, sshLan, "") + "\n")
-		b.WriteString("  " + ruleLine("www", cfg.WWWPort, wwwLan, "") + "\n")
-		b.WriteString("  " + ruleLine("winbox", cfg.WinboxPort, winboxLan, "") + "\n")
+		b.WriteString("{\n")
+		b.WriteString("  :local inFirst [/ip firewall filter find chain=input dynamic=no]\n")
+		b.WriteString("  :if ([:len $inFirst] > 0) do={\n")
+		b.WriteString("    " + ruleLine("ssh", cfg.SSHPort, sshLan, " place-before=($inFirst->0)") + "\n")
+		b.WriteString("    " + ruleLine("www", cfg.WWWPort, wwwLan, " place-before=($inFirst->0)") + "\n")
+		b.WriteString("    " + ruleLine("winbox", cfg.WinboxPort, winboxLan, " place-before=($inFirst->0)") + "\n")
+		b.WriteString("  } else={\n")
+		b.WriteString("    " + ruleLine("ssh", cfg.SSHPort, sshLan, "") + "\n")
+		b.WriteString("    " + ruleLine("www", cfg.WWWPort, wwwLan, "") + "\n")
+		b.WriteString("    " + ruleLine("winbox", cfg.WinboxPort, winboxLan, "") + "\n")
+		b.WriteString("  }\n")
 		b.WriteString("}\n")
 		return b.String(), nil
 	}
@@ -460,13 +463,15 @@ func buildIPv4FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 		b.WriteString(`/ip firewall filter remove [find chain=forward comment="defconf: fasttrack" or comment="defconf: accept established,related,untracked"]` + "\n")
 	}
 	if placeBeforeZero {
-		b.WriteString(":local ftFirst [/ip firewall filter find chain=forward]\n")
-		b.WriteString(":if ([:len $ftFirst] > 0) do={\n")
-		b.WriteString(`  /ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related place-before=($ftFirst->0)` + "\n")
-		b.WriteString(`  /ip firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked place-before=($ftFirst->0)` + "\n")
-		b.WriteString("} else={\n")
-		b.WriteString(`  /ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related` + "\n")
-		b.WriteString(`  /ip firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
+		b.WriteString("{\n")
+		b.WriteString("  :local ftFirst [/ip firewall filter find chain=forward dynamic=no]\n")
+		b.WriteString("  :if ([:len $ftFirst] > 0) do={\n")
+		b.WriteString(`    /ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related place-before=($ftFirst->0)` + "\n")
+		b.WriteString(`    /ip firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked place-before=($ftFirst->0)` + "\n")
+		b.WriteString("  } else={\n")
+		b.WriteString(`    /ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related` + "\n")
+		b.WriteString(`    /ip firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
+		b.WriteString("  }\n")
 		b.WriteString("}\n")
 		return b.String()
 	}
@@ -482,11 +487,13 @@ func buildIPv6FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 		b.WriteString(`/ipv6 firewall filter remove [find chain=forward comment="defconf: fasttrack6"]` + "\n")
 	}
 	if placeBeforeZero {
-		b.WriteString(":local ft6First [/ipv6 firewall filter find chain=forward]\n")
-		b.WriteString(":if ([:len $ft6First] > 0) do={\n")
-		b.WriteString(`  /ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related place-before=($ft6First->0)` + "\n")
-		b.WriteString("} else={\n")
-		b.WriteString(`  /ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related` + "\n")
+		b.WriteString("{\n")
+		b.WriteString("  :local ft6First [/ipv6 firewall filter find chain=forward dynamic=no]\n")
+		b.WriteString("  :if ([:len $ft6First] > 0) do={\n")
+		b.WriteString(`    /ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related place-before=($ft6First->0)` + "\n")
+		b.WriteString("  } else={\n")
+		b.WriteString(`    /ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related` + "\n")
+		b.WriteString("  }\n")
 		b.WriteString("}\n")
 		return b.String()
 	}
@@ -535,9 +542,9 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 		advDNS = "no"
 	}
 	if mtu > 0 {
-		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] advertise-dns=%s mtu=%d\n", advDNS, mtu)
+		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s mtu=%d\n", qBrName, advDNS, mtu)
 	} else {
-		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] advertise-dns=%s\n", advDNS)
+		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s\n", qBrName, advDNS)
 	}
 
 	if BoolOr(cfg.IPv6EnableFirewall, true) {

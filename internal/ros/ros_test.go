@@ -218,6 +218,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 
 	checks := []string{
 		`:local wanPort 2`,
+		`/ip dhcp-client remove [find interface="ether2.wan"]`,
 		`/ip dhcp-client add interface="ether2.wan" disabled=no add-default-route=yes use-peer-dns=no`,
 		`/ip firewall nat add chain=srcnat action=masquerade out-interface="ether2.wan"`,
 		`/ip service set winbox port=8291`,
@@ -226,7 +227,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		`/ipv6 settings set disable-ipv6=no forward=yes`,
 		`/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface="ether2.wan" pool-name="v6Pool" pool-prefix-length=64 request=prefix`,
 		`/ipv6 address add comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
-		`/ipv6 nd set [ find default=yes ] advertise-dns=yes`,
+		`/ipv6 nd set [ find default=yes ] interface="br-lan" advertise-dns=yes`,
 		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related`,
 		`in-interface=!"br-lan"`,
 	}
@@ -259,8 +260,8 @@ func TestGenerateSetupSnippets(t *testing.T) {
 	if strings.Contains(v6Res.Script, ":global setup") {
 		t.Fatalf("snippet must not wrap in :global setup:\n%s", v6Res.Script)
 	}
-	if !strings.Contains(v6Res.Script, `mtu=1492`) || !strings.Contains(v6Res.Script, `defconf: fasttrack6`) {
-		t.Fatalf("IPv6 PPPoE snippet missing mtu=1492 or fasttrack6:\n%s", v6Res.Script)
+	if !strings.Contains(v6Res.Script, `interface="br-lan" advertise-dns=yes mtu=1492`) || !strings.Contains(v6Res.Script, `defconf: fasttrack6`) {
+		t.Fatalf("IPv6 PPPoE snippet missing interface=br-lan/mtu=1492 or fasttrack6:\n%s", v6Res.Script)
 	}
 	if !strings.Contains(v6Res.Script, `/ipv6 firewall filter remove [find comment~"^defconf:"]`) {
 		t.Fatalf("IPv6 snippet with cleanup_existing should remove existing rules:\n%s", v6Res.Script)
@@ -286,6 +287,9 @@ func TestGenerateSetupSnippets(t *testing.T) {
 	if !strings.Contains(svcRes.Script, `/ip service set winbox port=8292`) {
 		t.Fatalf("services snippet missing winbox port set:\n%s", svcRes.Script)
 	}
+	if !strings.Contains(svcRes.Script, "{\n  :local inFirst [/ip firewall filter find chain=input dynamic=no]") {
+		t.Fatalf("services snippet place-before block must be wrapped in braces with dynamic=no:\n%s", svcRes.Script)
+	}
 
 	// 3. FastTrack snippet with place_before_zero + IPv6 fasttrack6.
 	ftRes, err := GenerateSetupSnippet(SetupConfig{}, SetupSnippetOptions{
@@ -296,6 +300,10 @@ func TestGenerateSetupSnippets(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("fasttrack snippet failed: %v", err)
+	}
+	if !strings.Contains(ftRes.Script, "{\n  :local ftFirst [/ip firewall filter find chain=forward dynamic=no]") ||
+		!strings.Contains(ftRes.Script, "{\n  :local ft6First [/ipv6 firewall filter find chain=forward dynamic=no]") {
+		t.Fatalf("fasttrack snippet place-before blocks must be wrapped in braces with dynamic=no:\n%s", ftRes.Script)
 	}
 	if !strings.Contains(ftRes.Script, `place-before=($ftFirst->0)`) || !strings.Contains(ftRes.Script, `place-before=($ft6First->0)`) {
 		t.Fatalf("fasttrack snippet missing safe place-before:\n%s", ftRes.Script)
