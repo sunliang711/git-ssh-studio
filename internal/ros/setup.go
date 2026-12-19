@@ -57,6 +57,8 @@ sshLanOnly=true
 wwwLanOnly=true
 winboxLanOnly=false
 disableLegacySvcs=true
+macServerLanOnly=true
+neighborDiscoveryLanOnly=true
 
 # --- 高级 · SSH 公钥与参数 (可选) ---
 enableSSHConfig=false
@@ -293,6 +295,12 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 	if cfg.DisableLegacySvcs == nil {
 		cfg.DisableLegacySvcs = BoolPtr(true)
+	}
+	if cfg.MacServerLanOnly == nil {
+		cfg.MacServerLanOnly = BoolPtr(true)
+	}
+	if cfg.NeighborDiscoveryLanOnly == nil {
+		cfg.NeighborDiscoveryLanOnly = BoolPtr(true)
 	}
 
 	cfg.SSHPublicKey = strings.TrimSpace(cfg.SSHPublicKey)
@@ -664,6 +672,12 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		}
 		b.WriteString("\n# === 14. 连接跟踪 UDP 超时（容错执行） ===\n")
 		b.WriteString(wrapOptionalStep("conntrack", ctBlock))
+	}
+
+	// 14.1 二层管理 (MAC Telnet / MAC Winbox) 与邻居发现安全 (默认仅限 LAN)
+	if l2Block := buildL2AccessHardeningBlock(cfg); l2Block != "" {
+		b.WriteString("\n# === 14.1 二层管理与邻居发现安全（容错执行） ===\n")
+		b.WriteString(wrapOptionalStep("l2-hardening", l2Block))
 	}
 
 	// 15. SSH 公钥与 SSH 参数 (可选，位于管理员账号创建之后)

@@ -52,6 +52,12 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   if (cfg.enable_services !== false) {
     enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
   }
+  if (cfg.mac_server_lan_only !== false || cfg.neighbor_discovery_lan_only !== false) {
+    const items: string[] = [];
+    if (cfg.mac_server_lan_only !== false) items.push('MAC管理');
+    if (cfg.neighbor_discovery_lan_only !== false) items.push('邻居发现');
+    enabledAdvancedTags.push(`${items.join('/')}仅限LAN`);
+  }
   if (cfg.enable_ssh_config) {
     enabledAdvancedTags.push(`SSH 配置${cfg.ssh_public_key?.trim() ? ' + 公钥' : ''}`);
   }

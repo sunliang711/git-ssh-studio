@@ -127,8 +127,10 @@ type SetupConfig struct {
 	SSHLanOnly        *bool                `json:"ssh_lan_only,omitempty"`
 	WWWLanOnly        *bool                `json:"www_lan_only,omitempty"`
 	WinboxLanOnly     *bool                `json:"winbox_lan_only,omitempty"`
-	DisableLegacySvcs *bool                `json:"disable_legacy_svcs,omitempty"`
-	ExtraServices     []ExtraServiceConfig `json:"extra_services,omitempty"`
+	DisableLegacySvcs        *bool                `json:"disable_legacy_svcs,omitempty"`
+	MacServerLanOnly         *bool                `json:"mac_server_lan_only,omitempty"`
+	NeighborDiscoveryLanOnly *bool                `json:"neighbor_discovery_lan_only,omitempty"`
+	ExtraServices            []ExtraServiceConfig `json:"extra_services,omitempty"`
 
 	// 高级 · SSH 公钥与 SSH 参数
 	EnableSSHConfig         bool   `json:"enable_ssh_config,omitempty"`

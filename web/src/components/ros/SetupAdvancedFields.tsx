@@ -178,6 +178,38 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           </div>
         )}
       </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <input
+            type="checkbox"
+            checked={cfg.mac_server_lan_only !== false}
+            onChange={(e) => onChange({ mac_server_lan_only: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">MAC Telnet / MAC Winbox 仅限 LAN（推荐）</div>
+            <div className="text-[11px] text-slate-400">
+              收紧 <code className="text-slate-300">/tool mac-server</code> 与 <code className="text-slate-300">mac-winbox</code>，避免 WAN 侧二层暴露
+            </div>
+          </div>
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <input
+            type="checkbox"
+            checked={cfg.neighbor_discovery_lan_only !== false}
+            onChange={(e) => onChange({ neighbor_discovery_lan_only: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">邻居发现广播仅限 LAN（推荐）</div>
+            <div className="text-[11px] text-slate-400">
+              限制 CDP / LLDP / MNDP 仅在 <code className="text-slate-300">LAN</code> 广播，不向 WAN 暴露机型与系统版本
+            </div>
+          </div>
+        </label>
+      </div>
     </div>
   );
 };

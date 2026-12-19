@@ -366,6 +366,8 @@ export interface ROSSetupConfig {
   www_lan_only?: boolean;
   winbox_lan_only?: boolean;
   disable_legacy_svcs?: boolean;
+  mac_server_lan_only?: boolean;
+  neighbor_discovery_lan_only?: boolean;
   extra_services?: ROSExtraServiceConfig[];
 
   enable_ssh_config?: boolean;

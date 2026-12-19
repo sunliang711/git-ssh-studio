@@ -65,6 +65,8 @@ export const defaultSetupConfig: ROSSetupConfig = {
   www_lan_only: true,
   winbox_lan_only: false,
   disable_legacy_svcs: true,
+  mac_server_lan_only: true,
+  neighbor_discovery_lan_only: true,
 
   enable_ssh_config: false,
   ssh_public_key: '',
@@ -356,6 +358,8 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `wwwLanOnly=${cfg.www_lan_only !== false}`,
     `winboxLanOnly=${Boolean(cfg.winbox_lan_only)}`,
     `disableLegacySvcs=${cfg.disable_legacy_svcs !== false}`,
+    `macServerLanOnly=${cfg.mac_server_lan_only !== false}`,
+    `neighborDiscoveryLanOnly=${cfg.neighbor_discovery_lan_only !== false}`,
     '',
     '# --- 高级 · SSH 公钥与参数 ---',
     `enableSSHConfig=${Boolean(cfg.enable_ssh_config)}`,

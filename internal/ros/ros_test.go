@@ -1303,3 +1303,65 @@ func TestSecretWhitespacePreservedWithWarningsAndStructuredTrimmed(t *testing.T)
 		t.Fatalf("expected CF token whitespace warning in snippet, got: %+v", cfSnip.Warnings)
 	}
 }
+
+func TestL2AccessHardeningDefaultsAndConfig(t *testing.T) {
+	// 1. Default-on in full setup.rsc and services snippet.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	for _, want := range []string{
+		`/tool mac-server set allowed-interface-list="LAN"`,
+		`/tool mac-server mac-winbox set allowed-interface-list="LAN"`,
+		`/ip neighbor discovery-settings set discover-interface-list="LAN"`,
+		`:log error "ros-setup: l2-hardening failed"`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("expected %q in default setup:\n%s", want, res.Script)
+		}
+	}
+
+	snip, err := GenerateSetupSnippet(SetupConfig{}, SetupSnippetOptions{Module: ModuleServices})
+	if err != nil {
+		t.Fatalf("ModuleServices snippet failed: %v", err)
+	}
+	if !strings.Contains(snip.Script, `/tool mac-server mac-winbox set allowed-interface-list="LAN"`) ||
+		!strings.Contains(snip.Script, `/ip neighbor discovery-settings set discover-interface-list="LAN"`) {
+		t.Fatalf("expected L2 hardening in services snippet:\n%s", snip.Script)
+	}
+
+	// 2. Explicit false disables them, and round-trips through .conf and MergeSetupConfig.
+	offRes, err := GenerateSetup(SetupConfig{
+		Subnet:                   "10.1.1.0/24",
+		WanMode:                  WanModeDHCP,
+		AdminUserPassword:        "Str0ng!Pass#2026",
+		MacServerLanOnly:         BoolPtr(false),
+		NeighborDiscoveryLanOnly: BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(false) failed: %v", err)
+	}
+	if strings.Contains(offRes.Script, `/tool mac-server`) || strings.Contains(offRes.Script, `/ip neighbor discovery-settings`) {
+		t.Fatalf("expected L2 hardening skipped when false:\n%s", offRes.Script)
+	}
+
+	rendered := RenderUpdatedSetupConfig("", SetupConfig{
+		MacServerLanOnly:         BoolPtr(false),
+		NeighborDiscoveryLanOnly: BoolPtr(true),
+	}, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v\n%s", err, rendered)
+	}
+	if BoolOr(parsed.Setup.MacServerLanOnly, true) || !BoolOr(parsed.Setup.NeighborDiscoveryLanOnly, false) {
+		t.Fatalf("unexpected parsed L2 flags: mac=%v neighbor=%v", parsed.Setup.MacServerLanOnly, parsed.Setup.NeighborDiscoveryLanOnly)
+	}
+	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
+	if BoolOr(merged.MacServerLanOnly, true) || !BoolOr(merged.NeighborDiscoveryLanOnly, false) {
+		t.Fatalf("unexpected merged L2 flags: %+v", merged)
+	}
+}

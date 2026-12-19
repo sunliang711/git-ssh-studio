@@ -71,6 +71,8 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"wwwLanOnly", boolStr(BoolOr(cfg.WWWLanOnly, true)), true},
 		{"winboxLanOnly", boolStr(BoolOr(cfg.WinboxLanOnly, false)), true},
 		{"disableLegacySvcs", boolStr(BoolOr(cfg.DisableLegacySvcs, true)), true},
+		{"macServerLanOnly", boolStr(BoolOr(cfg.MacServerLanOnly, true)), true},
+		{"neighborDiscoveryLanOnly", boolStr(BoolOr(cfg.NeighborDiscoveryLanOnly, true)), true},
 
 		{"enableSSHConfig", boolStr(cfg.EnableSSHConfig), true},
 		{"sshPublicKey", strings.TrimSpace(cfg.SSHPublicKey), strings.TrimSpace(cfg.SSHPublicKey) != ""},

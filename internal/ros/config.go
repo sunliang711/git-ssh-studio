@@ -146,7 +146,7 @@ func isSetupKey(key string) bool {
 		"subnet", "routerIP", "dhcpGateway", "pppoeUser", "pppoePassword", "emailUser", "emailFrom", "emailPassword", "emailHost",
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
-		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
+		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs", "macServerLanOnly", "neighborDiscoveryLanOnly",
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
 		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
 		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
@@ -264,6 +264,18 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 			return err
 		}
 		cfg.DisableLegacySvcs = BoolPtr(b)
+	case "macServerLanOnly":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.MacServerLanOnly = BoolPtr(b)
+	case "neighborDiscoveryLanOnly":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.NeighborDiscoveryLanOnly = BoolPtr(b)
 	case "adminUser":
 		cfg.AdminUser = val
 	case "adminUserPassword":

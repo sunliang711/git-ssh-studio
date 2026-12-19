@@ -195,6 +195,10 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		b.WriteString(fwRules)
 		b.WriteString("\n# 2. 再修改 /ip service 端口与启停\n")
 		b.WriteString(svcBlock)
+		if l2Block := buildL2AccessHardeningBlock(cfg); l2Block != "" {
+			b.WriteString("\n# 3. 限制 MAC 管理与邻居发现仅限 LAN\n")
+			b.WriteString(l2Block)
+		}
 
 		warnings := []string{
 			"已按「先放行防火墙 → 再改服务端口」顺序生成，防止把自己锁在门外。",
@@ -714,6 +718,18 @@ func buildServicesConfigBlock(cfg SetupConfig) (string, error) {
 	fmt.Fprintf(&b, "/ip service set www port=%s\n", cfg.WWWPort)
 	fmt.Fprintf(&b, "/ip service set winbox port=%s\n", cfg.WinboxPort)
 	return b.String(), nil
+}
+
+func buildL2AccessHardeningBlock(cfg SetupConfig) string {
+	var b strings.Builder
+	if BoolOr(cfg.MacServerLanOnly, true) {
+		b.WriteString(`/tool mac-server set allowed-interface-list="LAN"` + "\n")
+		b.WriteString(`/tool mac-server mac-winbox set allowed-interface-list="LAN"` + "\n")
+	}
+	if BoolOr(cfg.NeighborDiscoveryLanOnly, true) {
+		b.WriteString(`/ip neighbor discovery-settings set discover-interface-list="LAN"` + "\n")
+	}
+	return b.String()
 }
 
 func defaultLegacyServicePort(name string) string {
