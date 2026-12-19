@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Link2, ShieldCheck, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, Link2, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ROSOneTimeDropStatus } from '../../types/api';
 import { Select } from '../Select';
@@ -19,6 +19,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   const [status, setStatus] = useState<ROSOneTimeDropStatus>({ active: false, status: 'idle' });
   const [selectedIP, setSelectedIP] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showEmptyTip, setShowEmptyTip] = useState(false);
 
   // Poll drop status lightly while active so the UI flips to "fetched" automatically.
   useEffect(() => {
@@ -172,6 +173,75 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
           )}
         </div>
       )}
+
+      <div className="border-t border-sky-500/15 pt-2.5">
+        <button
+          type="button"
+          onClick={() => setShowEmptyTip((v) => !v)}
+          className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200"
+        >
+          {showEmptyTip ? (
+            <ChevronDown className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" />
+          )}
+          空机连不上？展开临时给路由器配 IP 命令（重置后自动清除）
+        </button>
+
+        {showEmptyTip && (
+          <div className="mt-2 space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-[11px] text-slate-300">
+            <p className="text-slate-400">
+              先用 <strong className="text-slate-200">Winbox → Neighbors → 点 MAC 地址</strong>{' '}
+              登录空机（二层通信无需 IP），按接线方式在 Terminal 执行其中一条即可拉取：
+            </p>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-slate-400">
+                <span>接在现有路由 / 交换机下（有 DHCP，推荐）</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCopy('/ip dhcp-client add interface=ether1 disabled=no', '临时 DHCP 命令')
+                  }
+                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
+                >
+                  <Copy className="h-3 w-3" />
+                  复制
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+                /ip dhcp-client add interface=ether1 disabled=no
+              </pre>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-slate-400">
+                <span>网线直连电脑（电脑先临时设 192.168.88.2/24）</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCopy(
+                      '/ip address add address=192.168.88.1/24 interface=ether1',
+                      '临时静态 IP 命令',
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
+                >
+                  <Copy className="h-3 w-3" />
+                  复制
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
+                /ip address add address=192.168.88.1/24 interface=ether1
+              </pre>
+            </div>
+
+            <p className="text-slate-500">
+              拉取后执行 <code className="text-slate-400">reset-configuration</code> 会自动清空上述临时配置。若仍超时，请检查 macOS 防火墙 / AP 隔离，或直接通过 Winbox MAC 连接把 <code className="text-slate-400">setup.rsc</code> 拖进 Files 上传。
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
