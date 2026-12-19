@@ -1,11 +1,14 @@
 package sshcfg
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git-ssh-studio/internal/paths"
 	"git-ssh-studio/internal/safefs"
@@ -204,5 +207,167 @@ func runGit(t *testing.T, dir string, args ...string) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+	}
+}
+
+func TestParseKnownHostConflict(t *testing.T) {
+	conflictTxt := `@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:Kt2e2m1k64zhcpX57yggB5aU5Go82MlSOCTF1f9OlQs.
+Offending ED25519 key in /Users/demo/.ssh/known_hosts:14
+Host key for [10.2.10.75]:2222 has changed and you have requested strict checking.
+Host key verification failed.`
+
+	c, ok := parseKnownHostConflict(conflictTxt, "10.2.10.75", "2222", "/Users/demo/.ssh/known_hosts")
+	if !ok {
+		t.Fatal("expected conflict to be parsed")
+	}
+	if c.Target != "[10.2.10.75]:2222" || c.Host != "10.2.10.75" || c.Port != "2222" {
+		t.Fatalf("unexpected target/host/port: %+v", c)
+	}
+	if c.KnownHostFile != "/Users/demo/.ssh/known_hosts" || c.Line != 14 || c.KeyType != "ED25519" {
+		t.Fatalf("unexpected file/line/type: %+v", c)
+	}
+	if c.RemoteFingerprint != "SHA256:Kt2e2m1k64zhcpX57yggB5aU5Go82MlSOCTF1f9OlQs" {
+		t.Fatalf("unexpected fingerprint: %q", c.RemoteFingerprint)
+	}
+
+	unknownTxt := `No ED25519 host key is known for 127.0.0.1 and you have requested strict checking.
+Host key verification failed.`
+	if _, ok := parseKnownHostConflict(unknownTxt, "127.0.0.1", "22", "/Users/demo/.ssh/known_hosts"); ok {
+		t.Fatal("unknown host without offending entry must not be reported as conflict")
+	}
+}
+
+func TestScanAndCleanKnownHostConflicts(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Find a closed port for deterministic fast unreachable test.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedPort := strings.Split(ln.Addr().String(), ":")[1]
+	_ = ln.Close()
+
+	// Check whether local sshd on 127.0.0.1:22 is running for real OpenSSH handshake test.
+	conn, dialErr := net.DialTimeout("tcp", "127.0.0.1:22", 500*time.Millisecond)
+	hasLocalSSHD := dialErr == nil
+	if conn != nil {
+		_ = conn.Close()
+	}
+
+	localCfgPath := filepath.Join(sshDir, "config.local")
+	cfg := "Include " + localCfgPath + "\n"
+	localCfg := `Host closed-box
+    HostName 127.0.0.1
+    Port ` + closedPort + `
+    User nobody
+
+Host devnull-box
+    HostName 127.0.0.1
+    User nobody
+    UserKnownHostsFile /dev/null
+`
+	if hasLocalSSHD {
+		localCfg += `
+Host local-conflict
+    HostName 127.0.0.1
+    User nobody
+
+Host local-conflict-dup
+    HostName 127.0.0.1
+    User nobody
+`
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config.local"), []byte(localCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	khPath := filepath.Join(sshDir, "known_hosts")
+	if hasLocalSSHD {
+		keyPath := filepath.Join(t.TempDir(), "fake_host_key")
+		if out, err := exec.Command("ssh-keygen", "-t", "ed25519", "-N", "", "-f", keyPath).CombinedOutput(); err != nil {
+			t.Fatalf("ssh-keygen failed: %v\n%s", err, string(out))
+		}
+		pubBytes, err := os.ReadFile(keyPath + ".pub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(khPath, []byte("127.0.0.1 "+strings.TrimSpace(string(pubBytes))+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p, err := paths.Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sfs := &safefs.Manager{
+		BackupDir:       p.BackupDir,
+		IsSensitivePath: p.IsSensitivePath,
+	}
+	r := &Reader{Paths: p}
+	ed := &Editor{Paths: p, SafeFS: sfs, Reader: r}
+
+	// Reject arbitrary file path outside known_hosts*.
+	if _, err := ed.CleanKnownHostInFile("127.0.0.1", "22", "/etc/passwd"); err == nil {
+		t.Fatal("expected error for non-known_hosts path")
+	}
+
+	scanRes, err := r.ScanKnownHostConflicts()
+	if err != nil {
+		t.Fatalf("ScanKnownHostConflicts failed: %v", err)
+	}
+	if scanRes.Skipped != 1 {
+		t.Fatalf("expected 1 skipped (/dev/null), got %d", scanRes.Skipped)
+	}
+	if scanRes.Unreachable != 1 || !slices.Contains(scanRes.UnreachableAliases, "closed-box") {
+		t.Fatalf("expected closed-box unreachable, got %+v", scanRes)
+	}
+
+	if !hasLocalSSHD {
+		t.Log("127.0.0.1:22 sshd not running; skipping live ssh conflict handshake assertions")
+		return
+	}
+
+	if len(scanRes.Conflicts) != 1 {
+		t.Fatalf("expected 1 deduplicated conflict, got %+v", scanRes.Conflicts)
+	}
+	c := scanRes.Conflicts[0]
+	if c.Target != "127.0.0.1" || c.Line != 1 {
+		t.Fatalf("unexpected conflict item: %+v", c)
+	}
+	if !slices.Contains(c.Aliases, "local-conflict") || !slices.Contains(c.Aliases, "local-conflict-dup") {
+		t.Fatalf("expected both aliases grouped on conflict, got %+v", c.Aliases)
+	}
+
+	probe, err := r.ProbeHost("local-conflict")
+	if err != nil {
+		t.Fatalf("ProbeHost failed: %v", err)
+	}
+	if !probe.KnownHostConflict || probe.KnownHostTarget != "127.0.0.1" {
+		t.Fatalf("expected ProbeHost to flag known_host_conflict, got %+v", probe)
+	}
+
+	if _, err := ed.CleanKnownHostInFile(c.Host, c.Port, c.KnownHostFile); err != nil {
+		t.Fatalf("CleanKnownHostInFile failed: %v", err)
+	}
+
+	scanAfter, err := r.ScanKnownHostConflicts()
+	if err != nil {
+		t.Fatalf("second scan failed: %v", err)
+	}
+	if len(scanAfter.Conflicts) != 0 {
+		t.Fatalf("expected 0 conflicts after cleanup, got %+v", scanAfter.Conflicts)
 	}
 }

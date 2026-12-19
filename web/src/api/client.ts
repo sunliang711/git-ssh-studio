@@ -19,6 +19,7 @@ import type {
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
+  KnownHostScanResult,
   TunnelInfo,
 } from '../types/api';
 
@@ -125,10 +126,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ target_file, dry_run }),
     }),
-  cleanKnownHost: (host: string, port: string) =>
+  scanKnownHostConflicts: () =>
+    request<KnownHostScanResult>('/api/ssh/known-hosts/scan', {
+      method: 'POST',
+    }),
+  cleanKnownHost: (host: string, port: string, file?: string) =>
     request<{ output: string }>('/api/ssh/known-hosts/clean', {
       method: 'POST',
-      body: JSON.stringify({ host, port }),
+      body: JSON.stringify({ host, port, ...(file ? { file } : {}) }),
     }),
 
   listTunnels: () => request<{ tunnels: TunnelInfo[] }>('/api/tunnels'),

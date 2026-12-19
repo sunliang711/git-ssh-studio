@@ -265,16 +265,26 @@ func (a *App) handleSSHMigrateLegacyLocal(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (a *App) handleSSHScanKnownHosts(w http.ResponseWriter, r *http.Request) {
+	res, err := a.SSHReader.ScanKnownHostConflicts()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (a *App) handleSSHCleanKnownHost(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Host string `json:"host"`
 		Port string `json:"port"`
+		File string `json:"file,omitempty"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	out, err := a.SSHEditor.CleanKnownHost(req.Host, req.Port)
+	out, err := a.SSHEditor.CleanKnownHostInFile(req.Host, req.Port, req.File)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

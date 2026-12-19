@@ -168,4 +168,29 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 	if !bytes.Contains(recROSSnippet.Body.Bytes(), []byte("dhcpv6Client")) {
 		t.Fatalf("unexpected snippet body: %s", recROSSnippet.Body.String())
 	}
+
+	// 6. SSH known_hosts conflict scan & clean endpoints.
+	reqScan := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ssh/known-hosts/scan", nil)
+	reqScan.Header.Set("Origin", "http://127.0.0.1:17890")
+	recScan := httptest.NewRecorder()
+	h.ServeHTTP(recScan, reqScan)
+	if recScan.Code != http.StatusOK {
+		t.Fatalf("POST /api/ssh/known-hosts/scan failed: %d %s", recScan.Code, recScan.Body.String())
+	}
+	if !bytes.Contains(recScan.Body.Bytes(), []byte(`"conflicts":[]`)) {
+		t.Fatalf("expected empty conflicts array, got: %s", recScan.Body.String())
+	}
+
+	badCleanPayload, _ := json.Marshal(map[string]string{
+		"host": "127.0.0.1",
+		"port": "22",
+		"file": "/etc/passwd",
+	})
+	reqBadClean := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ssh/known-hosts/clean", bytes.NewReader(badCleanPayload))
+	reqBadClean.Header.Set("Origin", "http://127.0.0.1:17890")
+	recBadClean := httptest.NewRecorder()
+	h.ServeHTTP(recBadClean, reqBadClean)
+	if recBadClean.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid known_hosts path, got %d", recBadClean.Code)
+	}
 }

@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  CheckCircle2,
   Eye,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -13,6 +16,8 @@ import type {
   EditPreviewResponse,
   HostEntry,
   HostOption,
+  KnownHostConflict,
+  KnownHostScanResult,
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
@@ -56,6 +61,10 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
 
   const [khHost, setKhHost] = useState('');
   const [khPort, setKhPort] = useState('');
+  const [conflicts, setConflicts] = useState<KnownHostConflict[]>([]);
+  const [scanningConflicts, setScanningConflicts] = useState(false);
+  const [scanSummary, setScanSummary] = useState<KnownHostScanResult | null>(null);
+  const [cleaningKey, setCleaningKey] = useState<string | null>(null);
 
   const writableTargets = useMemo(() => {
     if (!ssh) return [];
@@ -179,11 +188,77 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
     }
   };
 
+  const conflictKey = (c: Pick<KnownHostConflict, 'target' | 'known_host_file'>) =>
+    `${c.target}::${c.known_host_file || 'default'}`;
+
+  const splitTargetHostPort = (target: string, fallbackAddr?: string): { host: string; port: string } => {
+    const raw = (target || fallbackAddr || '').trim();
+    if (raw.startsWith('[')) {
+      const idx = raw.lastIndexOf(']:');
+      if (idx > 1) {
+        return { host: raw.slice(1, idx), port: raw.slice(idx + 2) || '22' };
+      }
+    }
+    const lastColon = raw.lastIndexOf(':');
+    if (lastColon > 0 && !raw.slice(0, lastColon).includes(':')) {
+      return { host: raw.slice(0, lastColon), port: raw.slice(lastColon + 1) || '22' };
+    }
+    return { host: raw, port: '22' };
+  };
+
+  const probeToConflict = (alias: string, res: SSHProbeResult): KnownHostConflict => {
+    const { host, port } = splitTargetHostPort(res.known_host_target || '', res.resolved_to);
+    const target = port && port !== '22' ? `[${host}]:${port}` : host;
+    const knownHostFile = res.known_host_file || '~/.ssh/known_hosts';
+    const detailParts = [
+      res.offending_key_type ? `${res.offending_key_type} 指纹与本地记录不一致` : '主机指纹与本地记录不一致',
+    ];
+    if (res.known_host_line) {
+      detailParts.push(`位于 ${knownHostFile}:${res.known_host_line}`);
+    } else if (res.known_host_file) {
+      detailParts.push(`位于 ${knownHostFile}`);
+    }
+    if (res.remote_fingerprint) {
+      detailParts.push(`远端指纹 ${res.remote_fingerprint}`);
+    }
+    return {
+      target: res.known_host_target || target,
+      host,
+      port,
+      aliases: [alias],
+      known_host_file: knownHostFile,
+      display_file: knownHostFile,
+      line: res.known_host_line,
+      key_type: res.offending_key_type,
+      remote_fingerprint: res.remote_fingerprint,
+      detail: detailParts.join(' · '),
+    };
+  };
+
   const handleProbe = async (alias: string) => {
     setProbingAlias(alias);
     try {
       const res = await api.probeSSH(alias);
       setProbeMap((prev) => ({ ...prev, [alias]: res }));
+      if (res.known_host_conflict) {
+        const item = probeToConflict(alias, res);
+        setConflicts((prev) => {
+          const key = conflictKey(item);
+          const idx = prev.findIndex((c) => conflictKey(c) === key);
+          if (idx >= 0) {
+            const existing = prev[idx];
+            const aliases = existing.aliases.includes(alias)
+              ? existing.aliases
+              : [...existing.aliases, alias];
+            const next = [...prev];
+            next[idx] = { ...item, aliases };
+            return next;
+          }
+          return [...prev, item];
+        });
+      } else if (res.tcp_reachable && (res.ssh_auth_ok || res.known_host_ok)) {
+        setConflicts((prev) => prev.filter((c) => !c.aliases.includes(alias)));
+      }
     } catch (err) {
       onNotify('error', (err as Error).message);
     } finally {
@@ -191,12 +266,99 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
     }
   };
 
+  const handleScanConflicts = async () => {
+    setScanningConflicts(true);
+    try {
+      const res = await api.scanKnownHostConflicts();
+      setScanSummary(res);
+      setConflicts(res.conflicts || []);
+      if ((res.conflicts || []).length > 0) {
+        onNotify('ok', `扫描完成，发现 ${res.conflicts.length} 条 known_hosts 冲突记录`);
+      } else {
+        onNotify('ok', `扫描完成（共检查 ${res.checked_targets} 个目标），未发现 known_hosts 冲突`);
+      }
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    } finally {
+      setScanningConflicts(false);
+    }
+  };
+
+  const clearProbeConflicts = (aliases: string[]) => {
+    if (aliases.length === 0) return;
+    setProbeMap((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const alias of aliases) {
+        if (next[alias]?.known_host_conflict) {
+          delete next[alias];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  const handleCleanConflictItem = async (item: KnownHostConflict, reProbe = false) => {
+    const key = conflictKey(item);
+    setCleaningKey(key);
+    try {
+      await api.cleanKnownHost(item.host, item.port, item.known_host_file);
+      setConflicts((prev) => prev.filter((c) => conflictKey(c) !== key));
+      clearProbeConflicts(item.aliases);
+      onNotify('ok', `已清理 ${item.target} 的 known_hosts 记录`);
+      if (reProbe && item.aliases.length > 0) {
+        await handleProbe(item.aliases[0]);
+      }
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    } finally {
+      setCleaningKey(null);
+    }
+  };
+
+  const handleCleanAllConflicts = async () => {
+    if (conflicts.length === 0) return;
+    setCleaningKey('__all__');
+    try {
+      const snapshot = [...conflicts];
+      const results = await Promise.allSettled(
+        snapshot.map((c) => api.cleanKnownHost(c.host, c.port, c.known_host_file)),
+      );
+      const succeededKeys = new Set<string>();
+      const failedMsgs: string[] = [];
+      results.forEach((r, idx) => {
+        const item = snapshot[idx];
+        if (r.status === 'fulfilled') {
+          succeededKeys.add(conflictKey(item));
+          clearProbeConflicts(item.aliases);
+        } else {
+          failedMsgs.push(`${item.target}: ${(r.reason as Error)?.message || '清理失败'}`);
+        }
+      });
+      if (succeededKeys.size > 0) {
+        setConflicts((prev) => prev.filter((c) => !succeededKeys.has(conflictKey(c))));
+      }
+      if (failedMsgs.length > 0) {
+        onNotify('error', `部分清理失败：${failedMsgs.join('；')}`);
+      } else {
+        onNotify('ok', `已清理全部 ${succeededKeys.size} 条冲突记录`);
+      }
+    } finally {
+      setCleaningKey(null);
+    }
+  };
+
   const handleCleanKnownHost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!khHost.trim()) return;
+    const host = khHost.trim();
+    const port = khPort.trim();
     try {
-      await api.cleanKnownHost(khHost.trim(), khPort.trim());
-      onNotify('ok', `已清理 ${khHost.trim()} 的 known_hosts 记录`);
+      await api.cleanKnownHost(host, port);
+      const target = port && port !== '22' ? `[${host}]:${port}` : host;
+      setConflicts((prev) => prev.filter((c) => c.target !== target && c.host !== host));
+      onNotify('ok', `已清理 ${host} 的 known_hosts 记录`);
       setKhHost('');
       setKhPort('');
     } catch (err) {
@@ -348,7 +510,7 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
                   </div>
                   {probe && (
                     <div
-                      className={`text-xs ${
+                      className={`flex flex-wrap items-center gap-2 text-xs ${
                         probe.ssh_auth_ok
                           ? 'text-emerald-300'
                           : probe.tcp_reachable
@@ -356,7 +518,20 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
                             : 'text-rose-300'
                       }`}
                     >
-                      探测 ({probe.resolved_to}, {probe.tcp_millis}ms)：{probe.message}
+                      <span>
+                        探测 ({probe.resolved_to}, {probe.tcp_millis}ms)：{probe.message}
+                      </span>
+                      {probe.known_host_conflict && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCleanConflictItem(probeToConflict(h.primary_alias, probe), true)
+                          }
+                          className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/25"
+                        >
+                          清理冲突并重测
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -444,13 +619,125 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
       </div>
 
       {/* known_hosts cleaner */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-        <h3 className="text-sm font-semibold text-slate-100">清理冲突的 known_hosts 记录</h3>
-        <form onSubmit={handleCleanKnownHost} className="mt-2.5 flex flex-wrap gap-2">
+      <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">清理冲突的 known_hosts 记录</h3>
+            <p className="mt-0.5 text-xs text-slate-400">
+              并发探测已配置主机的远端公钥，自动比对本地 <code className="text-slate-300">known_hosts</code> 指纹并汇总单机「测通」发现的冲突
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {conflicts.length > 1 && (
+              <button
+                type="button"
+                disabled={cleaningKey !== null}
+                onClick={() => void handleCleanAllConflicts()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {cleaningKey === '__all__' ? '正在清理...' : `一键清理全部 (${conflicts.length})`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={scanningConflicts}
+              onClick={() => void handleScanConflicts()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${scanningConflicts ? 'animate-spin' : ''}`} />
+              {scanningConflicts ? '正在扫描...' : '扫描冲突记录'}
+            </button>
+          </div>
+        </div>
+
+        {scanSummary && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-400">
+            <div>
+              已扫描 <span className="font-mono text-slate-200">{scanSummary.scanned_hosts}</span> 个配置主机（检查{' '}
+              <span className="font-mono text-slate-200">{scanSummary.checked_targets}</span> 个目标，耗时{' '}
+              <span className="font-mono text-slate-200">{scanSummary.duration_ms}ms</span>）
+              {scanSummary.unreachable > 0 && (
+                <span
+                  className="ml-2 text-slate-500"
+                  title={(scanSummary.unreachable_aliases || []).join(', ')}
+                >
+                  · {scanSummary.unreachable} 个不可达
+                  {scanSummary.unreachable_aliases && scanSummary.unreachable_aliases.length > 0
+                    ? ` (${scanSummary.unreachable_aliases.slice(0, 4).join(', ')}${scanSummary.unreachable_aliases.length > 4 ? '…' : ''})`
+                    : ''}
+                </span>
+              )}
+            </div>
+            <StatusBadge tone={conflicts.length > 0 ? 'warn' : 'ok'}>
+              {conflicts.length > 0 ? `发现 ${conflicts.length} 条冲突` : '无冲突'}
+            </StatusBadge>
+          </div>
+        )}
+
+        {conflicts.length > 0 ? (
+          <div className="divide-y divide-amber-500/20 overflow-hidden rounded-lg border border-amber-500/30 bg-amber-500/5">
+            {conflicts.map((c) => {
+              const key = conflictKey(c);
+              const busy = cleaningKey === key || cleaningKey === '__all__';
+              return (
+                <div
+                  key={key}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <span className="font-mono text-xs font-semibold text-amber-100">{c.target}</span>
+                      {c.key_type && <StatusBadge tone="warn">{c.key_type}</StatusBadge>}
+                      {c.aliases.length > 0 && (
+                        <span className="text-[11px] text-slate-300">
+                          关联主机：<code className="font-mono text-cyan-300">{c.aliases.join(', ')}</code>
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate font-mono text-[11px] text-slate-400" title={c.detail}>
+                      {c.detail}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {c.aliases.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleCleanConflictItem(c, true)}
+                        className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                      >
+                        {busy ? '清理中...' : '清理并重测'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCleanConflictItem(c, false)}
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-xs text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                    >
+                      {busy ? '清理中...' : '清理'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          scanSummary && (
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-2 text-xs text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              所有可连通的已配置主机均未发现 known_hosts 指纹冲突。
+            </div>
+          )
+        )}
+
+        <form onSubmit={handleCleanKnownHost} className="flex flex-wrap items-center gap-2 pt-1">
           <input
             value={khHost}
             onChange={(e) => setKhHost(e.target.value)}
-            placeholder="主机 IP 或域名（例如 10.1.1.164）"
+            placeholder="手动清理：主机 IP 或域名（例如 10.1.1.164）"
             className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100"
           />
           <input

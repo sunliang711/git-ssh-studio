@@ -78,13 +78,44 @@ type ResolveResult struct {
 
 // ProbeResult reports TCP reachability and non-interactive SSH handshake status.
 type ProbeResult struct {
-	Alias       string `json:"alias"`
-	ResolvedTo  string `json:"resolved_to"`
-	TCPReachable bool  `json:"tcp_reachable"`
-	TCPMillis   int64  `json:"tcp_millis"`
-	SSHAuthOK   bool   `json:"ssh_auth_ok"`
-	KnownHostOK bool   `json:"known_host_ok"`
-	Message     string `json:"message"`
+	Alias             string `json:"alias"`
+	ResolvedTo        string `json:"resolved_to"`
+	TCPReachable      bool   `json:"tcp_reachable"`
+	TCPMillis         int64  `json:"tcp_millis"`
+	SSHAuthOK         bool   `json:"ssh_auth_ok"`
+	KnownHostOK       bool   `json:"known_host_ok"`
+	KnownHostConflict bool   `json:"known_host_conflict"`
+	KnownHostTarget   string `json:"known_host_target,omitempty"`
+	KnownHostFile     string `json:"known_host_file,omitempty"`
+	KnownHostLine     int    `json:"known_host_line,omitempty"`
+	OffendingKeyType  string `json:"offending_key_type,omitempty"`
+	RemoteFingerprint string `json:"remote_fingerprint,omitempty"`
+	Message           string `json:"message"`
+}
+
+// KnownHostConflict describes a known_hosts fingerprint mismatch found for configured SSH hosts.
+type KnownHostConflict struct {
+	Target            string   `json:"target"`
+	Host              string   `json:"host"`
+	Port              string   `json:"port"`
+	Aliases           []string `json:"aliases"`
+	KnownHostFile     string   `json:"known_host_file"`
+	DisplayFile       string   `json:"display_file"`
+	Line              int      `json:"line,omitempty"`
+	KeyType           string   `json:"key_type,omitempty"`
+	RemoteFingerprint string   `json:"remote_fingerprint,omitempty"`
+	Detail            string   `json:"detail"`
+}
+
+// KnownHostScanResult summarizes a concurrent known_hosts conflict scan across configured hosts.
+type KnownHostScanResult struct {
+	ScannedHosts       int                 `json:"scanned_hosts"`
+	CheckedTargets     int                 `json:"checked_targets"`
+	Unreachable        int                 `json:"unreachable"`
+	Skipped            int                 `json:"skipped"`
+	UnreachableAliases []string            `json:"unreachable_aliases,omitempty"`
+	Conflicts          []KnownHostConflict `json:"conflicts"`
+	DurationMs         int64               `json:"duration_ms"`
 }
 
 // EditResult contains diff preview or applied backup metadata.

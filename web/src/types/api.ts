@@ -235,7 +235,36 @@ export interface SSHProbeResult {
   tcp_millis: number;
   ssh_auth_ok: boolean;
   known_host_ok: boolean;
+  known_host_conflict: boolean;
+  known_host_target?: string;
+  known_host_file?: string;
+  known_host_line?: number;
+  offending_key_type?: string;
+  remote_fingerprint?: string;
   message: string;
+}
+
+export interface KnownHostConflict {
+  target: string;
+  host: string;
+  port: string;
+  aliases: string[];
+  known_host_file: string;
+  display_file: string;
+  line?: number;
+  key_type?: string;
+  remote_fingerprint?: string;
+  detail: string;
+}
+
+export interface KnownHostScanResult {
+  scanned_hosts: number;
+  checked_targets: number;
+  unreachable: number;
+  skipped: number;
+  unreachable_aliases?: string[];
+  conflicts: KnownHostConflict[];
+  duration_ms: number;
 }
 
 export interface TunnelInfo {

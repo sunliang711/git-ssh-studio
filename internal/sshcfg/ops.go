@@ -6,18 +6,26 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 func sshCmdWithConfig(homeDir, sshConfig string, args ...string) *exec.Cmd {
+	return sshCmdWithConfigContext(context.Background(), homeDir, sshConfig, args...)
+}
+
+func sshCmdWithConfigContext(ctx context.Context, homeDir, sshConfig string, args ...string) *exec.Cmd {
 	full := make([]string, 0, len(args)+2)
 	if sshConfig != "" {
 		full = append(full, "-F", sshConfig)
 	}
 	full = append(full, args...)
-	cmd := exec.Command("ssh", full...)
+	cmd := exec.CommandContext(ctx, "ssh", full...)
 	if homeDir != "" {
 		env := make([]string, 0, len(os.Environ())+1)
 		for _, kv := range os.Environ() {
@@ -41,6 +49,10 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	if host == "" {
 		host = alias
 	}
+	hostKeyTarget := resolved.Effective["hostkeyalias"]
+	if hostKeyTarget == "" {
+		hostKeyTarget = host
+	}
 	port := resolved.Port
 	if port == "" {
 		port = "22"
@@ -53,7 +65,7 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	}
 
 	// Skip raw TCP dial if ProxyCommand / ProxyJump is in use (e.g. OrbStack or jump host).
-	if resolved.ProxyJump == "" && resolved.Effective["proxycommand"] == "" {
+	if !hasSSHProxy(resolved) {
 		start := time.Now()
 		conn, dialErr := net.DialTimeout("tcp", addr, 3*time.Second)
 		res.TCPMillis = time.Since(start).Milliseconds()
@@ -70,19 +82,19 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	// Non-interactive SSH auth check with strict timeout.
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ssh",
-		"-F", r.Paths.SSHConfig,
+	probeArgs := []string{
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=5",
 		"-o", "NumberOfPasswordPrompts=0",
-		alias,
-		"true",
-	)
+	}
+	probeArgs = append(probeArgs, r.knownHostsOverrideArgs(resolved)...)
+	probeArgs = append(probeArgs, alias, "true")
+	cmd := sshCmdWithConfigContext(ctx, r.Paths.HomeDir, r.Paths.SSHConfig, probeArgs...)
 	out, sshErr := cmd.CombinedOutput()
 	txt := strings.TrimSpace(string(out))
 
 	// Check known_hosts separately using ssh-keygen -F.
-	res.KnownHostOK = r.HasKnownHost(host, port)
+	res.KnownHostOK = r.HasKnownHost(hostKeyTarget, port)
 
 	if sshErr == nil {
 		res.SSHAuthOK = true
@@ -95,9 +107,26 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 		res.Message = "Git SSH 认证成功（服务端禁用交互 Shell 属正常现象）"
 		return res, nil
 	}
-	if strings.Contains(txt, "Host key verification failed") || strings.Contains(txt, "REMOTE HOST IDENTIFICATION HAS CHANGED") {
+	defaultKH := filepath.Join(r.Paths.SSHDir, "known_hosts")
+	if conflict, ok := parseKnownHostConflict(txt, hostKeyTarget, port, defaultKH); ok {
 		res.KnownHostOK = false
+		res.KnownHostConflict = true
+		res.KnownHostTarget = conflict.Target
+		res.KnownHostFile = conflict.KnownHostFile
+		res.KnownHostLine = conflict.Line
+		res.OffendingKeyType = conflict.KeyType
+		res.RemoteFingerprint = conflict.RemoteFingerprint
 		res.Message = "known_hosts 主机指纹冲突，建议清理后重试"
+		return res, nil
+	}
+	if strings.Contains(txt, "Host key verification failed") {
+		hadKnownHost := res.KnownHostOK
+		res.KnownHostOK = false
+		if hadKnownHost {
+			res.Message = "known_hosts 主机指纹校验失败，建议检查后重试"
+		} else {
+			res.Message = "known_hosts 尚无该主机指纹记录（BatchMode 无法交互确认）"
+		}
 		return res, nil
 	}
 	if txt == "" {
@@ -107,13 +136,182 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	return res, nil
 }
 
+// ScanKnownHostConflicts probes configured SSH hosts concurrently to find known_hosts fingerprint conflicts.
+func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
+	start := time.Now()
+	ov, err := r.Overview()
+	if err != nil {
+		return nil, err
+	}
+
+	type scanTarget struct {
+		primaryAlias  string
+		aliases       []string
+		connectHost   string
+		hostKeyTarget string
+		port          string
+		hasProxy      bool
+		khArgs        []string
+	}
+
+	seenAlias := make(map[string]bool)
+	targetIndex := make(map[string]int)
+	var targets []scanTarget
+	scannedHosts := 0
+	skipped := 0
+
+	for _, h := range ov.Hosts {
+		if h.Kind != "host" || h.PrimaryAlias == "" || h.PrimaryAlias == "*" || strings.ContainsAny(h.PrimaryAlias, "*?") {
+			continue
+		}
+		if seenAlias[h.PrimaryAlias] {
+			continue
+		}
+		seenAlias[h.PrimaryAlias] = true
+		scannedHosts++
+
+		resolved, resErr := r.ResolveHost(h.PrimaryAlias)
+		if resErr != nil {
+			skipped++
+			continue
+		}
+		ukhf := strings.TrimSpace(resolved.Effective["userknownhostsfile"])
+		if strings.EqualFold(ukhf, "/dev/null") || strings.EqualFold(ukhf, "none") {
+			skipped++
+			continue
+		}
+		connectHost := resolved.HostName
+		if connectHost == "" {
+			connectHost = h.PrimaryAlias
+		}
+		hostKeyTarget := resolved.Effective["hostkeyalias"]
+		if hostKeyTarget == "" {
+			hostKeyTarget = connectHost
+		}
+		port := resolved.Port
+		if port == "" {
+			port = "22"
+		}
+		proxyJump := resolved.ProxyJump
+		proxyCmd := resolved.Effective["proxycommand"]
+		hasProxy := hasSSHProxy(resolved)
+
+		dedupKey := strings.Join([]string{connectHost, port, hostKeyTarget, proxyJump, proxyCmd, ukhf}, "\x00")
+		if idx, exists := targetIndex[dedupKey]; exists {
+			targets[idx].aliases = append(targets[idx].aliases, h.PrimaryAlias)
+			continue
+		}
+		targetIndex[dedupKey] = len(targets)
+		targets = append(targets, scanTarget{
+			primaryAlias:  h.PrimaryAlias,
+			aliases:       []string{h.PrimaryAlias},
+			connectHost:   connectHost,
+			hostKeyTarget: hostKeyTarget,
+			port:          port,
+			hasProxy:      hasProxy,
+			khArgs:        r.knownHostsOverrideArgs(resolved),
+		})
+	}
+
+	res := &KnownHostScanResult{
+		ScannedHosts:   scannedHosts,
+		CheckedTargets: len(targets),
+		Skipped:        skipped,
+		Conflicts:      []KnownHostConflict{},
+	}
+	if len(targets) == 0 {
+		res.DurationMs = time.Since(start).Milliseconds()
+		return res, nil
+	}
+
+	defaultKH := filepath.Join(r.Paths.SSHDir, "known_hosts")
+	workerCount := len(targets)
+	if workerCount > 8 {
+		workerCount = 8
+	}
+
+	jobs := make(chan scanTarget, len(targets))
+	for _, t := range targets {
+		jobs <- t
+	}
+	close(jobs)
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for t := range jobs {
+				if !t.hasProxy {
+					conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort(t.connectHost, t.port), 2*time.Second)
+					if dialErr != nil {
+						mu.Lock()
+						res.Unreachable++
+						res.UnreachableAliases = append(res.UnreachableAliases, t.primaryAlias)
+						mu.Unlock()
+						continue
+					}
+					_ = conn.Close()
+				}
+
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				args := []string{
+					"-o", "BatchMode=yes",
+					"-o", "ConnectTimeout=3",
+					"-o", "NumberOfPasswordPrompts=0",
+					"-o", "StrictHostKeyChecking=yes",
+				}
+				if !t.hasProxy {
+					args = append(args,
+						"-o", "PreferredAuthentications=none",
+						"-o", "IdentityAgent=none",
+					)
+				}
+				args = append(args, t.khArgs...)
+				args = append(args, t.primaryAlias, "true")
+
+				cmd := sshCmdWithConfigContext(ctx, r.Paths.HomeDir, r.Paths.SSHConfig, args...)
+				out, _ := cmd.CombinedOutput()
+				cancel()
+				txt := strings.TrimSpace(string(out))
+
+				if conflict, ok := parseKnownHostConflict(txt, t.hostKeyTarget, t.port, defaultKH); ok {
+					conflict.Aliases = append([]string(nil), t.aliases...)
+					conflict.DisplayFile = r.Paths.CollapseHome(conflict.KnownHostFile)
+					conflict.Detail = formatConflictDetail(conflict)
+					mu.Lock()
+					res.Conflicts = append(res.Conflicts, conflict)
+					mu.Unlock()
+					continue
+				}
+
+				if ctx.Err() == context.DeadlineExceeded || isUnreachableSSHOutput(txt) {
+					mu.Lock()
+					res.Unreachable++
+					res.UnreachableAliases = append(res.UnreachableAliases, t.primaryAlias)
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	sort.Slice(res.Conflicts, func(i, j int) bool {
+		if res.Conflicts[i].Target != res.Conflicts[j].Target {
+			return res.Conflicts[i].Target < res.Conflicts[j].Target
+		}
+		return res.Conflicts[i].KnownHostFile < res.Conflicts[j].KnownHostFile
+	})
+	sort.Strings(res.UnreachableAliases)
+	res.DurationMs = time.Since(start).Milliseconds()
+	return res, nil
+}
+
 // HasKnownHost checks whether host (or [host]:port) exists in ~/.ssh/known_hosts.
 func (r *Reader) HasKnownHost(host, port string) bool {
 	kh := filepath.Join(r.Paths.SSHDir, "known_hosts")
-	target := host
-	if port != "" && port != "22" {
-		target = fmt.Sprintf("[%s]:%s", host, port)
-	}
+	target := formatKnownHostTarget(host, port)
 	cmd := exec.Command("ssh-keygen", "-f", kh, "-F", target)
 	out, err := cmd.Output()
 	return err == nil && len(strings.TrimSpace(string(out))) > 0
@@ -121,19 +319,269 @@ func (r *Reader) HasKnownHost(host, port string) bool {
 
 // CleanKnownHost removes a host entry from ~/.ssh/known_hosts using ssh-keygen -R.
 func (e *Editor) CleanKnownHost(host, port string) (string, error) {
+	return e.CleanKnownHostInFile(host, port, "")
+}
+
+// CleanKnownHostInFile removes a host entry from the specified known_hosts file (or ~/.ssh/known_hosts when empty).
+func (e *Editor) CleanKnownHostInFile(host, port, file string) (string, error) {
 	host = strings.TrimSpace(host)
-	if host == "" || strings.ContainsAny(host, " \t\r\n") {
+	port = strings.TrimSpace(port)
+	if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t\r\n") {
 		return "", fmt.Errorf("无效的 known_hosts 目标: %q", host)
 	}
-	kh := filepath.Join(e.Paths.SSHDir, "known_hosts")
-	target := host
-	if port != "" && port != "22" {
-		target = fmt.Sprintf("[%s]:%s", host, port)
+	if strings.HasPrefix(port, "-") || strings.ContainsAny(port, " \t\r\n") {
+		return "", fmt.Errorf("无效的 known_hosts 端口: %q", port)
 	}
+	kh, err := e.resolveKnownHostsPath(file)
+	if err != nil {
+		return "", err
+	}
+	target := formatKnownHostTarget(host, port)
 	cmd := exec.Command("ssh-keygen", "-f", kh, "-R", target)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("清理 known_hosts 失败: %s", strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func (e *Editor) resolveKnownHostsPath(file string) (string, error) {
+	defaultKH := filepath.Join(e.Paths.SSHDir, "known_hosts")
+	file = strings.TrimSpace(file)
+	if file == "" {
+		return defaultKH, nil
+	}
+	expanded := filepath.Clean(e.Paths.ExpandHome(file))
+	if !filepath.IsAbs(expanded) {
+		expanded = filepath.Join(e.Paths.SSHDir, expanded)
+	}
+	base := filepath.Base(expanded)
+	if !strings.HasPrefix(base, "known_hosts") {
+		return "", fmt.Errorf("仅允许清理 known_hosts* 文件: %q", file)
+	}
+	if !isPathWithinBase(e.Paths.HomeDir, expanded) {
+		return "", fmt.Errorf("known_hosts 文件路径越界: %q", file)
+	}
+	return expanded, nil
+}
+
+func isPathWithinBase(baseDir, targetPath string) bool {
+	if baseDir == "" {
+		return false
+	}
+	baseReal, err1 := filepath.EvalSymlinks(baseDir)
+	if err1 != nil {
+		baseReal = filepath.Clean(baseDir)
+	}
+	targetDirReal, err2 := filepath.EvalSymlinks(filepath.Dir(targetPath))
+	if err2 != nil {
+		targetDirReal = filepath.Dir(filepath.Clean(targetPath))
+	}
+	targetReal := filepath.Join(targetDirReal, filepath.Base(targetPath))
+	rel, err := filepath.Rel(baseReal, targetReal)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func (r *Reader) knownHostsOverrideArgs(resolved *ResolveResult) []string {
+	u, err := user.Current()
+	if err != nil || u.HomeDir == "" || filepath.Clean(u.HomeDir) == filepath.Clean(r.Paths.HomeDir) {
+		return nil
+	}
+	// OpenSSH expands "~/" via getpwuid rather than $HOME; when running with a custom home
+	// directory (e.g. --home or tests), redirect default known_hosts paths to r.Paths.SSHDir.
+	sysPrefix := filepath.Join(filepath.Clean(u.HomeDir), ".ssh") + string(filepath.Separator)
+	ukhf := strings.TrimSpace(resolved.Effective["userknownhostsfile"])
+	if ukhf == "" || strings.Contains(ukhf, sysPrefix) {
+		return []string{
+			"-o", "UserKnownHostsFile=" + filepath.Join(r.Paths.SSHDir, "known_hosts"),
+			"-o", "GlobalKnownHostsFile=/dev/null",
+		}
+	}
+	return nil
+}
+
+func hasSSHProxy(resolved *ResolveResult) bool {
+	pj := strings.TrimSpace(resolved.ProxyJump)
+	if pj != "" && !strings.EqualFold(pj, "none") {
+		return true
+	}
+	pc := strings.TrimSpace(resolved.Effective["proxycommand"])
+	return pc != "" && !strings.EqualFold(pc, "none")
+}
+
+func formatKnownHostTarget(host, port string) string {
+	host = strings.TrimSpace(host)
+	port = strings.TrimSpace(port)
+	if strings.HasPrefix(host, "[") && strings.Contains(host, "]:") {
+		return host
+	}
+	if port != "" && port != "22" {
+		return fmt.Sprintf("[%s]:%s", host, port)
+	}
+	return host
+}
+
+func splitKnownHostTarget(target, defaultPort string) (string, string) {
+	if defaultPort == "" {
+		defaultPort = "22"
+	}
+	if strings.HasPrefix(target, "[") {
+		if idx := strings.LastIndex(target, "]:"); idx > 1 {
+			return target[1:idx], target[idx+2:]
+		}
+	}
+	return target, defaultPort
+}
+
+func parseKnownHostConflict(txt, fallbackHost, fallbackPort, defaultFile string) (KnownHostConflict, bool) {
+	isConflict := strings.Contains(txt, "REMOTE HOST IDENTIFICATION HAS CHANGED") ||
+		strings.Contains(txt, "has changed and you have requested strict checking") ||
+		(strings.Contains(txt, "Offending ") && strings.Contains(txt, " key in "))
+	if !isConflict {
+		return KnownHostConflict{}, false
+	}
+
+	c := KnownHostConflict{
+		Target:        formatKnownHostTarget(fallbackHost, fallbackPort),
+		KnownHostFile: defaultFile,
+	}
+
+	lines := strings.Split(txt, "\n")
+	expectFP := false
+	for _, raw := range lines {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" {
+			continue
+		}
+		if expectFP {
+			expectFP = false
+			fp := strings.TrimSuffix(line, ".")
+			if strings.HasPrefix(fp, "SHA256:") || strings.HasPrefix(fp, "MD5:") {
+				c.RemoteFingerprint = fp
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "The fingerprint for the ") && strings.HasSuffix(line, " key sent by the remote host is") {
+			expectFP = true
+			continue
+		}
+		if strings.HasPrefix(line, "Offending ") {
+			if idx := strings.Index(line, " key in "); idx > len("Offending ") {
+				c.KeyType = strings.TrimSpace(line[len("Offending "):idx])
+				loc := strings.TrimSpace(line[idx+len(" key in "):])
+				if colon := strings.LastIndex(loc, ":"); colon > 0 {
+					c.KnownHostFile = strings.TrimSpace(loc[:colon])
+					if n, err := strconv.Atoi(strings.TrimSpace(loc[colon+1:])); err == nil && n > 0 {
+						c.Line = n
+					}
+				} else if loc != "" {
+					c.KnownHostFile = loc
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "Host key for ") {
+			if end := strings.Index(line, " has changed"); end > len("Host key for ") {
+				t := strings.TrimSpace(line[len("Host key for "):end])
+				if t != "" {
+					c.Target = t
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "ssh-keygen ") && strings.Contains(line, " -R ") {
+			if f, rTarget, ok := parseSSHKeygenRemoveLine(line); ok {
+				if f != "" {
+					c.KnownHostFile = f
+				}
+				if rTarget != "" {
+					c.Target = rTarget
+				}
+			}
+		}
+	}
+
+	c.Host, c.Port = splitKnownHostTarget(c.Target, fallbackPort)
+	return c, true
+}
+
+func parseSSHKeygenRemoveLine(line string) (file, target string, ok bool) {
+	tokens := splitShellWords(line)
+	for i := 0; i < len(tokens)-1; i++ {
+		switch tokens[i] {
+		case "-f":
+			file = tokens[i+1]
+		case "-R":
+			target = tokens[i+1]
+		}
+	}
+	return file, target, file != "" || target != ""
+}
+
+func splitShellWords(s string) []string {
+	var words []string
+	var cur strings.Builder
+	var quote rune
+	for _, r := range s {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == ' ' || r == '\t':
+			if cur.Len() > 0 {
+				words = append(words, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		words = append(words, cur.String())
+	}
+	return words
+}
+
+func formatConflictDetail(c KnownHostConflict) string {
+	parts := []string{"主机指纹与本地记录不一致"}
+	if c.KeyType != "" {
+		parts[0] = fmt.Sprintf("%s 指纹与本地记录不一致", c.KeyType)
+	}
+	if c.DisplayFile != "" && c.Line > 0 {
+		parts = append(parts, fmt.Sprintf("位于 %s:%d", c.DisplayFile, c.Line))
+	} else if c.DisplayFile != "" {
+		parts = append(parts, fmt.Sprintf("位于 %s", c.DisplayFile))
+	}
+	if c.RemoteFingerprint != "" {
+		parts = append(parts, fmt.Sprintf("远端指纹 %s", c.RemoteFingerprint))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func isUnreachableSSHOutput(txt string) bool {
+	markers := []string{
+		"Connection timed out",
+		"Operation timed out",
+		"Connection refused",
+		"No route to host",
+		"Could not resolve hostname",
+		"Network is unreachable",
+		"Connection closed by",
+		"kex_exchange_identification",
+		"Connection reset by peer",
+	}
+	for _, m := range markers {
+		if strings.Contains(txt, m) {
+			return true
+		}
+	}
+	return false
 }

@@ -98,6 +98,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ssh/hosts/move", a.handleSSHMoveHost)
 	mux.HandleFunc("POST /api/ssh/enable-orbstack", a.handleSSHEnableOrbStack)
 	mux.HandleFunc("POST /api/ssh/migrate-legacy-local", a.handleSSHMigrateLegacyLocal)
+	mux.HandleFunc("POST /api/ssh/known-hosts/scan", a.handleSSHScanKnownHosts)
 	mux.HandleFunc("POST /api/ssh/known-hosts/clean", a.handleSSHCleanKnownHost)
 
 	// Tunnels (sshTunnel)
