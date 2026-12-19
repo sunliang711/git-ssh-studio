@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, X } from 'lucide-react';
 
 interface DNSProvider {
   name: string;
@@ -57,11 +57,20 @@ export const DNSServerPicker: React.FC<DNSServerPickerProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   const selected = useMemo(() => parseDNSList(value), [value]);
 
   const commit = (list: string[]) => {
     onChange(list.join(','));
+  };
+
+  const moveItem = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= selected.length || to >= selected.length) return;
+    const next = [...selected];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    commit(next);
   };
 
   const toggleIP = (ip: string) => {
@@ -97,15 +106,50 @@ export const DNSServerPicker: React.FC<DNSServerPickerProps> = ({
           {selected.length === 0 ? (
             <span className="text-[11px] text-slate-500">未选择 DNS，点击右侧展开选择或添加</span>
           ) : (
-            selected.map((ip) => {
+            selected.map((ip, idx) => {
               const label = IP_TO_PROVIDER.get(ip);
+              const isDragging = dragIdx === idx;
               return (
                 <span
                   key={ip}
-                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-200"
+                  draggable={selected.length > 1}
+                  onDragStart={() => setDragIdx(idx)}
+                  onDragOver={(e) => {
+                    if (dragIdx !== null && dragIdx !== idx) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragIdx !== null) moveItem(dragIdx, idx);
+                    setDragIdx(null);
+                  }}
+                  onDragEnd={() => setDragIdx(null)}
+                  className={`inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-200 transition ${
+                    selected.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${isDragging ? 'opacity-50' : ''}`}
+                  title={selected.length > 1 ? '可拖拽或点左右箭头调整主/备顺序' : undefined}
                 >
-                  {ip}
+                  {selected.length > 1 && idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => moveItem(idx, idx - 1)}
+                      className="text-slate-400 hover:text-sky-100"
+                      title="向前移动"
+                    >
+                      <ChevronLeft className="h-3 w-3" />
+                    </button>
+                  )}
+                  <span>{ip}</span>
                   {label && <span className="font-sans text-[10px] text-slate-400">({label})</span>}
+                  {selected.length > 1 && idx < selected.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => moveItem(idx, idx + 1)}
+                      className="text-slate-400 hover:text-sky-100"
+                      title="向后移动"
+                    >
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => toggleIP(ip)}
