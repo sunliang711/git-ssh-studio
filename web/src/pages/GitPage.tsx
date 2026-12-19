@@ -299,7 +299,7 @@ export const GitPage: React.FC<GitPageProps> = ({ git, onRequestDiff, onNotify }
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-sky-200">
-                正在编辑子配置文件：<code className="text-white">{currentFile.displayPath}</code>
+                正在编辑子配置文件：<code className="text-slate-100">{currentFile.displayPath}</code>
               </span>
               {!currentFile.snapshot.exists && <StatusBadge tone="warn">保存时将自动创建</StatusBadge>}
             </div>

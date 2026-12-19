@@ -1,16 +1,31 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
   CheckCircle2,
   GitBranch,
+  Moon,
   Network,
   RefreshCw,
   Server,
   Shield,
+  Sun,
   X,
   XCircle,
 } from 'lucide-react';
+
+type Theme = 'dark' | 'light';
+const THEME_STORAGE_KEY = 'gsctl-theme';
+
+function getInitialTheme(): Theme {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+}
 
 export type NavTab = 'doctor' | 'git' | 'ssh' | 'tunnels' | 'ros';
 
@@ -73,7 +88,7 @@ const Toast: React.FC<{ banner: Banner; onClose: () => void }> = ({ banner, onCl
           type="button"
           onClick={onClose}
           aria-label="关闭提示"
-          className="-mr-1 rounded-md p-1 opacity-70 hover:bg-white/10 hover:opacity-100"
+          className="-mr-1 rounded-md p-1 opacity-70 hover:bg-slate-500/15 hover:opacity-100"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -92,6 +107,20 @@ export const Layout: React.FC<LayoutProps> = ({
   doctorIssues,
   children,
 }) => {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const isLight = theme === 'light';
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
   return (
     <div className="flex min-h-screen bg-slate-950 text-slate-100">
       <aside className="sticky top-0 flex h-screen w-16 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/50 lg:w-64">
@@ -172,7 +201,17 @@ export const Layout: React.FC<LayoutProps> = ({
           })}
         </nav>
 
-        <div className="border-t border-slate-800/80 p-2 lg:p-4">
+        <div className="space-y-2 border-t border-slate-800/80 p-2 lg:p-4">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isLight ? '切换到暗色主题' : '切换到亮色主题'}
+            title={isLight ? '切换到暗色主题' : '切换到亮色主题'}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800"
+          >
+            {isLight ? <Moon className="h-3.5 w-3.5 shrink-0" /> : <Sun className="h-3.5 w-3.5 shrink-0" />}
+            <span className="hidden lg:inline">{isLight ? '切换到暗色主题' : '切换到亮色主题'}</span>
+          </button>
           <button
             type="button"
             onClick={onRefresh}
@@ -183,7 +222,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden lg:inline">{refreshing ? '正在刷新...' : '刷新本机配置状态'}</span>
           </button>
-          <p className="mt-2.5 hidden text-[11px] leading-relaxed text-slate-500 lg:block">
+          <p className="mt-0.5 hidden text-[11px] leading-relaxed text-slate-500 lg:block">
             只读写配置与公钥，不读取任何私钥或 .git-credentials 明文。
           </p>
         </div>
