@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Bookmark, Eye, EyeOff, Lock, Save, Trash2, Unlock, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bookmark, CopyPlus, Eye, EyeOff, Lock, Save, Trash2, Unlock, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ROSSetupConfig, ROSSetupProfile } from '../../types/api';
 import { Modal } from '../Modal';
@@ -32,6 +32,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [savePassword, setSavePassword] = useState('');
   const [showSavePassword, setShowSavePassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   // Unlock modal state when selecting an encrypted profile.
   const [pendingUnlock, setPendingUnlock] = useState<ROSSetupProfile | null>(null);
@@ -54,9 +55,10 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   }, []);
 
   const handleSave = async () => {
-    const name = profileName.trim() || selectedName.trim();
+    const name = profileName.trim();
     if (!name) {
       onNotify('error', '请先输入档案名称（例如 shros 或 lab-chr）');
+      nameInputRef.current?.focus();
       return;
     }
     const existing = profiles.find((p) => p.name === name);
@@ -65,10 +67,14 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         `档案「${name}」当前为加密完整保存。未填写密码将继续覆盖为「脱敏明文」档案（密码/Token 会被清空），确定覆盖吗？`,
       );
       if (!ok) return;
+    } else if (existing && selectedName && name !== selectedName) {
+      const ok = window.confirm(`档案「${name}」已存在，确定用当前配置覆盖它吗？`);
+      if (!ok) return;
     }
     setBusy(true);
     try {
       const encrypted = savePassword.length > 0;
+      const isNew = !existing;
       const res = await api.saveROSProfile({
         name,
         password: encrypted ? savePassword : '',
@@ -77,9 +83,10 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       setProfiles(res.profiles || []);
       setSelectedName(name);
       setProfileName(name);
+      const verb = isNew && selectedName ? '已另存为新档案' : isNew ? '已新建档案' : '已覆盖保存档案';
       onNotify(
         'ok',
-        `已保存档案「${name}」${encrypted ? '（密码加密完整保存，未脱敏）' : '（已脱敏保存）'}`,
+        `${verb}「${name}」${encrypted ? '（密码加密完整保存，未脱敏）' : '（已脱敏保存）'}`,
       );
     } catch (err) {
       onNotify('error', (err as Error).message);
@@ -149,8 +156,21 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     }
   };
 
-  const targetName = profileName.trim() || selectedName.trim();
+  const targetName = profileName.trim();
   const targetExisting = targetName ? profiles.find((p) => p.name === targetName) : undefined;
+  const isSaveAsNew = Boolean(targetName && !targetExisting);
+  const isOverwriteOther = Boolean(targetName && targetExisting && selectedName && targetName !== selectedName);
+  const saveButtonLabel = isSaveAsNew
+    ? selectedName
+      ? savePassword
+        ? '加密另存为'
+        : '脱敏另存为'
+      : savePassword
+        ? '加密新建'
+        : '脱敏新建'
+    : savePassword
+      ? '加密覆盖保存'
+      : '脱敏覆盖保存';
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
@@ -187,22 +207,43 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
           }))}
         />
 
-        <input
-          value={profileName}
-          onChange={(e) => setProfileName(e.target.value)}
-          placeholder="输入档案名以新建或覆盖，例如 shros / office / lab"
-          className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-        />
+        <div className="relative flex items-center">
+          <input
+            ref={nameInputRef}
+            value={profileName}
+            onChange={(e) => setProfileName(e.target.value)}
+            placeholder={selectedName ? '输入新档案名以另存为...' : '输入档案名以新建或覆盖，例如 shros / office / lab'}
+            className={`w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pl-3 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none ${
+              selectedName && targetName === selectedName ? 'pr-20' : 'pr-3'
+            }`}
+          />
+          {selectedName && targetName === selectedName && (
+            <button
+              type="button"
+              onClick={() => {
+                setProfileName('');
+                nameInputRef.current?.focus();
+              }}
+              className="absolute right-1.5 inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+              title={`清空档案名，将当前配置另存为新档案（保留「${selectedName}」）`}
+            >
+              <CopyPlus className="h-3 w-3 text-emerald-400" />
+              另存为
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !targetName}
             onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-white disabled:opacity-50 ${
+              isSaveAsNew ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-sky-600 hover:bg-sky-500'
+            }`}
           >
             {savePassword ? <Lock className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-            {savePassword ? '加密保存' : '脱敏保存'}
+            {saveButtonLabel}
           </button>
           <button
             type="button"
@@ -238,13 +279,31 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         </div>
 
         <span className="text-slate-400">
-          {savePassword ? (
-            <span className="inline-flex items-center gap-1 text-emerald-400">
-              将使用 AES-256-GCM 加密完整保存（含全部密码与 Token，不脱敏）
+          {!targetName ? (
+            selectedName ? (
+              <span className="text-emerald-400">
+                请输入新档案名（原档案「{selectedName}」不会被修改）
+              </span>
+            ) : (
+              '未设密码时自动脱敏保存（清除密码/Token）；设密码后加密完整保存'
+            )
+          ) : isSaveAsNew && selectedName ? (
+            <span className="text-emerald-400">
+              将另存为新档案「{targetName}」（原档案「{selectedName}」保持不变；
+              {savePassword ? 'AES-256-GCM 加密完整保存' : '未设密码将脱敏保存'}）
             </span>
-          ) : targetExisting?.encrypted ? (
+          ) : isOverwriteOther ? (
+            <span className="text-amber-400">
+              档案「{targetName}」已存在，保存将覆盖该档案
+              {!savePassword && targetExisting?.encrypted ? '（留空密码将转为脱敏明文）' : ''}
+            </span>
+          ) : !savePassword && targetExisting?.encrypted ? (
             <span className="inline-flex items-center gap-1 text-amber-400">
               当前档案已加密：留空覆盖将转为脱敏明文保存
+            </span>
+          ) : savePassword ? (
+            <span className="inline-flex items-center gap-1 text-emerald-400">
+              将使用 AES-256-GCM 加密完整保存（含全部密码与 Token，不脱敏）
             </span>
           ) : (
             '未设密码时自动脱敏保存（清除密码/Token）；设密码后加密完整保存'
