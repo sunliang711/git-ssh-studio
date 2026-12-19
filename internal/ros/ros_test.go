@@ -681,8 +681,8 @@ func TestSystemEnhancementsAndMerge(t *testing.T) {
 		SSHKeyComment:           "M3Air",
 		EnableUPnP:              true,
 		UPnPWhitelist:           "10.1.1.29|qbittorrent\n10.1.1.164 plex server",
-		EnableLogFilter:         true,
-		EnableConntrackTuning:   true,
+		EnableLogFilter:         BoolPtr(true),
+		EnableConntrackTuning:   BoolPtr(true),
 	})
 	if err != nil {
 		t.Fatalf("full setup with new options failed: %v", err)
@@ -746,7 +746,7 @@ conntrackUDPTimeout=10s
 	if err != nil {
 		t.Fatalf("strict ParseConfig failed: %v", err)
 	}
-	if parsed.Setup.DHCPPoolStart != "10.1.1.100" || parsed.Setup.TimeZone != "Asia/Shanghai" || !parsed.Setup.EnableUPnP || !parsed.Setup.EnableLogFilter || !parsed.Setup.EnableConntrackTuning {
+	if parsed.Setup.DHCPPoolStart != "10.1.1.100" || parsed.Setup.TimeZone != "Asia/Shanghai" || !parsed.Setup.EnableUPnP || !BoolOr(parsed.Setup.EnableLogFilter, false) || !BoolOr(parsed.Setup.EnableConntrackTuning, false) {
 		t.Fatalf("unexpected parsed fields: %+v", parsed.Setup)
 	}
 
@@ -761,8 +761,8 @@ conntrackUDPTimeout=10s
 		EnableCFDDNS:          true,
 		CFDDNSDomain:          "home.example.com",
 		TimeZone:              "Asia/Shanghai",
-		EnableLogFilter:       true,
-		EnableConntrackTuning: true,
+		EnableLogFilter:       BoolPtr(true),
+		EnableConntrackTuning: BoolPtr(true),
 		ConntrackUDPTimeout:   "15s",
 	}
 	over := SetupConfig{
@@ -778,7 +778,7 @@ conntrackUDPTimeout=10s
 	if !merged.EnableBackup || merged.BackupEmailTo != "ops@example.com" || !merged.EnableCFDDNS || merged.CFDDNSDomain != "home.example.com" {
 		t.Fatalf("merge lost backup/cf_ddns fields: %+v", merged)
 	}
-	if merged.TimeZone != "Asia/Shanghai" || !merged.EnableLogFilter || !merged.EnableConntrackTuning || merged.ConntrackUDPTimeout != "15s" || merged.DHCPPoolStart != "10.1.1.100" || !merged.EnableUPnP {
+	if merged.TimeZone != "Asia/Shanghai" || !BoolOr(merged.EnableLogFilter, false) || !BoolOr(merged.EnableConntrackTuning, false) || merged.ConntrackUDPTimeout != "15s" || merged.DHCPPoolStart != "10.1.1.100" || !merged.EnableUPnP {
 		t.Fatalf("merge lost new fields: %+v", merged)
 	}
 }
@@ -797,6 +797,7 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 		BackupEmailTo:           "ops@example.com",
 		EnableCFDDNS:            true,
 		CFDDNSDomain:            "home.example.com",
+		EnableLogFilter:         BoolPtr(false),
 		EnableUPnP:              true,
 		EnableSSHConfig:         true,
 		SSHHostKeyType:          "rsa",
@@ -883,7 +884,7 @@ mappings=(
 		SelfDeleteScript:  BoolPtr(true),
 		Subnet:            "10.2.0.0/24",
 		AdminUserPassword: "new-secret-should-redact",
-		EnableLogFilter:   true,
+		EnableLogFilter:   BoolPtr(true),
 	}, true)
 	if !strings.Contains(updatedConf, `"tcp|2200|10.1.1.33|22|socks33 ssh"`) {
 		t.Fatalf("expected mappings preserved:\n%s", updatedConf)
@@ -893,5 +894,62 @@ mappings=(
 	}
 	if _, err := ParseConfig(updatedConf, false); err != nil {
 		t.Fatalf("updated conf failed ParseConfig: %v\n%s", err, updatedConf)
+	}
+}
+
+func TestRouterIPGatewayPasswordWarningAndDefaults(t *testing.T) {
+	// 1. Default log filter & conntrack enabled; explicit weak password warns without error.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.0.0/24",
+		RouterIP:          "10.1.0.254",
+		DHCPGateway:       "10.1.0.2",
+		WanMode:           WanModeDHCP,
+		AdminUser:         "adminx",
+		AdminUserPassword: "123",
+	})
+	if err != nil {
+		t.Fatalf("expected weak password NOT to block generation, got err: %v", err)
+	}
+	if res.Network.AdminIP != "10.1.0.254/24" || res.Network.Gateway != "10.1.0.2" {
+		t.Fatalf("unexpected network overrides: %+v", res.Network)
+	}
+	if !strings.Contains(res.Script, `topics=info,!fetch`) || !strings.Contains(res.Script, `udp-timeout=10s`) {
+		t.Fatalf("expected logging & conntrack enabled by default:\n%s", res.Script)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), "管理员密码强度偏弱") {
+		t.Fatalf("expected weak password warning, got: %+v", res.Warnings)
+	}
+	if strings.Contains(strings.Join(res.Warnings, "\n"), "日志降噪") {
+		t.Fatalf("did not expect log filter warning when default-on: %+v", res.Warnings)
+	}
+
+	// 2. Explicit false turns off default-on logging/conntrack.
+	offRes, err := GenerateSetup(SetupConfig{
+		Subnet:                "10.1.0.0/24",
+		WanMode:               WanModeDHCP,
+		AdminUserPassword:     "Str0ng!Pass#2026",
+		EnableLogFilter:       BoolPtr(false),
+		EnableConntrackTuning: BoolPtr(false),
+		EnableCFDDNS:          true,
+		CFDDNSDomain:          "home.example.com",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(offRes.Script, `topics=info,!fetch`) || strings.Contains(offRes.Script, `udp-timeout=10s`) {
+		t.Fatalf("expected logging & conntrack disabled when explicitly false:\n%s", offRes.Script)
+	}
+	if !strings.Contains(strings.Join(offRes.Warnings, "\n"), "日志降噪") {
+		t.Fatalf("expected CF DDNS log filter warning when explicitly turned off: %+v", offRes.Warnings)
+	}
+
+	// 3. Reject DHCP range overlapping custom routerIP or dhcpGateway.
+	for _, bad := range []SetupConfig{
+		{Subnet: "10.1.0.0/24", RouterIP: "10.1.0.254", DHCPPoolStart: "10.1.0.200", DHCPPoolEnd: "10.1.0.254"},
+		{Subnet: "10.1.0.0/24", DHCPGateway: "10.1.0.150", DHCPPoolStart: "10.1.0.100", DHCPPoolEnd: "10.1.0.199"},
+	} {
+		if _, err := GenerateSetupSnippet(bad, SetupSnippetOptions{Module: ModuleLanDHCP}); err == nil {
+			t.Fatalf("expected overlap error for %+v", bad)
+		}
 	}
 }

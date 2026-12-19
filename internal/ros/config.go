@@ -140,7 +140,7 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 func isSetupKey(key string) bool {
 	switch key {
 	case "targetROSVersion", "startupDelaySec", "selfDeleteScript",
-		"subnet", "pppoeUser", "pppoePassword", "emailUser", "emailPassword", "emailHost",
+		"subnet", "routerIP", "dhcpGateway", "pppoeUser", "pppoePassword", "emailUser", "emailPassword", "emailHost",
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
@@ -198,6 +198,10 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.SelfDeleteScript = BoolPtr(b)
 	case "subnet":
 		cfg.Subnet = val
+	case "routerIP":
+		cfg.RouterIP = val
+	case "dhcpGateway":
+		cfg.DHCPGateway = val
 	case "pppoeUser":
 		cfg.PPPoEUser = val
 	case "pppoePassword":
@@ -331,7 +335,7 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		if err != nil {
 			return err
 		}
-		cfg.EnableLogFilter = b
+		cfg.EnableLogFilter = BoolPtr(b)
 	case "logFilterTopics":
 		cfg.LogFilterTopics = val
 	case "enableConntrackTuning":
@@ -339,7 +343,7 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		if err != nil {
 			return err
 		}
-		cfg.EnableConntrackTuning = b
+		cfg.EnableConntrackTuning = BoolPtr(b)
 	case "conntrackUDPTimeout":
 		cfg.ConntrackUDPTimeout = val
 	case "wanPort":

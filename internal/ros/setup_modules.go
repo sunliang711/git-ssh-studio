@@ -82,7 +82,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		netCalc, err = applyCustomDHCPRange(netCalc, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
+		netCalc, err = applyCustomNetworkOverrides(netCalc, cfg.RouterIP, cfg.DHCPGateway, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
 		if err != nil {
 			return nil, err
 		}

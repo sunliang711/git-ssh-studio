@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
 import { SearchableSelect } from '../SearchableSelect';
-import { effectiveWanEthName, previewIPv4Network } from './setupTypes';
+import { Select } from '../Select';
+import { evaluatePasswordStrength, generateStrongPassword } from './passwordStrength';
+import { SUBNET_PRESETS, effectiveWanEthName } from './setupTypes';
+import { SubnetVisualizer } from './SubnetVisualizer';
 import { getTimeZoneOptions } from './timezones';
 
 interface FieldsProps {
@@ -16,20 +19,55 @@ const inputCls =
 
 export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
   const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
-  const netPreview = previewIPv4Network(cfg.subnet, cfg.dhcp_pool_start, cfg.dhcp_pool_end);
+  const isPreset = SUBNET_PRESETS.some((p) => p.value === cfg.subnet);
+  const [customSubnetMode, setCustomSubnetMode] = useState(!isPreset);
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
-          <input
-            value={cfg.subnet}
-            onChange={(e) => onChange({ subnet: e.target.value })}
-            placeholder="10.1.0.0/24"
-            className={inputCls}
-          />
-          <p className="mt-1 text-[11px] text-slate-500">首个可用地址作管理 IP，其余分给 DHCP</p>
+          <div className="mt-1 space-y-1.5">
+            <Select
+              mono
+              value={customSubnetMode || !isPreset ? '__custom__' : cfg.subnet}
+              onChange={(val) => {
+                if (val === '__custom__') {
+                  setCustomSubnetMode(true);
+                } else {
+                  setCustomSubnetMode(false);
+                  onChange({
+                    subnet: val,
+                    router_ip: '',
+                    dhcp_gateway: '',
+                    dhcp_pool_start: '',
+                    dhcp_pool_end: '',
+                  });
+                }
+              }}
+              options={[
+                ...SUBNET_PRESETS,
+                { value: '__custom__', label: '自定义网段...', description: '手动输入任意 IPv4 CIDR' },
+              ]}
+            />
+            {(customSubnetMode || !isPreset) && (
+              <input
+                value={cfg.subnet}
+                onChange={(e) =>
+                  onChange({
+                    subnet: e.target.value,
+                    router_ip: '',
+                    dhcp_gateway: '',
+                    dhcp_pool_start: '',
+                    dhcp_pool_end: '',
+                  })
+                }
+                placeholder="例如 10.20.30.0/24"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              />
+            )}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">支持常用网段预设或手输任意 CIDR</p>
         </div>
         <div>
           <label className="text-xs text-slate-300">DNS 服务器 (逗号分隔)</label>
@@ -53,56 +91,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
         </div>
       </div>
 
-      {netPreview.calc ? (
-        <div className="grid gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 font-mono text-xs sm:grid-cols-3">
-          <div>
-            <span className="text-slate-400">路由器管理 IP: </span>
-            <span className="text-emerald-300">{netPreview.calc.admin_ip}</span>
-          </div>
-          <div>
-            <span className="text-slate-400">默认网关: </span>
-            <span className="text-slate-200">{netPreview.calc.gateway}</span>
-          </div>
-          <div>
-            <span className="text-slate-400">DHCP 池范围: </span>
-            <span className="text-slate-200">{netPreview.calc.dhcp_range}</span>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-          {netPreview.error}
-        </div>
-      )}
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div>
-          <label className="text-xs text-slate-300">DHCP 起始 IP（可选）</label>
-          <input
-            value={cfg.dhcp_pool_start || ''}
-            onChange={(e) => onChange({ dhcp_pool_start: e.target.value })}
-            placeholder="留空自动从 .2 开始"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label className="text-xs text-slate-300">DHCP 结束 IP（可选）</label>
-          <input
-            value={cfg.dhcp_pool_end || ''}
-            onChange={(e) => onChange({ dhcp_pool_end: e.target.value })}
-            placeholder="留空自动到末尾可用 IP"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
-          <input
-            value={cfg.lease_time || '1d'}
-            onChange={(e) => onChange({ lease_time: e.target.value })}
-            placeholder="1d"
-            className={inputCls}
-          />
-        </div>
-      </div>
+      <SubnetVisualizer cfg={cfg} onChange={onChange} />
 
       {!snippetMode && (
         <div className="max-w-xs">
@@ -351,6 +340,23 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
 
 export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   const [showPwd, setShowPwd] = useState(false);
+  const strength = useMemo(
+    () => evaluatePasswordStrength(cfg.admin_user, cfg.admin_user_password),
+    [cfg.admin_user, cfg.admin_user_password],
+  );
+
+  const barColor =
+    strength.level === 'strong'
+      ? 'bg-emerald-400'
+      : strength.level === 'medium'
+        ? 'bg-amber-400'
+        : 'bg-rose-400';
+  const textColor =
+    strength.level === 'strong'
+      ? 'text-emerald-300'
+      : strength.level === 'medium'
+        ? 'text-amber-300'
+        : 'text-rose-300';
 
   return (
     <div className="space-y-4">
@@ -365,13 +371,27 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">管理员密码 *</label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs text-slate-300">管理员密码 *</label>
+            <button
+              type="button"
+              onClick={() => {
+                onChange({ admin_user_password: generateStrongPassword(16) });
+                setShowPwd(true);
+              }}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
+              title="使用浏览器 Web Crypto API 本地生成 16 位强密码"
+            >
+              <RefreshCw className="h-3 w-3" />
+              生成强密码
+            </button>
+          </div>
           <div className="relative mt-1">
             <input
               type={showPwd ? 'text' : 'password'}
               value={cfg.admin_user_password}
               onChange={(e) => onChange({ admin_user_password: e.target.value })}
-              placeholder="建议使用强密码"
+              placeholder="建议至少 8 位，混合大小写、数字或符号"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
             />
             <button
@@ -383,6 +403,31 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           </div>
+
+          {strength.level !== 'empty' && (
+            <div className="mt-2 space-y-1">
+              <div className="flex items-center gap-2">
+                <div className="flex flex-1 gap-1">
+                  {[1, 2, 3].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1 flex-1 rounded-full ${
+                        idx <= strength.score ? barColor : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className={`text-[11px] font-medium ${textColor}`}>
+                  强度：{strength.label}
+                </span>
+              </div>
+              {strength.issues.length > 0 && (
+                <p className="text-[11px] text-amber-300/90">
+                  {strength.issues.join('；')}（仅提醒，不阻止生成）
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

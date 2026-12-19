@@ -13,12 +13,24 @@ export const DEFAULT_EXTRA_SERVICES: ROSExtraServiceConfig[] = [
   { name: 'reverse-proxy', enabled: false, port: '443', lan_only: true },
 ];
 
+export const SUBNET_PRESETS = [
+  { value: '10.1.0.0/24', label: '10.1.0.0/24', description: '推荐 · 避开常见光猫网段' },
+  { value: '10.1.1.0/24', label: '10.1.1.0/24', description: '与 shros 现网一致' },
+  { value: '192.168.1.0/24', label: '192.168.1.0/24', description: '注意勿与光猫默认段冲突' },
+  { value: '192.168.10.0/24', label: '192.168.10.0/24', description: '常见家庭内网段' },
+  { value: '192.168.31.0/24', label: '192.168.31.0/24', description: '常见家庭内网段' },
+  { value: '192.168.88.0/24', label: '192.168.88.0/24', description: 'MikroTik 默认网段' },
+  { value: '172.16.0.0/24', label: '172.16.0.0/24', description: 'B 类私有网段' },
+];
+
 export const defaultSetupConfig: ROSSetupConfig = {
   target_ros_version: '7.22',
   startup_delay_sec: 10,
   self_delete_script: true,
 
   subnet: '10.1.0.0/24',
+  router_ip: '',
+  dhcp_gateway: '',
   dns_server: '223.5.5.5,119.29.29.29',
   dns_cache_size: '10M',
   br_name: 'br-lan',
@@ -67,9 +79,9 @@ export const defaultSetupConfig: ROSSetupConfig = {
   upnp_allow_disable_ext: true,
   upnp_whitelist: '',
 
-  enable_log_filter: false,
+  enable_log_filter: true,
   log_filter_topics: 'info,!fetch',
-  enable_conntrack_tuning: false,
+  enable_conntrack_tuning: true,
   conntrack_udp_timeout: '10s',
 
   enable_fasttrack: true,
@@ -143,11 +155,11 @@ export function effectiveIPv6Interface(cfg: ROSSetupConfig): string {
   return (cfg.pppoe_name || 'pppoe-out1').trim();
 }
 
-function uint32ToIPv4(v: number): string {
+export function uint32ToIPv4(v: number): string {
   return [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255].join('.');
 }
 
-function parseIPv4ToUint32(ip: string): number | null {
+export function parseIPv4ToUint32(ip: string): number | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip.trim());
   if (!m) return null;
   const octets = m.slice(1, 5).map(Number);
@@ -155,9 +167,11 @@ function parseIPv4ToUint32(ip: string): number | null {
   return (((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0);
 }
 
-/** Client-side IPv4 CIDR preview matching backend CalculateNetwork + applyCustomDHCPRange. */
+/** Client-side IPv4 CIDR preview matching backend CalculateNetwork + applyCustomNetworkOverrides. */
 export function previewIPv4Network(
   subnet: string,
+  routerIP?: string,
+  dhcpGateway?: string,
   poolStart?: string,
   poolEnd?: string,
 ): { calc?: ROSNetworkCalc; error?: string } {
@@ -181,13 +195,40 @@ export function previewIPv4Network(
   const bcastInt = (netInt | (~maskInt >>> 0)) >>> 0;
   const hostMinInt = (netInt + 1) >>> 0;
   const hostMaxInt = (bcastInt - 1) >>> 0;
-  const dhcpStartInt = (hostMinInt + 1) >>> 0;
-  if (dhcpStartInt > hostMaxInt) {
+  if (hostMinInt + 1 > hostMaxInt) {
     return { error: '可用主机地址不足，无法划分 DHCP 池' };
   }
+
+  let routerInt = hostMinInt;
+  if (routerIP?.trim()) {
+    const parsed = parseIPv4ToUint32(routerIP);
+    if (parsed === null || parsed < hostMinInt || parsed > hostMaxInt) {
+      return { error: `路由器管理 IP 须在 ${uint32ToIPv4(hostMinInt)}-${uint32ToIPv4(hostMaxInt)} 内` };
+    }
+    routerInt = parsed;
+  }
+  let gwInt = routerInt;
+  if (dhcpGateway?.trim()) {
+    const parsed = parseIPv4ToUint32(dhcpGateway);
+    if (parsed === null || parsed < hostMinInt || parsed > hostMaxInt) {
+      return { error: `默认网关须在 ${uint32ToIPv4(hostMinInt)}-${uint32ToIPv4(hostMaxInt)} 内` };
+    }
+    gwInt = parsed;
+  }
+
   const hostMin = uint32ToIPv4(hostMinInt);
   const hostMax = uint32ToIPv4(hostMaxInt);
-  let dhcpRange = `${uint32ToIPv4(dhcpStartInt)}-${hostMax}`;
+  const routerStr = uint32ToIPv4(routerInt);
+  const gwStr = uint32ToIPv4(gwInt);
+
+  let autoStart = hostMinInt;
+  let autoEnd = hostMaxInt;
+  if (routerInt === autoStart) autoStart++;
+  else if (routerInt === autoEnd) autoEnd--;
+  if (gwInt === autoStart) autoStart++;
+  else if (gwInt === autoEnd) autoEnd--;
+  let dhcpRange = `${uint32ToIPv4(autoStart)}-${uint32ToIPv4(autoEnd)}`;
+
   const startRaw = (poolStart || '').trim();
   const endRaw = (poolEnd || '').trim();
   if (startRaw || endRaw) {
@@ -199,11 +240,17 @@ export function previewIPv4Network(
     if (sInt === null || eInt === null) {
       return { error: 'DHCP 起始或结束 IP 格式无效' };
     }
-    if (sInt < dhcpStartInt || sInt > hostMaxInt || eInt < dhcpStartInt || eInt > hostMaxInt) {
-      return { error: `DHCP 地址池范围须在 ${uint32ToIPv4(dhcpStartInt)}-${hostMax} 内` };
+    if (sInt < hostMinInt || sInt > hostMaxInt || eInt < hostMinInt || eInt > hostMaxInt) {
+      return { error: `DHCP 地址池范围须在 ${hostMin}-${hostMax} 内` };
     }
     if (sInt > eInt) {
       return { error: 'DHCP 起始 IP 不能大于结束 IP' };
+    }
+    if (sInt <= routerInt && routerInt <= eInt) {
+      return { error: `DHCP 地址池不能包含路由器管理 IP (${routerStr})` };
+    }
+    if (sInt <= gwInt && gwInt <= eInt) {
+      return { error: `DHCP 地址池不能包含默认网关 (${gwStr})` };
     }
     dhcpRange = `${startRaw}-${endRaw}`;
   }
@@ -214,8 +261,8 @@ export function previewIPv4Network(
       host_min: hostMin,
       host_max: hostMax,
       netmask_prefix: ones,
-      admin_ip: `${hostMin}/${ones}`,
-      gateway: hostMin,
+      admin_ip: `${routerStr}/${ones}`,
+      gateway: gwStr,
       dhcp_network: `${netStr}/${ones}`,
       dhcp_range: dhcpRange,
     },
@@ -237,6 +284,8 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     '',
     '# --- 基础 · 内网与 DHCP ---',
     `subnet=${cfg.subnet}`,
+    ...(cfg.router_ip?.trim() ? [`routerIP=${cfg.router_ip.trim()}`] : []),
+    ...(cfg.dhcp_gateway?.trim() ? [`dhcpGateway=${cfg.dhcp_gateway.trim()}`] : []),
     `dnsServer=${cfg.dns_server}`,
     `dnsCacheSize=${cfg.dns_cache_size || '10M'}`,
     `brName=${cfg.br_name}`,
@@ -303,9 +352,9 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
       : []),
     '',
     '# --- 高级 · 日志降噪与连接跟踪 ---',
-    `enableLogFilter=${Boolean(cfg.enable_log_filter)}`,
+    `enableLogFilter=${cfg.enable_log_filter !== false}`,
     `logFilterTopics=${cfg.log_filter_topics || 'info,!fetch'}`,
-    `enableConntrackTuning=${Boolean(cfg.enable_conntrack_tuning)}`,
+    `enableConntrackTuning=${cfg.enable_conntrack_tuning !== false}`,
     `conntrackUDPTimeout=${cfg.conntrack_udp_timeout || '10s'}`,
     '',
     '# --- 高级 · FastTrack ---',

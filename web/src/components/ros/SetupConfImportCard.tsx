@@ -21,6 +21,7 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
     items: [
       { key: 'targetROSVersion / startupDelaySec / selfDeleteScript', desc: '目标版本（7.18/7.22/7.25）、启动延时秒数与收尾自删 setup.rsc' },
       { key: 'subnet', desc: '内网 CIDR（默认 10.1.0.0/24）' },
+      { key: 'routerIP / dhcpGateway', desc: '可选自定义管理 IP 与 DHCP 下发默认网关（旁路由场景）' },
       { key: 'dnsServer', desc: 'DNS 逗号分隔（默认 223.5.5.5,119.29.29.29）' },
       { key: 'brName / poolName / leaseTime', desc: '网桥、DHCP 池名与租期（默认 br-lan / dhcpPool1 / 1d）' },
       { key: 'dhcpPoolStart / dhcpPoolEnd', desc: '可选自定义 DHCP 地址池起止 IP（如 10.1.0.100 / 10.1.0.199）' },

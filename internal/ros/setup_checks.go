@@ -77,17 +77,69 @@ func wrapOptionalStep(label, body string) string {
 	return b.String()
 }
 
+func checkAdminPasswordWarning(adminUser, pwd string) string {
+	if pwd == "" {
+		return ""
+	}
+	lowerPwd := strings.ToLower(pwd)
+	commonWeak := map[string]bool{
+		"12345678": true, "123456789": true, "1234567890": true,
+		"password": true, "password123": true, "admin123": true,
+		"qwerty123": true, "abc12345": true, "iloveyou": true,
+		"mikrotik": true, "routeros": true,
+	}
+	var issues []string
+	if len([]rune(pwd)) < 8 {
+		issues = append(issues, "长度少于 8 位")
+	}
+	if commonWeak[lowerPwd] {
+		issues = append(issues, "命中常见弱口令")
+	}
+	if u := strings.ToLower(strings.TrimSpace(adminUser)); u != "" && strings.Contains(lowerPwd, u) {
+		issues = append(issues, "包含管理员用户名")
+	}
+	hasLower, hasUpper, hasDigit, hasSymbol := false, false, false, false
+	for _, r := range pwd {
+		switch {
+		case r >= 'a' && r <= 'z':
+			hasLower = true
+		case r >= 'A' && r <= 'Z':
+			hasUpper = true
+		case r >= '0' && r <= '9':
+			hasDigit = true
+		default:
+			hasSymbol = true
+		}
+	}
+	classes := 0
+	for _, ok := range []bool{hasLower, hasUpper, hasDigit, hasSymbol} {
+		if ok {
+			classes++
+		}
+	}
+	if classes < 2 {
+		issues = append(issues, "字符种类单一（建议至少混合大小写、数字或符号中的两类）")
+	}
+	if len(issues) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("管理员密码强度偏弱：%s（仅提醒，不阻止生成）。", strings.Join(issues, "、"))
+}
+
 func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	var warnings []string
 	ver := normalizeTargetROSVersion(cfg.TargetROSVersion)
 
+	if pwWarn := checkAdminPasswordWarning(cfg.AdminUser, cfg.AdminUserPassword); pwWarn != "" {
+		warnings = append(warnings, pwWarn)
+	}
 	if cfg.EnableBackup && !emitEmail {
 		warnings = append(warnings, "已开启自动备份，但未启用或未填全 Email SMTP 参数；备份脚本执行时将无法发送邮件。")
 	}
 	if cfg.EnableBackup && BoolOr(cfg.BackupIncludeRSC, true) {
 		warnings = append(warnings, "自动备份已勾选同时导出 .rsc（含 show-sensitive 明文配置），请注意保护收件邮箱安全。")
 	}
-	if cfg.EnableCFDDNS && !cfg.EnableLogFilter {
+	if cfg.EnableCFDDNS && !BoolOr(cfg.EnableLogFilter, true) {
 		warnings = append(warnings, "已开启 Cloudflare DDNS（默认 2m 快检），建议同时开启「日志降噪 (info,!fetch)」以免日志刷屏。")
 	}
 	if cfg.EnableCFDDNS && (strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "") {

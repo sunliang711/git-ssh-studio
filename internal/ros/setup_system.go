@@ -12,48 +12,100 @@ func ipv4ToUint32(addr netip.Addr) uint32 {
 	return binary.BigEndian.Uint32(b4[:])
 }
 
-// applyCustomDHCPRange validates and applies optional DHCP pool start/end overrides to netCalc.
-func applyCustomDHCPRange(netCalc NetworkCalc, startRaw, endRaw string) (NetworkCalc, error) {
-	startStr := strings.TrimSpace(startRaw)
-	endStr := strings.TrimSpace(endRaw)
-	if startStr == "" && endStr == "" {
-		return netCalc, nil
-	}
-	if startStr == "" || endStr == "" {
-		return NetworkCalc{}, fmt.Errorf("请同时填写 DHCP 地址池起始 IP 和结束 IP，或都留空使用自动范围")
-	}
+// applyCustomNetworkOverrides validates optional routerIP, dhcpGateway, and DHCP pool start/end overrides.
+func applyCustomNetworkOverrides(netCalc NetworkCalc, routerIPRaw, dhcpGwRaw, startRaw, endRaw string) (NetworkCalc, error) {
 	pfx, err := netip.ParsePrefix(netCalc.DHCPNetwork)
 	if err != nil || !pfx.Addr().Is4() {
 		return NetworkCalc{}, fmt.Errorf("无效的内网网段: %q", netCalc.DHCPNetwork)
 	}
-	startAddr, err := netip.ParseAddr(startStr)
-	if err != nil || !startAddr.Is4() {
-		return NetworkCalc{}, fmt.Errorf("无效的 DHCP 起始 IP: %q", startRaw)
-	}
-	endAddr, err := netip.ParseAddr(endStr)
-	if err != nil || !endAddr.Is4() {
-		return NetworkCalc{}, fmt.Errorf("无效的 DHCP 结束 IP: %q", endRaw)
-	}
-	gwAddr, err := netip.ParseAddr(netCalc.Gateway)
-	if err != nil || !gwAddr.Is4() {
-		return NetworkCalc{}, fmt.Errorf("无效的网关地址: %q", netCalc.Gateway)
+	hostMinAddr, err := netip.ParseAddr(netCalc.HostMin)
+	if err != nil || !hostMinAddr.Is4() {
+		return NetworkCalc{}, fmt.Errorf("无效的最小主机地址: %q", netCalc.HostMin)
 	}
 	hostMaxAddr, err := netip.ParseAddr(netCalc.HostMax)
 	if err != nil || !hostMaxAddr.Is4() {
 		return NetworkCalc{}, fmt.Errorf("无效的最大主机地址: %q", netCalc.HostMax)
 	}
-	if !pfx.Contains(startAddr) || !pfx.Contains(endAddr) {
-		return NetworkCalc{}, fmt.Errorf("DHCP 地址池范围 %s-%s 必须位于网段 %s 内", startAddr, endAddr, netCalc.DHCPNetwork)
+	hostMinInt := ipv4ToUint32(hostMinAddr)
+	hostMaxInt := ipv4ToUint32(hostMaxAddr)
+
+	parseUsable := func(label, raw string) (netip.Addr, uint32, error) {
+		addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+		if err != nil || !addr.Is4() {
+			return netip.Addr{}, 0, fmt.Errorf("无效的%s: %q", label, raw)
+		}
+		if !pfx.Contains(addr) {
+			return netip.Addr{}, 0, fmt.Errorf("%s (%s) 必须位于网段 %s 内", label, addr, netCalc.DHCPNetwork)
+		}
+		v := ipv4ToUint32(addr)
+		if v < hostMinInt || v > hostMaxInt {
+			return netip.Addr{}, 0, fmt.Errorf("%s (%s) 不能是网络地址或广播地址", label, addr)
+		}
+		return addr, v, nil
 	}
-	sInt := ipv4ToUint32(startAddr)
-	eInt := ipv4ToUint32(endAddr)
-	minInt := ipv4ToUint32(gwAddr) + 1
-	maxInt := ipv4ToUint32(hostMaxAddr)
-	if sInt < minInt || sInt > maxInt || eInt < minInt || eInt > maxInt {
-		return NetworkCalc{}, fmt.Errorf("DHCP 地址池范围不能包含网关 (%s) 或广播/网络地址", netCalc.Gateway)
+
+	routerAddr := hostMinAddr
+	routerInt := hostMinInt
+	if strings.TrimSpace(routerIPRaw) != "" {
+		routerAddr, routerInt, err = parseUsable("路由器管理 IP", routerIPRaw)
+		if err != nil {
+			return NetworkCalc{}, err
+		}
+	}
+	netCalc.AdminIP = fmt.Sprintf("%s/%d", routerAddr, netCalc.NetmaskPrefix)
+
+	gwAddr := routerAddr
+	gwInt := routerInt
+	if strings.TrimSpace(dhcpGwRaw) != "" {
+		gwAddr, gwInt, err = parseUsable("默认网关", dhcpGwRaw)
+		if err != nil {
+			return NetworkCalc{}, err
+		}
+	}
+	netCalc.Gateway = gwAddr.String()
+
+	startStr := strings.TrimSpace(startRaw)
+	endStr := strings.TrimSpace(endRaw)
+	if startStr == "" && endStr == "" {
+		// Automatically pick the largest contiguous block avoiding routerIP (and gwIP if inside the ends).
+		autoStart := hostMinInt
+		autoEnd := hostMaxInt
+		if routerInt == autoStart {
+			autoStart++
+		} else if routerInt == autoEnd {
+			autoEnd--
+		}
+		if gwInt == autoStart {
+			autoStart++
+		} else if gwInt == autoEnd {
+			autoEnd--
+		}
+		if autoStart > autoEnd {
+			return NetworkCalc{}, fmt.Errorf("可用 DHCP 地址不足，请检查管理 IP 与网关设置")
+		}
+		netCalc.DHCPRange = fmt.Sprintf("%s-%s", uint32ToIPv4(autoStart), uint32ToIPv4(autoEnd))
+		return netCalc, nil
+	}
+	if startStr == "" || endStr == "" {
+		return NetworkCalc{}, fmt.Errorf("请同时填写 DHCP 地址池起始 IP 和结束 IP，或都留空使用自动范围")
+	}
+
+	startAddr, sInt, err := parseUsable("DHCP 起始 IP", startStr)
+	if err != nil {
+		return NetworkCalc{}, err
+	}
+	endAddr, eInt, err := parseUsable("DHCP 结束 IP", endStr)
+	if err != nil {
+		return NetworkCalc{}, err
 	}
 	if sInt > eInt {
 		return NetworkCalc{}, fmt.Errorf("DHCP 起始 IP (%s) 不能大于结束 IP (%s)", startAddr, endAddr)
+	}
+	if sInt <= routerInt && routerInt <= eInt {
+		return NetworkCalc{}, fmt.Errorf("DHCP 地址池范围不能包含路由器管理 IP (%s)", routerAddr)
+	}
+	if sInt <= gwInt && gwInt <= eInt {
+		return NetworkCalc{}, fmt.Errorf("DHCP 地址池范围不能包含默认网关 (%s)", gwAddr)
 	}
 	netCalc.DHCPRange = fmt.Sprintf("%s-%s", startAddr, endAddr)
 	return netCalc, nil

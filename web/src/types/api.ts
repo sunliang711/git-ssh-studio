@@ -311,6 +311,8 @@ export interface ROSSetupConfig {
   self_delete_script?: boolean;
 
   subnet: string;
+  router_ip?: string;
+  dhcp_gateway?: string;
   dns_server: string;
   dns_cache_size?: string;
   br_name: string;

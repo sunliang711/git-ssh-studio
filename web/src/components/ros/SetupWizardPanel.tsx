@@ -124,7 +124,13 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   onNotify,
 }) => {
   const [step, setStep] = useState(0);
-  const netPreview = previewIPv4Network(cfg.subnet, cfg.dhcp_pool_start, cfg.dhcp_pool_end);
+  const netPreview = previewIPv4Network(
+    cfg.subnet,
+    cfg.router_ip,
+    cfg.dhcp_gateway,
+    cfg.dhcp_pool_start,
+    cfg.dhcp_pool_end,
+  );
   const wanMode = cfg.wan_mode || 'pppoe';
 
   const validateStep = (targetStep: number): string | null => {
@@ -206,8 +212,8 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   if (cfg.enable_fasttrack !== false) enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
   if (cfg.enable_ipv6) enabledAdvancedTags.push(`IPv6 (${effectiveIPv6Interface(cfg)} → ${cfg.ipv6_pool_name || 'v6Pool'}/${cfg.ipv6_prefix_length || 64})`);
   if (cfg.enable_upnp) enabledAdvancedTags.push('UPnP + 白名单');
-  if (cfg.enable_log_filter) enabledAdvancedTags.push(`日志降噪 (${cfg.log_filter_topics || 'info,!fetch'})`);
-  if (cfg.enable_conntrack_tuning) enabledAdvancedTags.push(`UDP 超时 (${cfg.conntrack_udp_timeout || '10s'})`);
+  if (cfg.enable_log_filter !== false) enabledAdvancedTags.push(`日志降噪 (${cfg.log_filter_topics || 'info,!fetch'})`);
+  if (cfg.enable_conntrack_tuning !== false) enabledAdvancedTags.push(`UDP 超时 (${cfg.conntrack_udp_timeout || '10s'})`);
   if (cfg.enable_email) enabledAdvancedTags.push(`Email (${cfg.email_host})`);
   if (cfg.enable_backup) enabledAdvancedTags.push(`自动备份 (每 ${cfg.backup_interval || '3d'}${cfg.backup_include_rsc !== false ? ', .backup+.rsc' : ''})`);
   if (cfg.enable_cf_ddns) enabledAdvancedTags.push(`CF DDNS (${cfg.cf_ddns_domain || '未填域名'})`);
@@ -364,17 +370,19 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
             <AdvancedToggleCard
               title="日志降噪"
               desc="把内存 info 日志改为 info,!fetch，避免 DDNS 等高频 fetch 请求刷屏日志"
-              enabled={Boolean(cfg.enable_log_filter)}
+              enabled={cfg.enable_log_filter !== false}
               onToggle={(v) => onChange({ enable_log_filter: v })}
+              badge="默认开启"
             >
               <LoggingFields cfg={cfg} onChange={onChange} />
             </AdvancedToggleCard>
 
             <AdvancedToggleCard
               title="连接跟踪 UDP 超时"
-              desc="调整 /ip firewall connection tracking 的 udp-timeout（默认 10s）"
-              enabled={Boolean(cfg.enable_conntrack_tuning)}
+              desc="调整 /ip firewall connection tracking 的 udp-timeout（默认 10s，仅影响半开单向会话）"
+              enabled={cfg.enable_conntrack_tuning !== false}
               onToggle={(v) => onChange({ enable_conntrack_tuning: v })}
+              badge="默认开启"
             >
               <ConntrackFields cfg={cfg} onChange={onChange} />
             </AdvancedToggleCard>

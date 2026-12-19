@@ -18,6 +18,8 @@ selfDeleteScript=true
 
 # --- 基础 · 内网与 DHCP ---
 subnet=10.1.0.0/24
+# routerIP=
+# dhcpGateway=
 dnsServer=223.5.5.5,119.29.29.29
 dnsCacheSize=10M
 brName=br-lan
@@ -72,10 +74,10 @@ enableUPnP=false
 upnpAllowDisableExt=true
 # upnpWhitelist=10.1.1.29|qbittorrent,10.1.1.164|plex
 
-# --- 高级 · 日志降噪与连接跟踪 (可选) ---
-enableLogFilter=false
+# --- 高级 · 日志降噪与连接跟踪 (默认开启) ---
+enableLogFilter=true
 logFilterTopics=info,!fetch
-enableConntrackTuning=false
+enableConntrackTuning=true
 conntrackUDPTimeout=10s
 
 # --- 高级 · FastTrack ---
@@ -230,6 +232,8 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
+	cfg.RouterIP = strings.TrimSpace(cfg.RouterIP)
+	cfg.DHCPGateway = strings.TrimSpace(cfg.DHCPGateway)
 	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,119.29.29.29")
 	cfg.DNSCacheSize = def(cfg.DNSCacheSize, "10M")
 	cfg.BrName = def(cfg.BrName, "br-lan")
@@ -290,7 +294,13 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	if cfg.UPnPAllowDisableExt == nil {
 		cfg.UPnPAllowDisableExt = BoolPtr(true)
 	}
+	if cfg.EnableLogFilter == nil {
+		cfg.EnableLogFilter = BoolPtr(true)
+	}
 	cfg.LogFilterTopics = def(cfg.LogFilterTopics, "info,!fetch")
+	if cfg.EnableConntrackTuning == nil {
+		cfg.EnableConntrackTuning = BoolPtr(true)
+	}
 	cfg.ConntrackUDPTimeout = def(cfg.ConntrackUDPTimeout, "10s")
 	if cfg.EnableFastTrack == nil {
 		cfg.EnableFastTrack = BoolPtr(true)
@@ -436,7 +446,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	netCalc, err = applyCustomDHCPRange(netCalc, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
+	netCalc, err = applyCustomNetworkOverrides(netCalc, cfg.RouterIP, cfg.DHCPGateway, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -592,8 +602,8 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(wrapOptionalStep("upnp", upnpBlock))
 	}
 
-	// 13. 日志降噪 (可选)
-	if cfg.EnableLogFilter {
+	// 13. 日志降噪 (默认开启)
+	if BoolOr(cfg.EnableLogFilter, true) {
 		logBlock, err := buildLogFilterBlock(cfg)
 		if err != nil {
 			return nil, err
@@ -602,8 +612,8 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(wrapOptionalStep("logging", logBlock))
 	}
 
-	// 14. 连接跟踪 UDP 超时 (可选)
-	if cfg.EnableConntrackTuning {
+	// 14. 连接跟踪 UDP 超时 (默认开启)
+	if BoolOr(cfg.EnableConntrackTuning, true) {
 		ctBlock, err := buildConntrackBlock(cfg)
 		if err != nil {
 			return nil, err

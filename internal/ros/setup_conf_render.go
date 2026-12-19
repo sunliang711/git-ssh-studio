@@ -35,6 +35,8 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"selfDeleteScript", boolStr(BoolOr(cfg.SelfDeleteScript, true)), true},
 
 		{"subnet", cfg.Subnet, true},
+		{"routerIP", cfg.RouterIP, cfg.RouterIP != ""},
+		{"dhcpGateway", cfg.DHCPGateway, cfg.DHCPGateway != ""},
 		{"dnsServer", cfg.DNSServer, true},
 		{"dnsCacheSize", cfg.DNSCacheSize, true},
 		{"brName", cfg.BrName, true},
@@ -83,9 +85,9 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"upnpAllowDisableExt", boolStr(BoolOr(cfg.UPnPAllowDisableExt, true)), true},
 		{"upnpWhitelist", strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(cfg.UPnPWhitelist), "\r\n", ","), "\n", ","), strings.TrimSpace(cfg.UPnPWhitelist) != ""},
 
-		{"enableLogFilter", boolStr(cfg.EnableLogFilter), true},
+		{"enableLogFilter", boolStr(BoolOr(cfg.EnableLogFilter, true)), true},
 		{"logFilterTopics", cfg.LogFilterTopics, true},
-		{"enableConntrackTuning", boolStr(cfg.EnableConntrackTuning), true},
+		{"enableConntrackTuning", boolStr(BoolOr(cfg.EnableConntrackTuning, true)), true},
 		{"conntrackUDPTimeout", cfg.ConntrackUDPTimeout, true},
 
 		{"enableFastTrack", boolStr(BoolOr(cfg.EnableFastTrack, true)), true},

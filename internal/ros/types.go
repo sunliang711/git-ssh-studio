@@ -67,6 +67,8 @@ type SetupConfig struct {
 
 	// 基础 · 内网与 DHCP
 	Subnet        string `json:"subnet"`
+	RouterIP      string `json:"router_ip,omitempty"`
+	DHCPGateway   string `json:"dhcp_gateway,omitempty"`
 	DNSServer     string `json:"dns_server"`
 	DNSCacheSize  string `json:"dns_cache_size,omitempty"`
 	BrName        string `json:"br_name"`
@@ -124,9 +126,9 @@ type SetupConfig struct {
 	UPnPWhitelist       string `json:"upnp_whitelist,omitempty"`
 
 	// 高级 · 日志降噪与连接跟踪超时
-	EnableLogFilter       bool   `json:"enable_log_filter,omitempty"`
+	EnableLogFilter       *bool  `json:"enable_log_filter,omitempty"`
 	LogFilterTopics       string `json:"log_filter_topics,omitempty"`
-	EnableConntrackTuning bool   `json:"enable_conntrack_tuning,omitempty"`
+	EnableConntrackTuning *bool  `json:"enable_conntrack_tuning,omitempty"`
 	ConntrackUDPTimeout   string `json:"conntrack_udp_timeout,omitempty"`
 
 	// 高级 · FastTrack 硬件/转发加速
