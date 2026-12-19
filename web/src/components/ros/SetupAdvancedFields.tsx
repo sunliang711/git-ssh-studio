@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import type { ROSSetupConfig } from '../../types/api';
+import type { ROSExtraServiceConfig, ROSSetupConfig } from '../../types/api';
 import { Select } from '../Select';
-import { effectiveIPv6Interface } from './setupTypes';
+import { DEFAULT_EXTRA_SERVICES, effectiveIPv6Interface } from './setupTypes';
 
 interface FieldsProps {
   cfg: ROSSetupConfig;
@@ -14,6 +14,25 @@ const inputCls =
   'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
 
 export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
+  const disableAll = cfg.disable_legacy_svcs !== false;
+  const extraList: ROSExtraServiceConfig[] =
+    cfg.extra_services && cfg.extra_services.length > 0
+      ? DEFAULT_EXTRA_SERVICES.map((def) => {
+          const hit = cfg.extra_services?.find((item) => item.name === def.name);
+          return hit ? { ...def, ...hit } : def;
+        })
+      : DEFAULT_EXTRA_SERVICES;
+
+  const updateExtra = (
+    name: ROSExtraServiceConfig['name'],
+    patch: Partial<ROSExtraServiceConfig>,
+  ) => {
+    const next = extraList.map((item) =>
+      item.name === name ? { ...item, ...patch } : item,
+    );
+    onChange({ disable_legacy_svcs: false, extra_services: next });
+  };
+
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -75,16 +94,85 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
-        <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-          <input
-            type="checkbox"
-            checked={cfg.disable_legacy_svcs !== false}
-            onChange={(e) => onChange({ disable_legacy_svcs: e.target.checked })}
-            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-          />
-          禁用不常用服务（telnet, ftp, api, api-ssl, reverse-proxy）
-        </label>
+      <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+            <input
+              type="checkbox"
+              checked={disableAll}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  onChange({ disable_legacy_svcs: true });
+                } else {
+                  onChange({ disable_legacy_svcs: false, extra_services: extraList });
+                }
+              }}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            一键禁用全部不常用服务（telnet, ftp, api, api-ssl, reverse-proxy）
+          </label>
+          <span className="text-[11px] text-slate-500">
+            取消勾选后可逐项配置启停、端口与是否仅内网访问
+          </span>
+        </div>
+
+        {!disableAll && (
+          <div className="overflow-x-auto rounded-lg border border-slate-800/90 bg-slate-900/60">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-800 text-[11px] text-slate-400">
+                <tr>
+                  <th className="px-3 py-2 font-medium">服务</th>
+                  <th className="px-3 py-2 font-medium">状态</th>
+                  <th className="px-3 py-2 font-medium">端口</th>
+                  <th className="px-3 py-2 font-medium">访问范围</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {extraList.map((svc) => (
+                  <tr key={svc.name}>
+                    <td className="px-3 py-2 font-mono text-slate-200">{svc.name}</td>
+                    <td className="px-3 py-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={svc.enabled}
+                          onChange={(e) => updateExtra(svc.name, { enabled: e.target.checked })}
+                          className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                        />
+                        {svc.enabled ? '启用' : '禁用'}
+                      </label>
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        value={svc.port || ''}
+                        disabled={!svc.enabled}
+                        onChange={(e) => updateExtra(svc.name, { port: e.target.value })}
+                        placeholder="默认端口"
+                        className="w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 disabled:opacity-40"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <label
+                        className={`inline-flex items-center gap-1.5 ${
+                          svc.enabled ? 'cursor-pointer text-slate-300' : 'text-slate-500 opacity-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!svc.enabled}
+                          checked={svc.lan_only !== false}
+                          onChange={(e) => updateExtra(svc.name, { lan_only: e.target.checked })}
+                          className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                        />
+                        仅内网 LAN
+                      </label>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

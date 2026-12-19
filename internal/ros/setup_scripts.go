@@ -1,0 +1,508 @@
+package ros
+
+import (
+	"fmt"
+	"strings"
+)
+
+const cfDDNSScriptPolicy = "ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon"
+
+func effectiveBackupEmailTo(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.BackupEmailTo); s != "" {
+		return s
+	}
+	return strings.TrimSpace(cfg.EmailUser)
+}
+
+func effectiveCFDDNSV4Interface(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.CFDDNSV4Interface); s != "" {
+		return s
+	}
+	return effectiveWanOutInterface(cfg)
+}
+
+func effectiveCFDDNSV6Interface(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.CFDDNSV6Interface); s != "" {
+		return s
+	}
+	return cfg.BrName
+}
+
+func buildBackupBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
+	emailTo := effectiveBackupEmailTo(cfg)
+	if emailTo == "" {
+		return "", fmt.Errorf("自动备份缺少收件邮箱: 请填写 backupEmailTo 或 emailUser")
+	}
+	prefix := strings.TrimSpace(cfg.BackupPrefix)
+	if prefix == "" {
+		prefix = "ROS-Backup-"
+	}
+	interval := strings.TrimSpace(cfg.BackupInterval)
+	if interval == "" {
+		interval = "3d"
+	}
+	if strings.ContainsAny(interval, " \t\n\r\"") {
+		return "", fmt.Errorf("无效的备份周期 backupInterval: %q", interval)
+	}
+	if cfg.BackupEncrypt && cfg.BackupPassword == "" {
+		return "", fmt.Errorf("已开启 .backup 加密，缺少 backupPassword")
+	}
+
+	qEmailTo, err := QuoteROS(emailTo)
+	if err != nil {
+		return "", err
+	}
+	qPrefix, err := QuoteROS(prefix)
+	if err != nil {
+		return "", err
+	}
+	qBackupPass := ""
+	if cfg.BackupEncrypt {
+		qBackupPass, err = QuoteROS(cfg.BackupPassword)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	includeRSC := BoolOr(cfg.BackupIncludeRSC, true)
+
+	var src strings.Builder
+	fmt.Fprintf(&src, ":local SendEmailTo %s\n", qEmailTo)
+	fmt.Fprintf(&src, ":local Themes %s\n", qPrefix)
+	src.WriteString(":local date [/system clock get date]\n")
+	src.WriteString(":local year [:pick $date 0 4]\n")
+	src.WriteString(":local month [:pick $date 5 7]\n")
+	src.WriteString(":local day [:pick $date 8 10]\n")
+	src.WriteString(":local datestr ($year . $month . $day)\n")
+	src.WriteString(":local backupName ($Themes . $datestr)\n")
+	src.WriteString(":local backupFile ($backupName . \".backup\")\n")
+	if includeRSC {
+		src.WriteString(":local exportFile ($backupName . \".rsc\")\n")
+	}
+	src.WriteString("\n")
+	if cfg.BackupEncrypt {
+		fmt.Fprintf(&src, "/system backup save name=$backupName password=%s\n", qBackupPass)
+	} else {
+		src.WriteString("/system backup save dont-encrypt=yes name=$backupName\n")
+	}
+	if includeRSC {
+		src.WriteString("/export show-sensitive file=$backupName\n")
+	}
+	src.WriteString(":delay 5s\n\n")
+	if includeRSC {
+		src.WriteString("/tool e-mail send to=$SendEmailTo subject=$backupName body=$backupName file=($backupFile . \",\" . $exportFile)\n")
+	} else {
+		src.WriteString("/tool e-mail send to=$SendEmailTo subject=$backupName body=$backupName file=$backupFile\n")
+	}
+	src.WriteString(":delay 3s\n\n")
+	src.WriteString("/file remove [find name=$backupFile]\n")
+	if includeRSC {
+		src.WriteString("/file remove [find name=$exportFile]\n")
+	}
+	src.WriteString(":log info (\"ros backup done: \" . $backupName)\n")
+
+	qSource, err := quoteROSMultiline(src.String())
+	if err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+	if cleanupExisting {
+		b.WriteString(`/system scheduler remove [find name="ros-backup"]` + "\n")
+		b.WriteString(`/system script remove [find name="ros-backup"]` + "\n")
+	}
+	fmt.Fprintf(&b, "/system script add name=\"ros-backup\" policy=%s source=%s\n", cfDDNSScriptPolicy, qSource)
+	fmt.Fprintf(&b, "/system scheduler add name=\"ros-backup\" interval=%s start-time=startup on-event=\"/system script run \\\"ros-backup\\\"\" comment=\"ros backup\"\n", interval)
+	return b.String(), nil
+}
+
+func quoteROSMultiline(value string) (string, error) {
+	replacer := strings.NewReplacer(
+		`\`, `\\`,
+		`"`, `\"`,
+		`$`, `\$`,
+		"\r\n", `\n`,
+		"\n", `\n`,
+	)
+	return `"` + replacer.Replace(value) + `"`, nil
+}
+
+func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
+	domain := strings.TrimSpace(cfg.CFDDNSDomain)
+	if domain == "" {
+		return "", fmt.Errorf("Cloudflare DDNS 缺少必填项: cfDdnsDomain")
+	}
+	recV4 := BoolOr(cfg.CFDDNSRecordV4, true)
+	recV6 := BoolOr(cfg.CFDDNSRecordV6, true)
+	if !recV4 && !recV6 {
+		return "", fmt.Errorf("Cloudflare DDNS 至少需启用 IPv4 (A) 或 IPv6 (AAAA) 之一")
+	}
+	ttl := cfg.CFDDNSTTL
+	if ttl <= 0 {
+		ttl = 300
+	}
+	if ttl != 1 && (ttl < 60 || ttl > 86400) {
+		return "", fmt.Errorf("cfDdnsTTL 必须是 1（自动）或 60-86400 秒: %d", ttl)
+	}
+	fastInterval := strings.TrimSpace(cfg.CFDDNSFastInterval)
+	if fastInterval == "" {
+		fastInterval = "2m"
+	}
+	syncInterval := strings.TrimSpace(cfg.CFDDNSSyncInterval)
+	if syncInterval == "" {
+		syncInterval = "1d"
+	}
+	for _, iv := range []struct{ name, val string }{
+		{"cfDdnsFastInterval", fastInterval},
+		{"cfDdnsSyncInterval", syncInterval},
+	} {
+		if strings.ContainsAny(iv.val, " \t\n\r\"") {
+			return "", fmt.Errorf("无效的时间间隔 %s: %q", iv.name, iv.val)
+		}
+	}
+
+	zoneID := strings.TrimSpace(cfg.CFDDNSZoneID)
+	if zoneID == "" {
+		zoneID = "<YOUR_ZONE_ID>"
+	}
+	token := strings.TrimSpace(cfg.CFDDNSToken)
+	if token == "" {
+		token = "<YOUR_CF_API_TOKEN>"
+	}
+
+	title := strings.TrimSpace(cfg.CFDDNSTitle)
+	if title == "" {
+		title = "[RouterOS]"
+	}
+	v4Iface := effectiveCFDDNSV4Interface(cfg)
+	v6Iface := effectiveCFDDNSV6Interface(cfg)
+	v4Cache := strings.TrimSpace(cfg.CFDDNSV4CacheList)
+	if v4Cache == "" {
+		v4Cache = "pub_ip_cf"
+	}
+	v6Cache := strings.TrimSpace(cfg.CFDDNSV6CacheList)
+	if v6Cache == "" {
+		v6Cache = "pub_ipv6_cf"
+	}
+	emailTo := strings.TrimSpace(cfg.CFDDNSMailTo)
+
+	qZoneID, err := QuoteROS(zoneID)
+	if err != nil {
+		return "", err
+	}
+	qToken, err := QuoteROS(token)
+	if err != nil {
+		return "", err
+	}
+
+	envSrc := fmt.Sprintf(":global \"cfDdnsZoneId\" %s\n:global \"cfDdnsToken\" %s\n", qZoneID, qToken)
+	qEnvSrc, err := quoteROSMultiline(envSrc)
+	if err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+	if cleanupExisting {
+		b.WriteString(`/system scheduler remove [find name~"^(init-ddns-cf-vars|ddns-cf-fast|ddns-cf-sync)\$"]` + "\n")
+		b.WriteString(`/system script remove [find name~"^(cf-ddns-env|ddns-cf4-fast|ddns-cf6-fast|ddns-cf4-sync|ddns-cf6-sync)\$"]` + "\n")
+	}
+
+	// 1. 凭据环境变量脚本 + 开机初始化
+	fmt.Fprintf(&b, "/system script add name=\"cf-ddns-env\" policy=%s source=%s\n", cfDDNSScriptPolicy, qEnvSrc)
+	fmt.Fprintf(&b, "/system scheduler add name=\"init-ddns-cf-vars\" start-time=startup on-event=\"/system script run \\\"cf-ddns-env\\\"\" policy=%s comment=\"cf ddns env init\"\n", cfDDNSScriptPolicy)
+	b.WriteString("/system script run \"cf-ddns-env\"\n")
+
+	type jobSpec struct {
+		name       string
+		recordType string
+		useCache   bool
+	}
+	var jobs []jobSpec
+	if recV4 {
+		jobs = append(jobs,
+			jobSpec{"ddns-cf4-fast", "A", true},
+			jobSpec{"ddns-cf4-sync", "A", false},
+		)
+	}
+	if recV6 {
+		jobs = append(jobs,
+			jobSpec{"ddns-cf6-fast", "AAAA", true},
+			jobSpec{"ddns-cf6-sync", "AAAA", false},
+		)
+	}
+
+	for _, job := range jobs {
+		src, err := renderCFDDNSScript(cfDDNSScriptParams{
+			RecordType: job.recordType,
+			UseCache:   job.useCache,
+			Domain:     domain,
+			EmailTo:    emailTo,
+			Title:      title,
+			TTL:        ttl,
+			Proxied:    cfg.CFDDNSProxied,
+			V4Iface:    v4Iface,
+			V6Iface:    v6Iface,
+			V4Cache:    v4Cache,
+			V6Cache:    v6Cache,
+		})
+		if err != nil {
+			return "", err
+		}
+		qSrc, err := quoteROSMultiline(src)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "/system script add name=%q policy=%s source=%s\n", job.name, cfDDNSScriptPolicy, qSrc)
+	}
+
+	fastEvent := buildCFDDNSSchedulerEvent(recV4, recV6, "fast")
+	syncEvent := buildCFDDNSSchedulerEvent(recV4, recV6, "sync")
+	qFastEvent, err := quoteROSMultiline(fastEvent)
+	if err != nil {
+		return "", err
+	}
+	qSyncEvent, err := quoteROSMultiline(syncEvent)
+	if err != nil {
+		return "", err
+	}
+
+	fmt.Fprintf(&b, "/system scheduler add name=\"ddns-cf-fast\" interval=%s start-time=startup on-event=%s policy=%s comment=\"cf ddns fast cache check\"\n", fastInterval, qFastEvent, cfDDNSScriptPolicy)
+	fmt.Fprintf(&b, "/system scheduler add name=\"ddns-cf-sync\" interval=%s start-time=03:00:00 on-event=%s policy=%s comment=\"cf ddns daily sync\"\n", syncInterval, qSyncEvent, cfDDNSScriptPolicy)
+	return b.String(), nil
+}
+
+func buildCFDDNSSchedulerEvent(recV4, recV6 bool, mode string) string {
+	var parts []string
+	if recV4 {
+		sName := "ddns-cf4-" + mode
+		parts = append(parts, fmt.Sprintf(":do {\n  /system script run \"%s\"\n} on-error={\n  :log warning (\"CF DDNS %s IPv4 failed: \" . $message)\n}", sName, mode))
+	}
+	if recV6 {
+		sName := "ddns-cf6-" + mode
+		parts = append(parts, fmt.Sprintf(":do {\n  /system script run \"%s\"\n} on-error={\n  :log warning (\"CF DDNS %s IPv6 failed: \" . $message)\n}", sName, mode))
+	}
+	return strings.Join(parts, "\n:delay 5s\n") + "\n"
+}
+
+type cfDDNSScriptParams struct {
+	RecordType string
+	UseCache   bool
+	Domain     string
+	EmailTo    string
+	Title      string
+	TTL        int
+	Proxied    bool
+	V4Iface    string
+	V6Iface    string
+	V4Cache    string
+	V6Cache    string
+}
+
+func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
+	qDomain, err := QuoteROS(p.Domain)
+	if err != nil {
+		return "", err
+	}
+	qEmailTo, err := QuoteROS(p.EmailTo)
+	if err != nil {
+		return "", err
+	}
+	qTitle, err := QuoteROS(p.Title)
+	if err != nil {
+		return "", err
+	}
+	qV4Iface, err := QuoteROS(p.V4Iface)
+	if err != nil {
+		return "", err
+	}
+	qV6Iface, err := QuoteROS(p.V6Iface)
+	if err != nil {
+		return "", err
+	}
+	qV4Cache, err := QuoteROS(p.V4Cache)
+	if err != nil {
+		return "", err
+	}
+	qV6Cache, err := QuoteROS(p.V6Cache)
+	if err != nil {
+		return "", err
+	}
+
+	proxiedStr := "false"
+	if p.Proxied {
+		proxiedStr = "true"
+	}
+	useCacheStr := "false"
+	if p.UseCache {
+		useCacheStr = "true"
+	}
+
+	return fmt.Sprintf(`:local recordType "%s"
+:local useCache %s
+:local domain %s
+:local emailTo %s
+:local title %s
+:local ttl %d
+:local proxied %s
+:local ipv4Interface %s
+:local ipv6Interface %s
+:local ipv4CacheList %s
+:local ipv6CacheList %s
+
+:local envTokenItem [/system/script/environment find name="cfDdnsToken"]
+:local envZoneItem [/system/script/environment find name="cfDdnsZoneId"]
+:if ([:len $envTokenItem] = 0 || [:len $envZoneItem] = 0) do={
+  :log error "CF DNS: missing cfDdnsToken or cfDdnsZoneId environment"
+  :error "abort"
+}
+:local cfToken [/system/script/environment get ($envTokenItem->0) value]
+:local zoneId [/system/script/environment get ($envZoneItem->0) value]
+
+:local ipVersion "IPv4"
+:local cacheList $ipv4CacheList
+:local cacheComment "Cached Public IPv4"
+:local cacheDefault "0.0.0.0"
+:if ($recordType = "AAAA") do={
+  :set ipVersion "IPv6"
+  :set cacheList $ipv6CacheList
+  :set cacheComment "Cached Public IPv6"
+  :set cacheDefault "::"
+}
+
+:local parseJsonStringField do={
+  :local body $1
+  :local field $2
+  :local key ("\"" . $field . "\"")
+  :local keyPos [:find $body $key]
+  :if ([:typeof $keyPos] != "num") do={ :return "" }
+  :local colonPos [:find $body ":" $keyPos]
+  :if ([:typeof $colonPos] != "num") do={ :return "" }
+  :local pos ($colonPos + 1)
+  :while ($pos < [:len $body] && [:pick $body $pos ($pos + 1)] != "\"") do={ :set pos ($pos + 1) }
+  :set pos ($pos + 1)
+  :local endPos [:find $body "\"" $pos]
+  :if ([:typeof $endPos] != "num") do={ :return "" }
+  :return [:pick $body $pos $endPos]
+}
+
+:local sendMail do={
+  :local to $1
+  :local subject $2
+  :local body $3
+  :if ([:len $to] > 0) do={
+    :do { /tool e-mail send to=$to subject=$subject body=$body } on-error={ :log warning ("CF DNS mail failed: " . $message) }
+  }
+}
+
+:local ipNew ""
+:if ($recordType = "A") do={
+  :local ipItems [/ip address find interface=$ipv4Interface]
+  :if ([:len $ipItems] = 0) do={
+    :log error ("CF DNS IPv4: cannot get IP from " . $ipv4Interface)
+    :error "abort"
+  }
+  :local addr [:tostr [/ip address get ($ipItems->0) address]]
+  :set ipNew [:pick $addr 0 [:find $addr "/"]]
+} else={
+  :local ipItems [/ipv6 address find where interface=$ipv6Interface and global and !deprecated]
+  :if ([:len $ipItems] = 0) do={
+    :log error ("CF DNS IPv6: cannot get global IPv6 from " . $ipv6Interface)
+    :error "abort"
+  }
+  :local addr [:tostr [/ipv6 address get ($ipItems->0) address]]
+  :set ipNew [:pick $addr 0 [:find $addr "/"]]
+}
+:if ([:len $ipNew] = 0) do={
+  :log error ("CF DNS " . $ipVersion . ": IP is empty")
+  :error "abort"
+}
+
+:local cacheItem ""
+:local ipOld ""
+:if ($recordType = "A") do={
+  :local items [/ip firewall address-list find list=$cacheList comment=$cacheComment]
+  :if ([:len $items] = 0) do={
+    /ip firewall address-list add list=$cacheList address=$cacheDefault comment=$cacheComment
+    :set items [/ip firewall address-list find list=$cacheList comment=$cacheComment]
+  }
+  :set cacheItem ($items->0)
+  :set ipOld [:tostr [/ip firewall address-list get $cacheItem address]]
+} else={
+  :local items [/ipv6 firewall address-list find list=$cacheList comment=$cacheComment]
+  :if ([:len $items] = 0) do={
+    /ipv6 firewall address-list add list=$cacheList address=$cacheDefault comment=$cacheComment
+    :set items [/ipv6 firewall address-list find list=$cacheList comment=$cacheComment]
+  }
+  :set cacheItem ($items->0)
+  :set ipOld [:tostr [/ipv6 firewall address-list get $cacheItem address]]
+  :local sPos [:find $ipOld "/"]
+  :if ([:typeof $sPos] = "num") do={ :set ipOld [:pick $ipOld 0 $sPos] }
+}
+
+:if ($useCache && $ipNew = $ipOld) do={
+  :return ""
+}
+
+:local queryUrl ("https://api.cloudflare.com/client/v4/zones/" . $zoneId . "/dns_records?type=" . $recordType . "&name=" . $domain)
+:local qRes [/tool fetch url=$queryUrl http-method=get http-header-field=("Authorization: Bearer " . $cfToken) output=user as-value]
+:local qBody [:tostr ($qRes->"data")]
+:if ([:typeof [:find $qBody "\"success\":true"]] != "num") do={
+  :log error ("CF DNS " . $ipVersion . ": query failed: " . $qBody)
+  :error "abort"
+}
+
+:local payload ("{\"type\":\"" . $recordType . "\",\"name\":\"" . $domain . "\",\"content\":\"" . $ipNew . "\",\"ttl\":" . $ttl . ",\"proxied\":" . [:tostr $proxied] . "}")
+:local headers ("Authorization: Bearer " . $cfToken . ",Content-Type: application/json")
+:local changed false
+:local action "updated"
+:local oldShown $ipOld
+
+:if ([:typeof [:find $qBody "\"result\":[]"]] = "num") do={
+  :local createUrl ("https://api.cloudflare.com/client/v4/zones/" . $zoneId . "/dns_records")
+  :local cRes [/tool fetch url=$createUrl http-method=post http-header-field=$headers http-data=$payload output=user as-value]
+  :local cBody [:tostr ($cRes->"data")]
+  :if ([:typeof [:find $cBody "\"success\":true"]] != "num") do={
+    :log error ("CF DNS " . $ipVersion . ": create failed: " . $cBody)
+    :error "abort"
+  }
+  :set changed true
+  :set action "created"
+} else={
+  :local remoteIP [$parseJsonStringField $qBody "content"]
+  :local recordId [$parseJsonStringField $qBody "id"]
+  :if ([:len $recordId] = 0) do={
+    :log error ("CF DNS " . $ipVersion . ": missing record id")
+    :error "abort"
+  }
+  :if (!$useCache && $remoteIP = $ipNew) do={
+    :if ($ipOld != $ipNew) do={
+      :if ($recordType = "A") do={
+        /ip firewall address-list set $cacheItem address=$ipNew
+      } else={
+        /ipv6 firewall address-list set $cacheItem address=$ipNew
+      }
+    }
+    :return ""
+  }
+  :if ([:len $remoteIP] > 0) do={ :set oldShown $remoteIP }
+  :local updateUrl ("https://api.cloudflare.com/client/v4/zones/" . $zoneId . "/dns_records/" . $recordId)
+  :local uRes [/tool fetch url=$updateUrl http-method=put http-header-field=$headers http-data=$payload output=user as-value]
+  :local uBody [:tostr ($uRes->"data")]
+  :if ([:typeof [:find $uBody "\"success\":true"]] != "num") do={
+    :log error ("CF DNS " . $ipVersion . ": update failed: " . $uBody)
+    :error "abort"
+  }
+  :set changed true
+}
+
+:if ($changed) do={
+  :if ($recordType = "A") do={
+    /ip firewall address-list set $cacheItem address=$ipNew
+  } else={
+    /ipv6 firewall address-list set $cacheItem address=$ipNew
+  }
+  :log info ("CF DNS " . $ipVersion . ": " . $action . " " . $domain . " -> " . $ipNew)
+  $sendMail $emailTo ($title . " " . $ipVersion . " DNS " . $action) ("Cloudflare " . $recordType . " " . $action . ":\nDomain: " . $domain . "\nOld: " . $oldShown . "\nNew: " . $ipNew)
+}
+`, p.RecordType, useCacheStr, qDomain, qEmailTo, qTitle, p.TTL, proxiedStr, qV4Iface, qV6Iface, qV4Cache, qV6Cache), nil
+}

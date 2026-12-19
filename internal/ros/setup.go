@@ -14,6 +14,7 @@ const defaultConfigTemplate = `# ros-setup config file
 # --- 基础 · 内网与 DHCP ---
 subnet=10.1.0.0/24
 dnsServer=223.5.5.5,119.29.29.29
+dnsCacheSize=10M
 brName=br-lan
 poolName=dhcpPool1
 leaseTime=7d
@@ -65,6 +66,33 @@ emailHost=smtp.163.com
 # emailTLS=
 # emailUser=
 # emailPassword=
+
+# --- 高级 · 自动备份 (可选) ---
+enableBackup=false
+# backupEmailTo=
+backupPrefix=ROS-Backup-
+backupInterval=3d
+backupEncrypt=false
+# backupPassword=
+backupIncludeRSC=true
+
+# --- 高级 · Cloudflare DDNS (可选) ---
+enableCFDDNS=false
+# cfDdnsZoneId=
+# cfDdnsToken=
+# cfDdnsDomain=
+cfDdnsRecordV4=true
+cfDdnsRecordV6=true
+# cfDdnsEmailTo=
+cfDdnsTitle=[RouterOS]
+cfDdnsTTL=300
+cfDdnsProxied=false
+# cfDdnsV4Interface=
+# cfDdnsV6Interface=
+cfDdnsV4CacheList=pub_ip_cf
+cfDdnsV6CacheList=pub_ipv6_cf
+cfDdnsFastInterval=2m
+cfDdnsSyncInterval=1d
 `
 
 // BoolPtr returns a pointer to v.
@@ -164,6 +192,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
 	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,119.29.29.29")
+	cfg.DNSCacheSize = def(cfg.DNSCacheSize, "10M")
 	cfg.BrName = def(cfg.BrName, "br-lan")
 	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
 	cfg.LeaseTime = def(cfg.LeaseTime, "7d")
@@ -229,6 +258,27 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.EmailHost = def(cfg.EmailHost, "smtp.163.com")
 	cfg.EmailPort = strings.TrimSpace(cfg.EmailPort)
 	cfg.EmailTLS = strings.ToLower(strings.TrimSpace(cfg.EmailTLS))
+
+	cfg.BackupPrefix = def(cfg.BackupPrefix, "ROS-Backup-")
+	cfg.BackupInterval = def(cfg.BackupInterval, "3d")
+	if cfg.BackupIncludeRSC == nil {
+		cfg.BackupIncludeRSC = BoolPtr(true)
+	}
+
+	if cfg.CFDDNSRecordV4 == nil {
+		cfg.CFDDNSRecordV4 = BoolPtr(true)
+	}
+	if cfg.CFDDNSRecordV6 == nil {
+		cfg.CFDDNSRecordV6 = BoolPtr(true)
+	}
+	cfg.CFDDNSTitle = def(cfg.CFDDNSTitle, "[RouterOS]")
+	if cfg.CFDDNSTTL <= 0 {
+		cfg.CFDDNSTTL = 300
+	}
+	cfg.CFDDNSV4CacheList = def(cfg.CFDDNSV4CacheList, "pub_ip_cf")
+	cfg.CFDDNSV6CacheList = def(cfg.CFDDNSV6CacheList, "pub_ipv6_cf")
+	cfg.CFDDNSFastInterval = def(cfg.CFDDNSFastInterval, "2m")
+	cfg.CFDDNSSyncInterval = def(cfg.CFDDNSSyncInterval, "1d")
 	return cfg
 }
 
@@ -416,12 +466,32 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(v6Block)
 	}
 
-	// 8. 管理员账号
+	// 8. 自动备份 (可选)
+	if cfg.EnableBackup {
+		backupBlock, err := buildBackupBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 8. 自动备份 (Backup + Scheduler) ===\n")
+		b.WriteString(backupBlock)
+	}
+
+	// 9. Cloudflare DDNS (可选)
+	if cfg.EnableCFDDNS {
+		cfBlock, err := buildCFDDNSBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 9. Cloudflare DDNS (双栈 + 兜底校准) ===\n")
+		b.WriteString(cfBlock)
+	}
+
+	// 10. 管理员账号
 	adminBlock, err := buildAdminBlock(cfg)
 	if err != nil {
 		return nil, err
 	}
-	b.WriteString("\n# === 8. 管理员账号 ===\n")
+	b.WriteString("\n# === 10. 管理员账号 ===\n")
 	b.WriteString(adminBlock)
 
 	b.WriteString("}\n")

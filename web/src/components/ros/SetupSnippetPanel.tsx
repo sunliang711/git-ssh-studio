@@ -15,6 +15,7 @@ import {
   IPv6Fields,
   ServicesFields,
 } from './SetupAdvancedFields';
+import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import { SNIPPET_MODULES } from './setupTypes';
 
 interface SetupSnippetPanelProps {
@@ -133,6 +134,8 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
           {activeMod === 'fasttrack' && <FastTrackFields cfg={cfg} />}
           {activeMod === 'ipv6' && <IPv6Fields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
+          {activeMod === 'backup' && <BackupFields cfg={cfg} onChange={onChange} />}
+          {activeMod === 'cf_ddns' && <CFDDNSFields cfg={cfg} onChange={onChange} />}
 
           {/* Module-specific runtime safety toggles */}
           <div className="flex flex-wrap gap-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
@@ -189,7 +192,9 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               activeMod === 'services' ||
               activeMod === 'firewall' ||
               activeMod === 'fasttrack' ||
-              activeMod === 'ipv6') && (
+              activeMod === 'ipv6' ||
+              activeMod === 'backup' ||
+              activeMod === 'cf_ddns') && (
               <label className="flex cursor-pointer items-center gap-2 text-slate-300">
                 <input
                   type="checkbox"

@@ -144,12 +144,18 @@ func isSetupKey(key string) bool {
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
-		"dnsServer", "brName", "poolName", "leaseTime", "wanPort", "wanEthName",
+		"dnsServer", "dnsCacheSize", "brName", "poolName", "leaseTime", "wanPort", "wanEthName",
 		"wanMode", "pppoeName",
 		"enableFirewall", "lanListName", "enableDDNS", "enableUPnPDrop",
 		"enableFastTrack",
 		"enableIPv6", "ipv6PoolName", "ipv6PrefixLength", "ipv6Interface",
-		"ipv6NDMTU", "ipv6NDAdvertiseDNS", "ipv6EnableFirewall", "ipv6DropNonLAN":
+		"ipv6NDMTU", "ipv6NDAdvertiseDNS", "ipv6EnableFirewall", "ipv6DropNonLAN",
+		"enableBackup", "backupEmailTo", "backupPrefix", "backupInterval",
+		"backupEncrypt", "backupPassword", "backupIncludeRSC",
+		"enableCFDDNS", "cfDdnsZoneId", "cfDdnsToken", "cfDdnsDomain",
+		"cfDdnsRecordV4", "cfDdnsRecordV6", "cfDdnsEmailTo", "cfDdnsTitle",
+		"cfDdnsTTL", "cfDdnsProxied", "cfDdnsV4Interface", "cfDdnsV6Interface",
+		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsFastInterval", "cfDdnsSyncInterval":
 		return true
 	default:
 		return false
@@ -239,6 +245,8 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.DisableDefaultAdmin = BoolPtr(b)
 	case "dnsServer":
 		cfg.DNSServer = val
+	case "dnsCacheSize":
+		cfg.DNSCacheSize = val
 	case "brName":
 		cfg.BrName = val
 	case "poolName":
@@ -329,6 +337,86 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 			return err
 		}
 		cfg.IPv6DropNonLAN = BoolPtr(b)
+	case "enableBackup":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableBackup = b
+	case "backupEmailTo":
+		cfg.BackupEmailTo = val
+	case "backupPrefix":
+		cfg.BackupPrefix = val
+	case "backupInterval":
+		cfg.BackupInterval = val
+	case "backupEncrypt":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.BackupEncrypt = b
+	case "backupPassword":
+		cfg.BackupPassword = val
+	case "backupIncludeRSC":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.BackupIncludeRSC = BoolPtr(b)
+	case "enableCFDDNS":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableCFDDNS = b
+	case "cfDdnsZoneId":
+		cfg.CFDDNSZoneID = val
+	case "cfDdnsToken":
+		cfg.CFDDNSToken = val
+	case "cfDdnsDomain":
+		cfg.CFDDNSDomain = val
+	case "cfDdnsRecordV4":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.CFDDNSRecordV4 = BoolPtr(b)
+	case "cfDdnsRecordV6":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.CFDDNSRecordV6 = BoolPtr(b)
+	case "cfDdnsEmailTo":
+		cfg.CFDDNSMailTo = val
+	case "cfDdnsTitle":
+		cfg.CFDDNSTitle = val
+	case "cfDdnsTTL":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 cfDdnsTTL 需要整数，收到 %q", val)
+			}
+			cfg.CFDDNSTTL = n
+		}
+	case "cfDdnsProxied":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.CFDDNSProxied = b
+	case "cfDdnsV4Interface":
+		cfg.CFDDNSV4Interface = val
+	case "cfDdnsV6Interface":
+		cfg.CFDDNSV6Interface = val
+	case "cfDdnsV4CacheList":
+		cfg.CFDDNSV4CacheList = val
+	case "cfDdnsV6CacheList":
+		cfg.CFDDNSV6CacheList = val
+	case "cfDdnsFastInterval":
+		cfg.CFDDNSFastInterval = val
+	case "cfDdnsSyncInterval":
+		cfg.CFDDNSSyncInterval = val
 	}
 	return nil
 }

@@ -108,6 +108,7 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	fs.StringVar(&overrides.AdminUser, "admin-user", "", "admin username")
 	fs.StringVar(&overrides.AdminUserPassword, "admin-user-password", "", "admin password")
 	fs.StringVar(&overrides.DNSServer, "dns-server", "", "DNS servers")
+	fs.StringVar(&overrides.DNSCacheSize, "dns-cache-size", "", "DNS cache size (default 10M -> 10240KiB)")
 	fs.StringVar(&overrides.BrName, "br-name", "", "bridge name")
 	fs.StringVar(&overrides.PoolName, "pool-name", "", "DHCP pool name")
 	fs.StringVar(&overrides.PPPoEName, "pppoe-name", "", "PPPoE interface name")
@@ -142,6 +143,7 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	envCfg := ros.SetupConfig{
 		Subnet:            os.Getenv("subnet"),
 		DNSServer:         os.Getenv("dnsServer"),
+		DNSCacheSize:      os.Getenv("dnsCacheSize"),
 		WanMode:           os.Getenv("wanMode"),
 		SSHPort:           os.Getenv("sshPort"),
 		WWWPort:           os.Getenv("wwwPort"),
@@ -258,6 +260,7 @@ func mergeThree(envCfg, fileCfg, flagCfg ros.SetupConfig) ros.SetupConfig {
 	return ros.SetupConfig{
 		Subnet:              pickStr(envCfg.Subnet, fileCfg.Subnet, flagCfg.Subnet),
 		DNSServer:           pickStr(envCfg.DNSServer, fileCfg.DNSServer, flagCfg.DNSServer),
+		DNSCacheSize:        pickStr(envCfg.DNSCacheSize, fileCfg.DNSCacheSize, flagCfg.DNSCacheSize),
 		BrName:              pickStr(envCfg.BrName, fileCfg.BrName, flagCfg.BrName),
 		PoolName:            pickStr(envCfg.PoolName, fileCfg.PoolName, flagCfg.PoolName),
 		LeaseTime:           pickStr(envCfg.LeaseTime, fileCfg.LeaseTime, flagCfg.LeaseTime),
@@ -390,6 +393,7 @@ func printROSSetupHelp(w io.Writer, p *paths.Paths) {
   -c, --config FILE            指定配置文件
   --subnet CIDR                内网网段 (默认 10.1.0.0/24)
   --dns-server SERVERS         DNS 服务器 (默认 223.5.5.5,119.29.29.29)
+  --dns-cache-size SIZE        DNS 缓存大小 (默认 10M，自动换算为 10240KiB)
   --wan-mode MODE              外网接入方式: pppoe 或 dhcp (默认 pppoe)
   --wan-port N                 WAN 物理口序号 (默认 1)
   --ssh-port PORT              SSH 端口 (默认 20000)

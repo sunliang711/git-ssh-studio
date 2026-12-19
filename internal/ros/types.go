@@ -41,18 +41,29 @@ const (
 	ModuleFastTrack = "fasttrack"
 	ModuleIPv6      = "ipv6"
 	ModuleEmail     = "email"
+	ModuleBackup    = "backup"
+	ModuleCFDDNS    = "cf_ddns"
 )
+
+// ExtraServiceConfig configures one optional/legacy RouterOS /ip service entry.
+type ExtraServiceConfig struct {
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	Port    string `json:"port,omitempty"`
+	LanOnly *bool  `json:"lan_only,omitempty"`
+}
 
 // SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
 type SetupConfig struct {
 	// 基础 · 内网与 DHCP
-	Subnet     string `json:"subnet"`
-	DNSServer  string `json:"dns_server"`
-	BrName     string `json:"br_name"`
-	PoolName   string `json:"pool_name"`
-	LeaseTime  string `json:"lease_time,omitempty"`
-	WanPort    int    `json:"wan_port,omitempty"`
-	WanEthName string `json:"wan_eth_name,omitempty"`
+	Subnet       string `json:"subnet"`
+	DNSServer    string `json:"dns_server"`
+	DNSCacheSize string `json:"dns_cache_size,omitempty"`
+	BrName       string `json:"br_name"`
+	PoolName     string `json:"pool_name"`
+	LeaseTime    string `json:"lease_time,omitempty"`
+	WanPort      int    `json:"wan_port,omitempty"`
+	WanEthName   string `json:"wan_eth_name,omitempty"`
 
 	// 基础 · 外网接入 (WAN)
 	WanMode       string `json:"wan_mode,omitempty"` // "pppoe" (default) | "dhcp"
@@ -66,14 +77,15 @@ type SetupConfig struct {
 	DisableDefaultAdmin *bool  `json:"disable_default_admin,omitempty"`
 
 	// 高级 · 常见服务端口与访问策略
-	EnableServices    *bool  `json:"enable_services,omitempty"`
-	SSHPort           string `json:"ssh_port"`
-	WWWPort           string `json:"www_port"`
-	WinboxPort        string `json:"winbox_port"`
-	SSHLanOnly        *bool  `json:"ssh_lan_only,omitempty"`
-	WWWLanOnly        *bool  `json:"www_lan_only,omitempty"`
-	WinboxLanOnly     *bool  `json:"winbox_lan_only,omitempty"`
-	DisableLegacySvcs *bool  `json:"disable_legacy_svcs,omitempty"`
+	EnableServices    *bool                `json:"enable_services,omitempty"`
+	SSHPort           string               `json:"ssh_port"`
+	WWWPort           string               `json:"www_port"`
+	WinboxPort        string               `json:"winbox_port"`
+	SSHLanOnly        *bool                `json:"ssh_lan_only,omitempty"`
+	WWWLanOnly        *bool                `json:"www_lan_only,omitempty"`
+	WinboxLanOnly     *bool                `json:"winbox_lan_only,omitempty"`
+	DisableLegacySvcs *bool                `json:"disable_legacy_svcs,omitempty"`
+	ExtraServices     []ExtraServiceConfig `json:"extra_services,omitempty"`
 
 	// 高级 · IPv4 基础防火墙 & IP Cloud DDNS
 	EnableFirewall *bool  `json:"enable_firewall,omitempty"`
@@ -101,6 +113,33 @@ type SetupConfig struct {
 	EmailTLS      string `json:"email_tls,omitempty"`
 	EmailUser     string `json:"email_user"`
 	EmailPassword string `json:"email_password"`
+
+	// 高级 · 自动备份 (Backup + Scheduler)
+	EnableBackup     bool   `json:"enable_backup,omitempty"`
+	BackupEmailTo    string `json:"backup_email_to,omitempty"`
+	BackupPrefix     string `json:"backup_prefix,omitempty"`
+	BackupInterval   string `json:"backup_interval,omitempty"`
+	BackupEncrypt    bool   `json:"backup_encrypt,omitempty"`
+	BackupPassword   string `json:"backup_password,omitempty"`
+	BackupIncludeRSC *bool  `json:"backup_include_rsc,omitempty"`
+
+	// 高级 · Cloudflare DDNS (A/AAAA 双栈 + 兜底校准)
+	EnableCFDDNS       bool   `json:"enable_cf_ddns,omitempty"`
+	CFDDNSZoneID       string `json:"cf_ddns_zone_id,omitempty"`
+	CFDDNSToken        string `json:"cf_ddns_token,omitempty"`
+	CFDDNSDomain       string `json:"cf_ddns_domain,omitempty"`
+	CFDDNSRecordV4     *bool  `json:"cf_ddns_record_v4,omitempty"`
+	CFDDNSRecordV6     *bool  `json:"cf_ddns_record_v6,omitempty"`
+	CFDDNSMailTo       string `json:"cf_ddns_email_to,omitempty"`
+	CFDDNSTitle        string `json:"cf_ddns_title,omitempty"`
+	CFDDNSTTL          int    `json:"cf_ddns_ttl,omitempty"`
+	CFDDNSProxied      bool   `json:"cf_ddns_proxied,omitempty"`
+	CFDDNSV4Interface  string `json:"cf_ddns_v4_interface,omitempty"`
+	CFDDNSV6Interface  string `json:"cf_ddns_v6_interface,omitempty"`
+	CFDDNSV4CacheList  string `json:"cf_ddns_v4_cache_list,omitempty"`
+	CFDDNSV6CacheList  string `json:"cf_ddns_v6_cache_list,omitempty"`
+	CFDDNSFastInterval string `json:"cf_ddns_fast_interval,omitempty"`
+	CFDDNSSyncInterval string `json:"cf_ddns_sync_interval,omitempty"`
 }
 
 // SetupSnippetOptions controls standalone RouterOS command snippet generation for a single module.

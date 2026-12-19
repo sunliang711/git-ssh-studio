@@ -289,11 +289,21 @@ export type ROSSetupModule =
   | 'firewall'
   | 'fasttrack'
   | 'ipv6'
-  | 'email';
+  | 'email'
+  | 'backup'
+  | 'cf_ddns';
+
+export interface ROSExtraServiceConfig {
+  name: 'telnet' | 'ftp' | 'api' | 'api-ssl' | 'reverse-proxy';
+  enabled: boolean;
+  port?: string;
+  lan_only?: boolean;
+}
 
 export interface ROSSetupConfig {
   subnet: string;
   dns_server: string;
+  dns_cache_size?: string;
   br_name: string;
   pool_name: string;
   lease_time?: string;
@@ -317,6 +327,7 @@ export interface ROSSetupConfig {
   www_lan_only?: boolean;
   winbox_lan_only?: boolean;
   disable_legacy_svcs?: boolean;
+  extra_services?: ROSExtraServiceConfig[];
 
   enable_firewall?: boolean;
   lan_list_name?: string;
@@ -340,6 +351,31 @@ export interface ROSSetupConfig {
   email_tls?: string;
   email_user: string;
   email_password: string;
+
+  enable_backup?: boolean;
+  backup_email_to?: string;
+  backup_prefix?: string;
+  backup_interval?: string;
+  backup_encrypt?: boolean;
+  backup_password?: string;
+  backup_include_rsc?: boolean;
+
+  enable_cf_ddns?: boolean;
+  cf_ddns_zone_id?: string;
+  cf_ddns_token?: string;
+  cf_ddns_domain?: string;
+  cf_ddns_record_v4?: boolean;
+  cf_ddns_record_v6?: boolean;
+  cf_ddns_email_to?: string;
+  cf_ddns_title?: string;
+  cf_ddns_ttl?: number;
+  cf_ddns_proxied?: boolean;
+  cf_ddns_v4_interface?: string;
+  cf_ddns_v6_interface?: string;
+  cf_ddns_v4_cache_list?: string;
+  cf_ddns_v6_cache_list?: string;
+  cf_ddns_fast_interval?: string;
+  cf_ddns_sync_interval?: string;
 }
 
 export interface ROSSetupSnippetOptions {

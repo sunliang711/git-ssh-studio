@@ -461,3 +461,153 @@ wwwLanOnly=true
 		}
 	}
 }
+
+func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
+	// 1. DNS cache-size normalization prevents RouterOS treating "10M" as 10,000,000 KiB.
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"", "10240KiB"},
+		{"10M", "10240KiB"},
+		{"10MiB", "10240KiB"},
+		{"4mb", "4096KiB"},
+		{"2048KiB", "2048KiB"},
+		{"4096", "4096KiB"},
+	} {
+		got, err := normalizeDNSCacheSize(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("normalizeDNSCacheSize(%q) = (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+		}
+	}
+	if _, err := normalizeDNSCacheSize("100K"); err == nil {
+		t.Fatalf("expected <512KiB to fail")
+	}
+
+	// Default full script emits cache-size=10240KiB.
+	wanRes, err := GenerateSetupSnippet(SetupConfig{WanMode: WanModeDHCP}, SetupSnippetOptions{Module: ModuleWAN})
+	if err != nil {
+		t.Fatalf("wan snippet failed: %v", err)
+	}
+	if !strings.Contains(wanRes.Script, `cache-size=10240KiB`) {
+		t.Fatalf("expected default cache-size=10240KiB:\n%s", wanRes.Script)
+	}
+
+	// 2. Per-service customization when disable_legacy_svcs=false.
+	svcRes, err := GenerateSetupSnippet(SetupConfig{
+		SSHPort:           "20000",
+		WWWPort:           "8000",
+		WinboxPort:        "8291",
+		DisableLegacySvcs: BoolPtr(false),
+		ExtraServices: []ExtraServiceConfig{
+			{Name: "telnet", Enabled: false},
+			{Name: "ftp", Enabled: true, Port: "2121", LanOnly: BoolPtr(true)},
+			{Name: "api", Enabled: true, Port: "8788", LanOnly: BoolPtr(false)},
+			{Name: "api-ssl", Enabled: false},
+			{Name: "reverse-proxy", Enabled: true, Port: "4443", LanOnly: BoolPtr(false)},
+		},
+	}, SetupSnippetOptions{
+		Module:          ModuleServices,
+		CleanupExisting: true,
+		PlaceBeforeZero: true,
+	})
+	if err != nil {
+		t.Fatalf("custom services snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`allow ftp port from lan" dst-port=2121 in-interface-list="LAN"`,
+		`allow api port" dst-port=8788 protocol=tcp`,
+		`allow reverse-proxy port" dst-port=4443 protocol=tcp`,
+		`/ip service disable [find name="telnet"]`,
+		`/ip service set [find name="ftp"] disabled=no port=2121`,
+		`/ip service set [find name="api"] disabled=no port=8788`,
+		`/ip service disable [find name="api-ssl"]`,
+		`/ip service set [find name="reverse-proxy"] disabled=no port=4443`,
+	} {
+		if !strings.Contains(svcRes.Script, want) {
+			t.Fatalf("custom services snippet missing %q:\n%s", want, svcRes.Script)
+		}
+	}
+
+	// 3. Backup snippet with encryption + .rsc export.
+	bakRes, err := GenerateSetupSnippet(SetupConfig{
+		BackupEmailTo:    "ops@example.com",
+		BackupPrefix:     "Home-ROS-",
+		BackupInterval:   "7d",
+		BackupEncrypt:    true,
+		BackupPassword:   `bk"p$1`,
+		BackupIncludeRSC: BoolPtr(true),
+	}, SetupSnippetOptions{
+		Module:          ModuleBackup,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("backup snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`/system scheduler remove [find name="ros-backup"]`,
+		`/system script remove [find name="ros-backup"]`,
+		`/system script add name="ros-backup"`,
+		`/export show-sensitive file=\$backupName`,
+		`interval=7d`,
+	} {
+		if !strings.Contains(bakRes.Script, want) {
+			t.Fatalf("backup snippet missing %q:\n%s", want, bakRes.Script)
+		}
+	}
+
+	// 4. Cloudflare DDNS dual-stack snippet with placeholder credentials.
+	cfRes, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:      WanModePPPoE,
+		PPPoEName:    "pppoe-out1",
+		BrName:       "br-lan",
+		CFDDNSDomain: "home.example.com",
+		CFDDNSMailTo: "ops@example.com",
+		CFDDNSTTL:    300,
+	}, SetupSnippetOptions{
+		Module:          ModuleCFDDNS,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("cf_ddns snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`name="cf-ddns-env"`,
+		`name="init-ddns-cf-vars"`,
+		`name="ddns-cf4-fast"`,
+		`name="ddns-cf4-sync"`,
+		`name="ddns-cf6-fast"`,
+		`name="ddns-cf6-sync"`,
+		`name="ddns-cf-fast" interval=2m`,
+		`name="ddns-cf-sync" interval=1d`,
+		`<YOUR_ZONE_ID>`,
+		`<YOUR_CF_API_TOKEN>`,
+	} {
+		if !strings.Contains(cfRes.Script, want) {
+			t.Fatalf("cf_ddns snippet missing %q:\n%s", want, cfRes.Script)
+		}
+	}
+	if len(cfRes.Warnings) < 3 {
+		t.Fatalf("expected placeholder credential warning, got: %+v", cfRes.Warnings)
+	}
+
+	// 5. ParseConfig accepts new keys in strict mode.
+	rawConf := `subnet=10.1.0.0/24
+dnsCacheSize=10M
+enableBackup=true
+backupEmailTo=ops@example.com
+backupInterval=5d
+backupIncludeRSC=true
+enableCFDDNS=true
+cfDdnsDomain=home.example.com
+cfDdnsTTL=1
+cfDdnsProxied=true
+`
+	parsed, err := ParseConfig(rawConf, true)
+	if err != nil {
+		t.Fatalf("ParseConfig strict failed for new keys: %v", err)
+	}
+	if parsed.Setup.DNSCacheSize != "10M" || !parsed.Setup.EnableBackup || !parsed.Setup.EnableCFDDNS || parsed.Setup.CFDDNSTTL != 1 || !parsed.Setup.CFDDNSProxied {
+		t.Fatalf("unexpected parsed config: %+v", parsed.Setup)
+	}
+}

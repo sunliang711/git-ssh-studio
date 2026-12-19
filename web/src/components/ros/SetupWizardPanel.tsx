@@ -20,6 +20,7 @@ import {
   IPv6Fields,
   ServicesFields,
 } from './SetupAdvancedFields';
+import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import {
   effectiveIPv6Interface,
   effectiveWanEthName,
@@ -130,9 +131,25 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
     if (targetStep === 2) {
       if (!cfg.admin_user_password) return '请先填写管理员密码';
     }
-    if (targetStep === 3 && cfg.enable_email) {
-      if (!cfg.email_host.trim() || !cfg.email_user.trim() || !cfg.email_password) {
+    if (targetStep === 3) {
+      if (cfg.enable_email && (!cfg.email_host.trim() || !cfg.email_user.trim() || !cfg.email_password)) {
         return '已开启 Email 通知，请补全 SMTP 服务器、发件邮箱和授权码';
+      }
+      if (cfg.enable_backup) {
+        if (!(cfg.backup_email_to || '').trim() && !cfg.email_user.trim()) {
+          return '已开启自动备份，请填写备份收件邮箱或发件邮箱';
+        }
+        if (cfg.backup_encrypt && !cfg.backup_password) {
+          return '已开启 .backup 加密，请填写备份加密密码';
+        }
+      }
+      if (cfg.enable_cf_ddns) {
+        if (!(cfg.cf_ddns_domain || '').trim()) {
+          return '已开启 Cloudflare DDNS，请填写完整域名';
+        }
+        if (cfg.cf_ddns_record_v4 === false && cfg.cf_ddns_record_v6 === false) {
+          return 'Cloudflare DDNS 至少需启用 IPv4 (A) 或 IPv6 (AAAA) 之一';
+        }
       }
     }
     return null;
@@ -178,6 +195,8 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   if (cfg.enable_fasttrack !== false) enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
   if (cfg.enable_ipv6) enabledAdvancedTags.push(`IPv6 (${effectiveIPv6Interface(cfg)} → ${cfg.ipv6_pool_name || 'v6Pool'}/${cfg.ipv6_prefix_length || 64})`);
   if (cfg.enable_email) enabledAdvancedTags.push(`Email (${cfg.email_host})`);
+  if (cfg.enable_backup) enabledAdvancedTags.push(`自动备份 (每 ${cfg.backup_interval || '3d'}${cfg.backup_include_rsc !== false ? ', .backup+.rsc' : ''})`);
+  if (cfg.enable_cf_ddns) enabledAdvancedTags.push(`CF DDNS (${cfg.cf_ddns_domain || '未填域名'})`);
 
   return (
     <div className="space-y-5">
@@ -314,6 +333,24 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
             >
               <EmailFields cfg={cfg} onChange={onChange} />
             </AdvancedToggleCard>
+
+            <AdvancedToggleCard
+              title="自动备份（Backup + Scheduler）"
+              desc="定期保存 .backup（可选加密与附带 .rsc 文本配置），邮件发送后自动清理临时文件"
+              enabled={Boolean(cfg.enable_backup)}
+              onToggle={(v) => onChange({ enable_backup: v })}
+            >
+              <BackupFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
+
+            <AdvancedToggleCard
+              title="Cloudflare DDNS（A/AAAA 双栈 + 兜底校准）"
+              desc="凭据通过 cf-ddns-env 与全局变量分离；快检走本地 address-list 缓存，每日直查 CF API 校准"
+              enabled={Boolean(cfg.enable_cf_ddns)}
+              onToggle={(v) => onChange({ enable_cf_ddns: v })}
+            >
+              <CFDDNSFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
           </div>
         )}
 
@@ -369,6 +406,10 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                     {wanMode === 'dhcp'
                       ? `DHCP 客户端 (${effectiveWanEthName(cfg)})`
                       : `PPPoE (${cfg.pppoe_name} @ ${effectiveWanEthName(cfg)}, 账号 ${cfg.pppoe_user || '未填'})`}
+                  </div>
+                  <div>
+                    <span className="text-slate-500">DNS / 缓存: </span>
+                    {cfg.dns_server} ({cfg.dns_cache_size || '10M'})
                   </div>
                   <div>
                     <span className="text-slate-500">管理员账号: </span>

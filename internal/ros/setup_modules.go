@@ -2,8 +2,55 @@ package ros
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+var legacyServiceNames = []string{"telnet", "ftp", "api", "api-ssl", "reverse-proxy"}
+
+// normalizeDNSCacheSize converts human-friendly sizes (e.g. "10M", "10MB", "10MiB", "4096K")
+// into RouterOS KiB syntax so "10M" becomes "10240KiB" instead of 10,000,000 KiB.
+func normalizeDNSCacheSize(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "10240KiB", nil
+	}
+	upper := strings.ToUpper(s)
+	var mult int64 = 1
+	var numStr string
+	switch {
+	case strings.HasSuffix(upper, "MIB"):
+		mult = 1024
+		numStr = strings.TrimSpace(upper[:len(upper)-3])
+	case strings.HasSuffix(upper, "MB"):
+		mult = 1024
+		numStr = strings.TrimSpace(upper[:len(upper)-2])
+	case strings.HasSuffix(upper, "M"):
+		mult = 1024
+		numStr = strings.TrimSpace(upper[:len(upper)-1])
+	case strings.HasSuffix(upper, "KIB"):
+		mult = 1
+		numStr = strings.TrimSpace(upper[:len(upper)-3])
+	case strings.HasSuffix(upper, "KB"):
+		mult = 1
+		numStr = strings.TrimSpace(upper[:len(upper)-2])
+	case strings.HasSuffix(upper, "K"):
+		mult = 1
+		numStr = strings.TrimSpace(upper[:len(upper)-1])
+	default:
+		mult = 1
+		numStr = upper
+	}
+	n, err := strconv.ParseInt(numStr, 10, 64)
+	if err != nil || n <= 0 {
+		return "", fmt.Errorf("无效的 dnsCacheSize %q，示例: 10M、4096KiB", raw)
+	}
+	kib := n * mult
+	if kib < 512 {
+		return "", fmt.Errorf("dnsCacheSize 至少需要 512KiB: %q", raw)
+	}
+	return fmt.Sprintf("%dKiB", kib), nil
+}
 
 var badIPv6Entries = []struct {
 	address string
@@ -114,7 +161,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		b.WriteString(lanListBlock + "\n")
 		if opts.CleanupExisting {
 			b.WriteString("# 先清理旧的管理端口放行规则\n")
-			b.WriteString(`/ip firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox) port"]` + "\n\n")
+			b.WriteString(`/ip firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n\n")
 		}
 		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero)
 		if err != nil {
@@ -240,6 +287,43 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			Warnings: []string{
 				"粘贴完成后可用 `/tool e-mail send to=\"your@mail.com\" subject=\"ROS Test\" body=\"ok\"` 验证发送。",
 			},
+		}, nil
+
+	case ModuleBackup:
+		script, err := buildBackupBlock(cfg, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		warnings := []string{
+			"运行前请确保路由器已配置好 `/tool e-mail` SMTP 参数。",
+		}
+		if BoolOr(cfg.BackupIncludeRSC, true) {
+			warnings = append(warnings, "已开启同时导出 .rsc 文本配置（含 show-sensitive），请注意妥善保管备份邮件。")
+		}
+		return &SetupSnippetResult{
+			Module:   ModuleBackup,
+			Title:    "自动备份 (Backup + Scheduler)",
+			Script:   strings.TrimSpace(script) + "\n",
+			Warnings: warnings,
+		}, nil
+
+	case ModuleCFDDNS:
+		script, err := buildCFDDNSBlock(cfg, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		warnings := []string{
+			"凭据已通过 cf-ddns-env 脚本与 init-ddns-cf-vars 开机任务注入全局变量，与业务逻辑分离。",
+			"包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API）。",
+		}
+		if strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "" {
+			warnings = append(warnings, "Zone ID 或 API Token 当前留空，脚本内已使用占位符，请在粘贴后编辑 cf-ddns-env 填入真实凭据。")
+		}
+		return &SetupSnippetResult{
+			Module:   ModuleCFDDNS,
+			Title:    "Cloudflare DDNS (双栈 + 兜底校准)",
+			Script:   strings.TrimSpace(script) + "\n",
+			Warnings: warnings,
 		}, nil
 
 	default:
@@ -400,8 +484,21 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
 		b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
 	}
-	fmt.Fprintf(&b, "/ip dns set servers=%s allow-remote-requests=yes\n", cfg.DNSServer)
+	dnsCacheSize, err := normalizeDNSCacheSize(cfg.DNSCacheSize)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, "/ip dns set servers=%s allow-remote-requests=yes cache-size=%s\n", cfg.DNSServer, dnsCacheSize)
 	return b.String(), nil
+}
+
+func isAllowedLegacyService(name string) bool {
+	for _, n := range legacyServiceNames {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
 func buildServicesConfigBlock(cfg SetupConfig) (string, error) {
@@ -419,14 +516,54 @@ func buildServicesConfigBlock(cfg SetupConfig) (string, error) {
 	}
 
 	var b strings.Builder
-	if BoolOr(cfg.DisableLegacySvcs, true) {
-		b.WriteString("/ip service disable telnet,ftp,api,api-ssl\n")
-		b.WriteString(`/ip service disable [find name="reverse-proxy"]` + "\n")
+	disableAll := BoolOr(cfg.DisableLegacySvcs, true)
+	if len(cfg.ExtraServices) == 0 {
+		if disableAll {
+			b.WriteString("/ip service disable telnet,ftp,api,api-ssl\n")
+			b.WriteString(`/ip service disable [find name="reverse-proxy"]` + "\n")
+		}
+	} else {
+		for _, svc := range cfg.ExtraServices {
+			name := strings.ToLower(strings.TrimSpace(svc.Name))
+			if !isAllowedLegacyService(name) {
+				return "", fmt.Errorf("不支持的额外服务名: %q", svc.Name)
+			}
+			if disableAll || !svc.Enabled {
+				fmt.Fprintf(&b, "/ip service disable [find name=%q]\n", name)
+				continue
+			}
+			port := strings.TrimSpace(svc.Port)
+			if port != "" {
+				if err := validatePort(name+"Port", port); err != nil {
+					return "", err
+				}
+				fmt.Fprintf(&b, "/ip service set [find name=%q] disabled=no port=%s\n", name, port)
+			} else {
+				fmt.Fprintf(&b, "/ip service set [find name=%q] disabled=no\n", name)
+			}
+		}
 	}
 	fmt.Fprintf(&b, "/ip service set ssh port=%s\n", cfg.SSHPort)
 	fmt.Fprintf(&b, "/ip service set www port=%s\n", cfg.WWWPort)
 	fmt.Fprintf(&b, "/ip service set winbox port=%s\n", cfg.WinboxPort)
 	return b.String(), nil
+}
+
+func defaultLegacyServicePort(name string) string {
+	switch name {
+	case "telnet":
+		return "23"
+	case "ftp":
+		return "21"
+	case "api":
+		return "8728"
+	case "api-ssl":
+		return "8729"
+	case "reverse-proxy":
+		return "443"
+	default:
+		return ""
+	}
 }
 
 func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, error) {
@@ -452,30 +589,57 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 			svcName, port, extra)
 	}
 
-	sshLan := BoolOr(cfg.SSHLanOnly, true)
-	wwwLan := BoolOr(cfg.WWWLanOnly, true)
-	winboxLan := BoolOr(cfg.WinboxLanOnly, false)
+	type svcRule struct {
+		name    string
+		port    string
+		lanOnly bool
+	}
+	rules := []svcRule{
+		{"ssh", cfg.SSHPort, BoolOr(cfg.SSHLanOnly, true)},
+		{"www", cfg.WWWPort, BoolOr(cfg.WWWLanOnly, true)},
+		{"winbox", cfg.WinboxPort, BoolOr(cfg.WinboxLanOnly, false)},
+	}
+	if !BoolOr(cfg.DisableLegacySvcs, true) {
+		for _, svc := range cfg.ExtraServices {
+			name := strings.ToLower(strings.TrimSpace(svc.Name))
+			if !isAllowedLegacyService(name) {
+				return "", fmt.Errorf("不支持的额外服务名: %q", svc.Name)
+			}
+			if !svc.Enabled {
+				continue
+			}
+			port := strings.TrimSpace(svc.Port)
+			if port == "" {
+				port = defaultLegacyServicePort(name)
+			} else if err := validatePort(name+"Port", port); err != nil {
+				return "", err
+			}
+			if port != "" {
+				rules = append(rules, svcRule{name, port, BoolOr(svc.LanOnly, true)})
+			}
+		}
+	}
 
 	var b strings.Builder
 	if placeBeforeZero {
 		b.WriteString("{\n")
 		b.WriteString("  :local inFirst [/ip firewall filter find chain=input dynamic=no]\n")
 		b.WriteString("  :if ([:len $inFirst] > 0) do={\n")
-		b.WriteString("    " + ruleLine("ssh", cfg.SSHPort, sshLan, " place-before=($inFirst->0)") + "\n")
-		b.WriteString("    " + ruleLine("www", cfg.WWWPort, wwwLan, " place-before=($inFirst->0)") + "\n")
-		b.WriteString("    " + ruleLine("winbox", cfg.WinboxPort, winboxLan, " place-before=($inFirst->0)") + "\n")
+		for _, r := range rules {
+			b.WriteString("    " + ruleLine(r.name, r.port, r.lanOnly, " place-before=($inFirst->0)") + "\n")
+		}
 		b.WriteString("  } else={\n")
-		b.WriteString("    " + ruleLine("ssh", cfg.SSHPort, sshLan, "") + "\n")
-		b.WriteString("    " + ruleLine("www", cfg.WWWPort, wwwLan, "") + "\n")
-		b.WriteString("    " + ruleLine("winbox", cfg.WinboxPort, winboxLan, "") + "\n")
+		for _, r := range rules {
+			b.WriteString("    " + ruleLine(r.name, r.port, r.lanOnly, "") + "\n")
+		}
 		b.WriteString("  }\n")
 		b.WriteString("}\n")
 		return b.String(), nil
 	}
 
-	b.WriteString(ruleLine("ssh", cfg.SSHPort, sshLan, "") + "\n")
-	b.WriteString(ruleLine("www", cfg.WWWPort, wwwLan, "") + "\n")
-	b.WriteString(ruleLine("winbox", cfg.WinboxPort, winboxLan, "") + "\n")
+	for _, r := range rules {
+		b.WriteString(ruleLine(r.name, r.port, r.lanOnly, "") + "\n")
+	}
 	return b.String(), nil
 }
 
@@ -530,7 +694,7 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 	}
 	if cleanupExisting {
 		fmt.Fprintf(&b, "/ip firewall address-list remove [find list=%s]\n", qLanList)
-		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|allow (ssh|www|winbox) port|drop other traffic)"]` + "\n")
+		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
 	}
 
 	fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)

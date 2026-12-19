@@ -1,8 +1,22 @@
-import type { ROSNetworkCalc, ROSSetupConfig, ROSSetupModule } from '../../types/api';
+import type {
+  ROSExtraServiceConfig,
+  ROSNetworkCalc,
+  ROSSetupConfig,
+  ROSSetupModule,
+} from '../../types/api';
+
+export const DEFAULT_EXTRA_SERVICES: ROSExtraServiceConfig[] = [
+  { name: 'telnet', enabled: false, port: '23', lan_only: true },
+  { name: 'ftp', enabled: false, port: '21', lan_only: true },
+  { name: 'api', enabled: false, port: '8728', lan_only: true },
+  { name: 'api-ssl', enabled: false, port: '8729', lan_only: true },
+  { name: 'reverse-proxy', enabled: false, port: '443', lan_only: true },
+];
 
 export const defaultSetupConfig: ROSSetupConfig = {
   subnet: '10.1.0.0/24',
   dns_server: '223.5.5.5,119.29.29.29',
+  dns_cache_size: '10M',
   br_name: 'br-lan',
   pool_name: 'dhcpPool1',
   lease_time: '7d',
@@ -49,6 +63,31 @@ export const defaultSetupConfig: ROSSetupConfig = {
   email_tls: '',
   email_user: '',
   email_password: '',
+
+  enable_backup: false,
+  backup_email_to: '',
+  backup_prefix: 'ROS-Backup-',
+  backup_interval: '3d',
+  backup_encrypt: false,
+  backup_password: '',
+  backup_include_rsc: true,
+
+  enable_cf_ddns: false,
+  cf_ddns_zone_id: '',
+  cf_ddns_token: '',
+  cf_ddns_domain: '',
+  cf_ddns_record_v4: true,
+  cf_ddns_record_v6: true,
+  cf_ddns_email_to: '',
+  cf_ddns_title: '[RouterOS]',
+  cf_ddns_ttl: 300,
+  cf_ddns_proxied: false,
+  cf_ddns_v4_interface: '',
+  cf_ddns_v6_interface: '',
+  cf_ddns_v4_cache_list: 'pub_ip_cf',
+  cf_ddns_v6_cache_list: 'pub_ipv6_cf',
+  cf_ddns_fast_interval: '2m',
+  cf_ddns_sync_interval: '1d',
 };
 
 export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null): ROSSetupConfig {
@@ -137,6 +176,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     '# --- 基础 · 内网与 DHCP ---',
     `subnet=${cfg.subnet}`,
     `dnsServer=${cfg.dns_server}`,
+    `dnsCacheSize=${cfg.dns_cache_size || '10M'}`,
     `brName=${cfg.br_name}`,
     `poolName=${cfg.pool_name}`,
     `leaseTime=${cfg.lease_time || '7d'}`,
@@ -207,6 +247,33 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `emailUser=${cfg.email_user}`,
     secretLine('emailPassword', cfg.email_password),
     '',
+    '# --- 高级 · 自动备份 ---',
+    `enableBackup=${Boolean(cfg.enable_backup)}`,
+    `backupEmailTo=${cfg.backup_email_to || ''}`,
+    `backupPrefix=${cfg.backup_prefix || 'ROS-Backup-'}`,
+    `backupInterval=${cfg.backup_interval || '3d'}`,
+    `backupEncrypt=${Boolean(cfg.backup_encrypt)}`,
+    secretLine('backupPassword', cfg.backup_password || ''),
+    `backupIncludeRSC=${cfg.backup_include_rsc !== false}`,
+    '',
+    '# --- 高级 · Cloudflare DDNS ---',
+    `enableCFDDNS=${Boolean(cfg.enable_cf_ddns)}`,
+    `cfDdnsZoneId=${cfg.cf_ddns_zone_id || ''}`,
+    secretLine('cfDdnsToken', cfg.cf_ddns_token || ''),
+    `cfDdnsDomain=${cfg.cf_ddns_domain || ''}`,
+    `cfDdnsRecordV4=${cfg.cf_ddns_record_v4 !== false}`,
+    `cfDdnsRecordV6=${cfg.cf_ddns_record_v6 !== false}`,
+    `cfDdnsEmailTo=${cfg.cf_ddns_email_to || ''}`,
+    `cfDdnsTitle=${cfg.cf_ddns_title || '[RouterOS]'}`,
+    `cfDdnsTTL=${cfg.cf_ddns_ttl || 300}`,
+    `cfDdnsProxied=${Boolean(cfg.cf_ddns_proxied)}`,
+    `cfDdnsV4Interface=${cfg.cf_ddns_v4_interface || ''}`,
+    `cfDdnsV6Interface=${cfg.cf_ddns_v6_interface || ''}`,
+    `cfDdnsV4CacheList=${cfg.cf_ddns_v4_cache_list || 'pub_ip_cf'}`,
+    `cfDdnsV6CacheList=${cfg.cf_ddns_v6_cache_list || 'pub_ipv6_cf'}`,
+    `cfDdnsFastInterval=${cfg.cf_ddns_fast_interval || '2m'}`,
+    `cfDdnsSyncInterval=${cfg.cf_ddns_sync_interval || '1d'}`,
+    '',
   );
   return lines.join('\n');
 }
@@ -227,4 +294,6 @@ export const SNIPPET_MODULES: SnippetModuleMeta[] = [
   { id: 'fasttrack', group: 'advanced', title: 'FastTrack 加速', subtitle: 'IPv4 / IPv6 转发加速（支持安全置顶）' },
   { id: 'ipv6', group: 'advanced', title: 'IPv6 (PD + 防火墙)', subtitle: 'DHCPv6 前缀委派、SLAAC 与防火墙' },
   { id: 'email', group: 'advanced', title: 'Email 邮件通知', subtitle: 'SMTP 服务器、端口、TLS 与发件账号' },
+  { id: 'backup', group: 'advanced', title: '自动备份', subtitle: '定期生成 .backup / .rsc 并邮件发送' },
+  { id: 'cf_ddns', group: 'advanced', title: 'Cloudflare DDNS', subtitle: 'A/AAAA 双栈快检与每日兜底校准' },
 ];

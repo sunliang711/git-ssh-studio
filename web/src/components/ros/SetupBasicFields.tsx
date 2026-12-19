@@ -18,7 +18,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
           <input
@@ -27,7 +27,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
             placeholder="10.1.0.0/24"
             className={inputCls}
           />
-          <p className="mt-1 text-[11px] text-slate-500">路由器管理 IP 将使用网段首个可用地址，其余分给 DHCP</p>
+          <p className="mt-1 text-[11px] text-slate-500">首个可用地址作管理 IP，其余分给 DHCP</p>
         </div>
         <div>
           <label className="text-xs text-slate-300">DNS 服务器 (逗号分隔)</label>
@@ -37,7 +37,17 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
             placeholder="223.5.5.5,119.29.29.29"
             className={inputCls}
           />
-          <p className="mt-1 text-[11px] text-slate-500">下发给 DHCP 客户端，同时设为路由器上游 DNS</p>
+          <p className="mt-1 text-[11px] text-slate-500">下发给 DHCP 客户端并设为上游 DNS</p>
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
+          <input
+            value={cfg.dns_cache_size || '10M'}
+            onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+            placeholder="10M"
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">默认 10M（脚本自动换算为 10240KiB）</p>
         </div>
       </div>
 
@@ -218,13 +228,13 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
       )}
 
       {snippetMode && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="text-xs text-slate-300">目标路由器 WAN 物理口名</label>
             <input
               value={cfg.wan_eth_name || ''}
               onChange={(e) => onChange({ wan_eth_name: e.target.value })}
-              placeholder={`留空默认 ${defaultWanEth}（如运行中路由可填 ether1）`}
+              placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
               className={inputCls}
             />
           </div>
@@ -234,6 +244,15 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
               value={cfg.dns_server}
               onChange={(e) => onChange({ dns_server: e.target.value })}
               placeholder="223.5.5.5,119.29.29.29"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
+            <input
+              value={cfg.dns_cache_size || '10M'}
+              onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+              placeholder="10M"
               className={inputCls}
             />
           </div>
