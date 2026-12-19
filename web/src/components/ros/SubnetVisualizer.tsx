@@ -58,9 +58,25 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
       rawEnd !== null && rawEnd >= hostMinInt && rawEnd <= hostMaxInt && rawEnd >= sInt
         ? rawEnd
         : parseIPv4ToUint32(eStr || '') ?? hostMaxInt;
+    const netStr = uint32ToIPv4(netInt);
+    const inputNetPrefix = cfg.subnet.trim().split('/')[0] || '';
+    const nonCanonical = inputNetPrefix !== '' && inputNetPrefix !== netStr;
+    // Compute a safe suggested start/end (for placeholders & hints).
+    let safeStart = hostMinInt;
+    let safeEnd = hostMaxInt;
+    if (routerInt === safeStart) safeStart++;
+    else if (routerInt === safeEnd) safeEnd--;
+    if (gwInt === safeStart) safeStart++;
+    else if (gwInt === safeEnd) safeEnd--;
     return {
       hostMin: raw.calc.host_min,
       hostMax: raw.calc.host_max,
+      netStr,
+      dhcpNetwork: raw.calc.dhcp_network,
+      nonCanonical,
+      usableCount: hostMaxInt - hostMinInt + 1,
+      safeStartStr: uint32ToIPv4(safeStart),
+      safeEndStr: uint32ToIPv4(safeEnd),
       hostMinInt,
       hostMaxInt,
       netInt,
@@ -240,8 +256,22 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               />
             </div>
           ) : (
-            <div className="text-[11px] text-slate-500">
-              当前网段较大（/{baseBounds.ones}），请直接通过下方输入框指定 DHCP 起止地址。
+            <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-300">
+              当前网段较大（<code className="text-sky-300">/{baseBounds.ones}</code>，可用{' '}
+              <code className="text-slate-100">{baseBounds.hostMin}–{baseBounds.hostMax}</code>，共{' '}
+              {baseBounds.usableCount} 个主机地址），滑块已隐藏。请直接在下方输入起止 IP（示例：
+              <code className="text-sky-300">
+                {uint32ToIPv4((baseBounds.netInt + 100) >>> 0)}
+              </code>{' '}
+              ~{' '}
+              <code className="text-sky-300">{baseBounds.safeEndStr}</code>
+              ，或留空使用最大范围）。
+              {baseBounds.nonCanonical && (
+                <span className="mt-1 block text-amber-300">
+                  提示：你输入的 <code className="font-mono">{cfg.subnet.trim()}</code> 对应规范网段为{' '}
+                  <code className="font-mono">{baseBounds.dhcpNetwork}</code>。
+                </span>
+              )}
             </div>
           )}
 
@@ -268,38 +298,49 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               </span>
             </div>
 
-            {baseBounds.canSlide && (
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => applyPoolPreset('full')}
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
+              >
+                全段可用
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPoolPreset('100-max')}
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
+              >
+                .100–末尾
+              </button>
+              {baseBounds.canSlide && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => applyPoolPreset('100-199')}
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
+                  >
+                    .100–.199
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPoolPreset('10-199')}
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
+                  >
+                    .10–.199
+                  </button>
+                </>
+              )}
+              {(cfg.dhcp_pool_start?.trim() || cfg.dhcp_pool_end?.trim()) && (
                 <button
                   type="button"
-                  onClick={() => applyPoolPreset('full')}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
+                  onClick={() => onChange({ dhcp_pool_start: '', dhcp_pool_end: '' })}
+                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-400 hover:border-amber-500/60 hover:text-amber-300"
                 >
-                  全段可用
+                  恢复自动
                 </button>
-                <button
-                  type="button"
-                  onClick={() => applyPoolPreset('100-199')}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
-                >
-                  .100–.199
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPoolPreset('100-max')}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
-                >
-                  .100–末尾
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPoolPreset('10-199')}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300 hover:border-sky-500/60 hover:text-sky-200"
-                >
-                  .10–.199
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -311,18 +352,31 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
           <input
             value={cfg.dhcp_pool_start || ''}
             onChange={(e) => onChange({ dhcp_pool_start: e.target.value })}
-            placeholder="留空自动"
+            placeholder={baseBounds ? `例：${baseBounds.safeStartStr}` : '留空自动'}
             className={inputCls}
           />
+          {baseBounds && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              范围须在 {baseBounds.hostMin}–{baseBounds.hostMax} 内（留空自动）
+            </p>
+          )}
         </div>
         <div>
           <label className="text-xs text-slate-300">DHCP 结束 IP（可选）</label>
           <input
             value={cfg.dhcp_pool_end || ''}
             onChange={(e) => onChange({ dhcp_pool_end: e.target.value })}
-            placeholder="留空自动"
+            placeholder={baseBounds ? `例：${baseBounds.safeEndStr}` : '留空自动'}
             className={inputCls}
           />
+          {baseBounds && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              不能包含管理 IP ({uint32ToIPv4(baseBounds.routerInt)})
+              {baseBounds.gwInt !== baseBounds.routerInt
+                ? ` 或网关 (${uint32ToIPv4(baseBounds.gwInt)})`
+                : ''}
+            </p>
+          )}
         </div>
         <div>
           <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
