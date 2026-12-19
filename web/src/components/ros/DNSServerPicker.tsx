@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, X } from 'lucide-react';
 
 interface DNSProvider {
   name: string;
@@ -54,6 +54,7 @@ export const DNSServerPicker: React.FC<DNSServerPickerProps> = ({
   onChange,
   compact = false,
 }) => {
+  const [expanded, setExpanded] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [errMsg, setErrMsg] = useState('');
 
@@ -90,86 +91,100 @@ export const DNSServerPicker: React.FC<DNSServerPickerProps> = ({
 
   return (
     <div className="space-y-2.5">
-      {/* Selected chips */}
-      <div className="flex min-h-[34px] flex-wrap items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1.5">
-        {selected.length === 0 ? (
-          <span className="text-[11px] text-slate-500">请从下方选择或添加自定义 DNS</span>
-        ) : (
-          selected.map((ip) => {
-            const label = IP_TO_PROVIDER.get(ip);
-            return (
-              <span
-                key={ip}
-                className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-200"
-              >
-                {ip}
-                {label && <span className="font-sans text-[10px] text-slate-400">({label})</span>}
-                <button
-                  type="button"
-                  onClick={() => toggleIP(ip)}
-                  className="ml-0.5 text-slate-400 hover:text-rose-300"
-                  title={`移除 ${ip}`}
+      {/* Selected chips + toggle button */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 px-2.5 py-1.5">
+        <div className="flex min-h-[22px] flex-1 flex-wrap items-center gap-1.5">
+          {selected.length === 0 ? (
+            <span className="text-[11px] text-slate-500">未选择 DNS，点击右侧展开选择或添加</span>
+          ) : (
+            selected.map((ip) => {
+              const label = IP_TO_PROVIDER.get(ip);
+              return (
+                <span
+                  key={ip}
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-200"
                 >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            );
-          })
-        )}
-      </div>
-
-      {/* Provider presets */}
-      <div className="flex flex-wrap gap-1.5">
-        {DNS_PROVIDERS.map((provider) =>
-          provider.servers.map((ip) => {
-            const active = selected.includes(ip);
-            return (
-              <button
-                key={ip}
-                type="button"
-                onClick={() => toggleIP(ip)}
-                className={`rounded-md border px-2 py-1 text-[11px] transition ${
-                  active
-                    ? 'border-sky-500/70 bg-sky-500/20 text-sky-200'
-                    : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:text-slate-100'
-                }`}
-              >
-                <span>{provider.name}</span>
-                {!compact && <span className="ml-1 font-mono text-[10px] opacity-75">{ip}</span>}
-              </button>
-            );
-          }),
-        )}
-      </div>
-
-      {/* Add custom DNS */}
-      <div className="flex gap-2">
-        <input
-          value={customInput}
-          onChange={(e) => {
-            setCustomInput(e.target.value);
-            if (errMsg) setErrMsg('');
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleAddCustom();
-            }
-          }}
-          placeholder="添加自定义 DNS（如 10.1.1.2，支持逗号分隔多个）"
-          className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-        />
+                  {ip}
+                  {label && <span className="font-sans text-[10px] text-slate-400">({label})</span>}
+                  <button
+                    type="button"
+                    onClick={() => toggleIP(ip)}
+                    className="ml-0.5 text-slate-400 hover:text-rose-300"
+                    title={`移除 ${ip}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })
+          )}
+        </div>
         <button
           type="button"
-          onClick={handleAddCustom}
-          disabled={!customInput.trim()}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+          onClick={() => setExpanded((v) => !v)}
+          className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300 hover:border-slate-600 hover:text-slate-100"
         >
-          <Plus className="h-3.5 w-3.5" />
-          添加
+          <span>{expanded ? '收起' : '选择 / 添加 DNS'}</span>
+          {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
         </button>
       </div>
-      {errMsg && <p className="text-[11px] text-rose-300">{errMsg}</p>}
+
+      {expanded && (
+        <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+          {/* Provider presets */}
+          <div className="flex flex-wrap gap-1.5">
+            {DNS_PROVIDERS.map((provider) =>
+              provider.servers.map((ip) => {
+                const active = selected.includes(ip);
+                return (
+                  <button
+                    key={ip}
+                    type="button"
+                    onClick={() => toggleIP(ip)}
+                    className={`rounded-md border px-2 py-1 text-[11px] transition ${
+                      active
+                        ? 'border-sky-500/70 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-600 hover:text-slate-100'
+                    }`}
+                  >
+                    <span>{provider.name}</span>
+                    {!compact && <span className="ml-1 font-mono text-[10px] opacity-75">{ip}</span>}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+
+          {/* Add custom DNS */}
+          <div className="flex gap-2">
+            <input
+              value={customInput}
+              onChange={(e) => {
+                setCustomInput(e.target.value);
+                if (errMsg) setErrMsg('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddCustom();
+                }
+              }}
+              placeholder="添加自定义 DNS（如 10.1.1.2，支持逗号分隔多个）"
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleAddCustom}
+              disabled={!customInput.trim()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              添加
+            </button>
+          </div>
+          {errMsg && <p className="text-[11px] text-rose-300">{errMsg}</p>}
+        </div>
+      )}
     </div>
   );
 };

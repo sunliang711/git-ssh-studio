@@ -25,6 +25,13 @@ function rowPrefixLabel(ipInt: number): string {
 }
 
 export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChange }) => {
+  const hasCustomDHCP = Boolean(
+    cfg.dhcp_pool_start?.trim() ||
+      cfg.dhcp_pool_end?.trim() ||
+      cfg.router_ip?.trim() ||
+      cfg.dhcp_gateway?.trim(),
+  );
+  const [expanded, setExpanded] = useState(hasCustomDHCP);
   const [showCustomGw, setShowCustomGw] = useState(Boolean(cfg.dhcp_gateway?.trim()));
   const [showCustomRouterIP, setShowCustomRouterIP] = useState(false);
 
@@ -81,6 +88,8 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
     else if (routerInt === safeEnd) safeEnd--;
     if (gwInt === safeStart) safeStart++;
     else if (gwInt === safeEnd) safeEnd--;
+    const maxPoolCount = Math.max(0, safeEnd - safeStart + 1);
+    const maxPoolRange = `${uint32ToIPv4(safeStart)}-${uint32ToIPv4(safeEnd)}`;
 
     const block24Count = Math.max(1, Math.ceil(total / 256));
     const isSingle = block24Count === 1;
@@ -93,6 +102,8 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
       dhcpNetwork: raw.calc.dhcp_network,
       nonCanonical,
       usableCount: hostMaxInt - hostMinInt + 1,
+      maxPoolRange,
+      maxPoolCount,
       safeStartStr: uint32ToIPv4(safeStart),
       safeEndStr: uint32ToIPv4(safeEnd),
       hostMinInt,
@@ -228,14 +239,17 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
         : 'custom';
 
   const dhcpCount = baseBounds ? Math.max(0, baseBounds.eInt - baseBounds.sInt + 1) : 0;
+  const isPoolCustomized = Boolean(
+    preview.calc && baseBounds && preview.calc.dhcp_range !== baseBounds.maxPoolRange,
+  );
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
-      {/* Top summary row */}
+      {/* Top summary row: clearly distinguish max usable pool vs current actual DHCP pool */}
       {preview.calc ? (
-        <div className="grid gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 font-mono text-xs sm:grid-cols-3">
+        <div className="grid gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 font-mono text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <span className="text-slate-400">路由器管理 IP: </span>
+            <span className="text-slate-400">管理 IP: </span>
             <span className="text-emerald-300">{preview.calc.admin_ip}</span>
           </div>
           <div>
@@ -245,9 +259,18 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
             </span>
           </div>
           <div>
-            <span className="text-slate-400">DHCP 池: </span>
-            <span className="text-sky-300">{preview.calc.dhcp_range}</span>
-            <span className="ml-1 text-[10px] text-slate-400">({dhcpCount} 个)</span>
+            <span className="text-slate-400">最大可用池: </span>
+            <span className="text-slate-200">{baseBounds?.maxPoolRange || preview.calc.dhcp_range}</span>
+            <span className="ml-1 text-[10px] text-slate-400">({baseBounds?.maxPoolCount ?? dhcpCount} 个)</span>
+          </div>
+          <div>
+            <span className="text-slate-400">当前实际值: </span>
+            <span className={isPoolCustomized ? 'text-sky-300' : 'text-emerald-300'}>
+              {preview.calc.dhcp_range}
+            </span>
+            <span className="ml-1 text-[10px] text-slate-400">
+              ({dhcpCount} 个{isPoolCustomized ? ' · 已自定义' : ' · 同最大'})
+            </span>
           </div>
         </div>
       ) : (
@@ -265,6 +288,25 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
         </div>
       )}
 
+      {/* Collapsible custom DHCP & IP planning panel (default collapsed unless customized) */}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between rounded-lg border border-slate-800 bg-slate-900/50 px-3 py-2 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-slate-100"
+      >
+        <span>
+          自定义 DHCP 池范围与管理 IP / 网关（可视化拖动 · 租期 {cfg.lease_time || '1d'}）
+          {hasCustomDHCP && (
+            <span className="ml-2 rounded border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-normal text-sky-300">
+              已自定义
+            </span>
+          )}
+        </span>
+        {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+      </button>
+
+      {expanded && (
+        <div className="space-y-3 pt-1">
       {/* Visual bar(s) + global dual range slider */}
       {baseBounds && (
         <div className="space-y-2 pt-1">
@@ -618,6 +660,8 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
           </div>
         )}
       </div>
+        </div>
+      )}
     </div>
   );
 };
