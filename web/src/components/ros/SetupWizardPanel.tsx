@@ -396,10 +396,16 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                     ))}
                   </div>
                 )}
-                {cfg.enable_services !== false && !cfg.www_lan_only && (
+                {cfg.enable_services !== false && cfg.www_lan_only === false && (
                   <div className="flex items-start gap-1.5 pt-1 text-[11px] text-amber-300">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     Web 管理端口 ({cfg.www_port}) 当前允许公网访问；如只需内网管理，可在第 4 步勾选「仅允许内网 LAN」。
+                  </div>
+                )}
+                {cfg.enable_services !== false && !cfg.winbox_lan_only && (
+                  <div className="flex items-start gap-1.5 pt-1 text-[11px] text-amber-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    Winbox 管理端口 ({cfg.winbox_port}) 当前允许公网访问；如只需内网管理，可在第 4 步勾选「仅允许内网 LAN」。
                   </div>
                 )}
               </div>

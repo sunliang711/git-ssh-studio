@@ -13,7 +13,7 @@ interface FieldsProps {
 const inputCls =
   'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
 
-export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -47,7 +47,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMo
           <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
             <input
               type="checkbox"
-              checked={Boolean(cfg.www_lan_only)}
+              checked={cfg.www_lan_only !== false}
               onChange={(e) => onChange({ www_lan_only: e.target.checked })}
               className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
             />
@@ -66,7 +66,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMo
           <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
             <input
               type="checkbox"
-              checked={cfg.winbox_lan_only !== false}
+              checked={Boolean(cfg.winbox_lan_only)}
               onChange={(e) => onChange({ winbox_lan_only: e.target.checked })}
               className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
             />
@@ -83,20 +83,8 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMo
             onChange={(e) => onChange({ disable_legacy_svcs: e.target.checked })}
             className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
           />
-          禁用不常用服务（telnet, ftp, api, api-ssl）
+          禁用不常用服务（telnet, ftp, api, api-ssl, reverse-proxy）
         </label>
-
-        {snippetMode && (
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400">LAN 地址列表名:</span>
-            <input
-              value={cfg.lan_list_name || 'lan'}
-              onChange={(e) => onChange({ lan_list_name: e.target.value })}
-              placeholder="lan"
-              className="w-28 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100"
-            />
-          </div>
-        )}
       </div>
     </div>
   );
@@ -283,7 +271,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <div>
             <div className="font-medium text-slate-200">拦截来自非 LAN 口的主动入站 IPv6 流量（推荐）</div>
             <div className="mt-0.5 text-[11px] text-slate-400">
-              在 input 与 forward 链末尾添加 <code className="text-slate-300">action=drop in-interface=!&quot;{cfg.br_name || 'br-lan'}&quot;</code>，防止内网设备直接裸露公网 IPv6。
+              在 input 与 forward 链末尾添加 <code className="text-slate-300">action=drop in-interface-list=!&quot;LAN&quot;</code>，防止内网设备直接裸露公网 IPv6。
             </div>
           </div>
         </label>

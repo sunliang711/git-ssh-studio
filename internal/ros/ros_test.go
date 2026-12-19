@@ -120,8 +120,14 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `/tool e-mail set from="ops@example.com"`) {
 		t.Fatalf("expected email setup:\n%s", res.Script)
 	}
-	if !strings.Contains(res.Script, `/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface="pppoe-out1" protocol=tcp tcp-flags=syn tcp-mss=1453-65535`) {
-		t.Fatalf("expected pppoe MSS clamp rule:\n%s", res.Script)
+	if !strings.Contains(res.Script, `/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535`) {
+		t.Fatalf("expected pppoe MSS clamp rule using WAN interface-list:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow www port from lan" dst-port=8000 in-interface-list="LAN" protocol=tcp`) {
+		t.Fatalf("expected www (8000) to be LAN-only by default:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 protocol=tcp`) {
+		t.Fatalf("expected winbox (8291) to allow WAN access by default:\n%s", res.Script)
 	}
 	if !strings.Contains(res.Script, `/ip service disable [find name="reverse-proxy"]`) {
 		t.Fatalf("expected reverse-proxy disable rule:\n%s", res.Script)
@@ -235,7 +241,11 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		`:local wanPort 2`,
 		`/ip dhcp-client remove [find interface="ether2.wan"]`,
 		`/ip dhcp-client add interface="ether2.wan" disabled=no add-default-route=yes use-peer-dns=no`,
-		`/ip firewall nat add chain=srcnat action=masquerade out-interface="ether2.wan"`,
+		`/interface list find name="LAN"`,
+		`/interface list member add list="LAN" interface="br-lan"`,
+		`/interface list find name="WAN"`,
+		`/interface list member add list="WAN" interface="ether2.wan"`,
+		`/ip firewall nat add chain=srcnat action=masquerade out-interface-list="WAN"`,
 		`/ip service set winbox port=8291`,
 		`/tool e-mail set from="bot@163.com" user="bot@163.com" password="authcode" server="smtp.163.com" port=465 tls=yes`,
 		`/ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related`,
@@ -244,7 +254,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		`/ipv6 address add comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
 		`/ipv6 nd set [ find default=yes ] interface="br-lan" advertise-dns=yes`,
 		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related`,
-		`in-interface=!"br-lan"`,
+		`in-interface-list=!"LAN"`,
 	}
 	for _, want := range checks {
 		if !strings.Contains(res.Script, want) {
@@ -260,8 +270,8 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 	if strings.Contains(res.Script, "clamp-to-pmtu") {
 		t.Fatalf("DHCP WAN mode should not emit PPPoE MSS clamp rule:\n%s", res.Script)
 	}
-	if !strings.Contains(res.Script, `in-interface="ether2.wan"`) {
-		t.Fatalf("DHCP WAN mode should drop non-dstnat forward from ether2.wan:\n%s", res.Script)
+	if !strings.Contains(res.Script, `in-interface-list="WAN"`) {
+		t.Fatalf("DHCP WAN mode should drop non-dstnat forward from WAN interface-list:\n%s", res.Script)
 	}
 }
 
@@ -411,7 +421,9 @@ wwwLanOnly=true
 	}
 	for _, want := range []string{
 		`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface="pppoe-out1"]`,
+		`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface-list="WAN"]`,
 		`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]`,
+		`/interface list member remove [find list="WAN" interface="pppoe-out1"]`,
 		`/interface pppoe-client remove [find name="pppoe-out1"]`,
 	} {
 		if !strings.Contains(wanClean.Script, want) {
@@ -419,9 +431,10 @@ wwwLanOnly=true
 		}
 	}
 	natRmIdx := strings.Index(wanClean.Script, `/ip firewall nat remove`)
+	memberRmIdx := strings.Index(wanClean.Script, `/interface list member remove`)
 	pppoeRmIdx := strings.Index(wanClean.Script, `/interface pppoe-client remove`)
-	if natRmIdx > pppoeRmIdx {
-		t.Fatalf("wan cleanup must remove NAT before removing pppoe-client interface:\n%s", wanClean.Script)
+	if natRmIdx > pppoeRmIdx || memberRmIdx > pppoeRmIdx {
+		t.Fatalf("wan cleanup must remove NAT and WAN list member before removing pppoe-client interface:\n%s", wanClean.Script)
 	}
 
 	fwClean, err := GenerateSetupSnippet(SetupConfig{

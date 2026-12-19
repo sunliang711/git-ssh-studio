@@ -36,8 +36,8 @@ sshPort=20000
 wwwPort=8000
 winboxPort=8291
 sshLanOnly=true
-wwwLanOnly=false
-winboxLanOnly=true
+wwwLanOnly=true
+winboxLanOnly=false
 disableLegacySvcs=true
 
 # --- 高级 · 基础防火墙与 DDNS ---
@@ -189,10 +189,10 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 		cfg.SSHLanOnly = BoolPtr(true)
 	}
 	if cfg.WWWLanOnly == nil {
-		cfg.WWWLanOnly = BoolPtr(false)
+		cfg.WWWLanOnly = BoolPtr(true)
 	}
 	if cfg.WinboxLanOnly == nil {
-		cfg.WinboxLanOnly = BoolPtr(true)
+		cfg.WinboxLanOnly = BoolPtr(false)
 	}
 	if cfg.DisableLegacySvcs == nil {
 		cfg.DisableLegacySvcs = BoolPtr(true)
