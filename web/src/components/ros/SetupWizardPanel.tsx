@@ -391,7 +391,12 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
               title="Email 邮件通知"
               desc="配置 /tool e-mail 的 SMTP 服务器、端口/TLS 与发件账号"
               enabled={Boolean(cfg.enable_email)}
-              onToggle={(v) => onChange({ enable_email: v })}
+              onToggle={(v) => {
+                onChange({ enable_email: v });
+                if (!v && cfg.enable_backup) {
+                  onNotify('error', '「自动备份」依赖 Email 发送备份文件，关闭后备份将无法发出');
+                }
+              }}
             >
               <EmailFields cfg={cfg} onChange={onChange} />
             </AdvancedToggleCard>
@@ -400,8 +405,22 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
               title="自动备份（Backup + Scheduler）"
               desc="定期保存 .backup（可选加密与附带 .rsc 文本配置），邮件发送后自动清理临时文件"
               enabled={Boolean(cfg.enable_backup)}
-              onToggle={(v) => onChange({ enable_backup: v })}
+              badge="依赖 Email"
+              onToggle={(v) => {
+                if (v && !cfg.enable_email) {
+                  onChange({ enable_backup: true, enable_email: true });
+                  onNotify('ok', '自动备份依赖邮件发送，已同步开启「Email 邮件通知」');
+                } else {
+                  onChange({ enable_backup: v });
+                }
+              }}
             >
+              {!cfg.enable_email && (
+                <div className="mb-3 flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>当前未开启「Email 邮件通知」，备份脚本发不出邮件且会清理本地临时文件。</span>
+                </div>
+              )}
               <BackupFields cfg={cfg} onChange={onChange} />
             </AdvancedToggleCard>
 
