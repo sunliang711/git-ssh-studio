@@ -408,6 +408,8 @@ export interface ROSSetupConfig {
   cf_ddns_v6_interface?: string;
   cf_ddns_v4_cache_list?: string;
   cf_ddns_v6_cache_list?: string;
+  cf_ddns_sync_pub_ip?: boolean;
+  cf_ddns_v4_pub_list?: string;
   cf_ddns_fast_interval?: string;
   cf_ddns_sync_interval?: string;
 }

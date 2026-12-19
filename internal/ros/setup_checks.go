@@ -145,6 +145,19 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	if cfg.EnableCFDDNS && (strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "") {
 		warnings = append(warnings, "Cloudflare DDNS 的 Zone ID 或 API Token 当前留空，脚本内已使用占位符，生效前请在路由器上编辑 cf-ddns-env。")
 	}
+	if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSRecordV4, true) && BoolOr(cfg.CFDDNSSyncPubIP, true) {
+		v4Pub := strings.TrimSpace(cfg.CFDDNSV4PubList)
+		if v4Pub == "" {
+			v4Pub = "pub_ip"
+		}
+		v4Cache := strings.TrimSpace(cfg.CFDDNSV4CacheList)
+		if v4Cache == "" {
+			v4Cache = "pub_ip_cf"
+		}
+		if v4Pub == v4Cache {
+			warnings = append(warnings, fmt.Sprintf("Cloudflare DDNS 的 IPv4 公网列表与缓存列表同名 (%s)，已自动跳过同步以免覆盖缓存比对。", v4Pub))
+		}
+	}
 	if BoolOr(cfg.EnableFirewall, true) && BoolOr(cfg.EnableUPnPDrop, true) && cfg.EnableUPnP && strings.TrimSpace(cfg.UPnPWhitelist) == "" {
 		warnings = append(warnings, "已开启 UPnP 与防火墙「限制非白名单 UPnP 请求」，但 upnplist 白名单为空，内网设备将无法发起 UPnP 映射。")
 	}

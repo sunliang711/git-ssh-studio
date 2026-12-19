@@ -243,6 +243,8 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		CFDDNSV6Interface:       pickStr(over.CFDDNSV6Interface, base.CFDDNSV6Interface),
 		CFDDNSV4CacheList:       pickStr(over.CFDDNSV4CacheList, base.CFDDNSV4CacheList),
 		CFDDNSV6CacheList:       pickStr(over.CFDDNSV6CacheList, base.CFDDNSV6CacheList),
+		CFDDNSSyncPubIP:         pickBoolPtr(over.CFDDNSSyncPubIP, base.CFDDNSSyncPubIP),
+		CFDDNSV4PubList:         pickStr(over.CFDDNSV4PubList, base.CFDDNSV4PubList),
 		CFDDNSFastInterval:      pickStr(over.CFDDNSFastInterval, base.CFDDNSFastInterval),
 		CFDDNSSyncInterval:      pickStr(over.CFDDNSSyncInterval, base.CFDDNSSyncInterval),
 	}

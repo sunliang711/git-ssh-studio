@@ -131,6 +131,9 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 		res.PortMapping.HairpinTag = unquoted
 	case "addressList":
 		res.PortMapping.AddressList = unquoted
+		if res.Setup.CFDDNSV4PubList == "" {
+			res.Setup.CFDDNSV4PubList = unquoted
+		}
 	default:
 		return fmt.Errorf("不支持的配置键: %s", key)
 	}
@@ -160,7 +163,7 @@ func isSetupKey(key string) bool {
 		"enableCFDDNS", "cfDdnsZoneId", "cfDdnsToken", "cfDdnsDomain",
 		"cfDdnsRecordV4", "cfDdnsRecordV6", "cfDdnsEmailTo", "cfDdnsTitle",
 		"cfDdnsTTL", "cfDdnsProxied", "cfDdnsV4Interface", "cfDdnsV6Interface",
-		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsFastInterval", "cfDdnsSyncInterval":
+		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsSyncPubIP", "cfDdnsV4PubList", "cfDdnsFastInterval", "cfDdnsSyncInterval":
 		return true
 	default:
 		return false
@@ -508,6 +511,14 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.CFDDNSV4CacheList = val
 	case "cfDdnsV6CacheList":
 		cfg.CFDDNSV6CacheList = val
+	case "cfDdnsSyncPubIP":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.CFDDNSSyncPubIP = BoolPtr(b)
+	case "cfDdnsV4PubList":
+		cfg.CFDDNSV4PubList = val
 	case "cfDdnsFastInterval":
 		cfg.CFDDNSFastInterval = val
 	case "cfDdnsSyncInterval":

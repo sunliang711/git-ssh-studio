@@ -125,6 +125,8 @@ cfDdnsProxied=false
 # cfDdnsV6Interface=
 cfDdnsV4CacheList=pub_ip_cf
 cfDdnsV6CacheList=pub_ipv6_cf
+cfDdnsSyncPubIP=true
+cfDdnsV4PubList=pub_ip
 cfDdnsFastInterval=2m
 cfDdnsSyncInterval=1d
 `
@@ -343,6 +345,10 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 	cfg.CFDDNSV4CacheList = def(cfg.CFDDNSV4CacheList, "pub_ip_cf")
 	cfg.CFDDNSV6CacheList = def(cfg.CFDDNSV6CacheList, "pub_ipv6_cf")
+	if cfg.CFDDNSSyncPubIP == nil {
+		cfg.CFDDNSSyncPubIP = BoolPtr(true)
+	}
+	cfg.CFDDNSV4PubList = def(cfg.CFDDNSV4PubList, "pub_ip")
 	cfg.CFDDNSFastInterval = def(cfg.CFDDNSFastInterval, "2m")
 	cfg.CFDDNSSyncInterval = def(cfg.CFDDNSSyncInterval, "1d")
 	return cfg

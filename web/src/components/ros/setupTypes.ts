@@ -125,6 +125,8 @@ export const defaultSetupConfig: ROSSetupConfig = {
   cf_ddns_v6_interface: '',
   cf_ddns_v4_cache_list: 'pub_ip_cf',
   cf_ddns_v6_cache_list: 'pub_ipv6_cf',
+  cf_ddns_sync_pub_ip: true,
+  cf_ddns_v4_pub_list: 'pub_ip',
   cf_ddns_fast_interval: '2m',
   cf_ddns_sync_interval: '1d',
 };
@@ -420,6 +422,8 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `cfDdnsV6Interface=${cfg.cf_ddns_v6_interface || ''}`,
     `cfDdnsV4CacheList=${cfg.cf_ddns_v4_cache_list || 'pub_ip_cf'}`,
     `cfDdnsV6CacheList=${cfg.cf_ddns_v6_cache_list || 'pub_ipv6_cf'}`,
+    `cfDdnsSyncPubIP=${cfg.cf_ddns_sync_pub_ip !== false}`,
+    `cfDdnsV4PubList=${cfg.cf_ddns_v4_pub_list || 'pub_ip'}`,
     `cfDdnsFastInterval=${cfg.cf_ddns_fast_interval || '2m'}`,
     `cfDdnsSyncInterval=${cfg.cf_ddns_sync_interval || '1d'}`,
     '',

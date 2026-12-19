@@ -1032,3 +1032,82 @@ func TestRouterIPGatewayPasswordWarningAndDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestCFDDNSSyncPubIP(t *testing.T) {
+	// 1. Default snippet syncs pub_ip before cache early return.
+	res, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:      WanModePPPoE,
+		PPPoEName:    "pppoe-out1",
+		BrName:       "br-lan",
+		CFDDNSDomain: "home.example.com",
+		CFDDNSZoneID: "zone123",
+		CFDDNSToken:  "tok123",
+	}, SetupSnippetOptions{Module: ModuleCFDDNS})
+	if err != nil {
+		t.Fatalf("cf_ddns snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`:local ipv4PubList \"pub_ip\"`,
+		`/ip firewall address-list find list=\$ipv4PubList`,
+		`/ip firewall address-list add list=\$ipv4PubList address=\$ipNew comment=\"Public IPv4\"`,
+		`/ip firewall address-list set \$pubItem address=\$ipNew`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("expected %q in cf_ddns script:\n%s", want, res.Script)
+		}
+	}
+	pubIdx := strings.Index(res.Script, `find list=\$ipv4PubList`)
+	earlyReturnIdx := strings.Index(res.Script, `:if (\$useCache && \$ipNew = \$ipOld)`)
+	if pubIdx < 0 || earlyReturnIdx < 0 || pubIdx > earlyReturnIdx {
+		t.Fatalf("pub_ip sync must run before cache early return (pub=%d, early=%d)", pubIdx, earlyReturnIdx)
+	}
+
+	// 2. Explicit disable sets ipv4PubList empty.
+	disabledRes, err := GenerateSetupSnippet(SetupConfig{
+		CFDDNSDomain:    "home.example.com",
+		CFDDNSSyncPubIP: BoolPtr(false),
+	}, SetupSnippetOptions{Module: ModuleCFDDNS})
+	if err != nil {
+		t.Fatalf("disabled sync cf_ddns failed: %v", err)
+	}
+	if !strings.Contains(disabledRes.Script, `:local ipv4PubList \"\"`) {
+		t.Fatalf("expected empty ipv4PubList when disabled:\n%s", disabledRes.Script)
+	}
+
+	// 3. Collision warning when v4Pub == v4Cache.
+	collRes, err := GenerateSetupSnippet(SetupConfig{
+		CFDDNSDomain:      "home.example.com",
+		CFDDNSZoneID:      "z",
+		CFDDNSToken:       "t",
+		CFDDNSV4PubList:   "pub_ip_cf",
+		CFDDNSV4CacheList: "pub_ip_cf",
+	}, SetupSnippetOptions{Module: ModuleCFDDNS})
+	if err != nil {
+		t.Fatalf("collision cf_ddns failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(collRes.Warnings, "\n"), "同名") {
+		t.Fatalf("expected same-name warning, got: %+v", collRes.Warnings)
+	}
+
+	// 4. ParseConfig inherits addressList into CFDDNSV4PubList unless overridden, and RenderUpdatedSetupConfig persists it.
+	parsedInherited, err := ParseConfig("addressList=wan_pub_ip\nenableCFDDNS=true\ncfDdnsDomain=home.example.com\n", false)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v", err)
+	}
+	if parsedInherited.Setup.CFDDNSV4PubList != "wan_pub_ip" {
+		t.Fatalf("CFDDNSV4PubList = %q, want wan_pub_ip", parsedInherited.Setup.CFDDNSV4PubList)
+	}
+
+	parsedExplicit, err := ParseConfig("addressList=wan_pub_ip\ncfDdnsSyncPubIP=false\ncfDdnsV4PubList=custom_pub\n", false)
+	if err != nil {
+		t.Fatalf("ParseConfig explicit failed: %v", err)
+	}
+	if parsedExplicit.Setup.CFDDNSV4PubList != "custom_pub" || BoolOr(parsedExplicit.Setup.CFDDNSSyncPubIP, true) {
+		t.Fatalf("unexpected explicit parsed fields: %+v", parsedExplicit.Setup)
+	}
+
+	rendered := RenderUpdatedSetupConfig("", parsedExplicit.Setup, true)
+	if !strings.Contains(rendered, "cfDdnsSyncPubIP=false") || !strings.Contains(rendered, "cfDdnsV4PubList=custom_pub") {
+		t.Fatalf("RenderUpdatedSetupConfig missing pub_ip fields:\n%s", rendered)
+	}
+}

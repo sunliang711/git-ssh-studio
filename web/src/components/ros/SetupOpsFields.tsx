@@ -195,6 +195,15 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
           开启 Cloudflare 代理（小黄云）
         </label>
+        <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+          <input
+            type="checkbox"
+            checked={cfg.cf_ddns_sync_pub_ip !== false}
+            onChange={(e) => onChange({ cf_ddns_sync_pub_ip: e.target.checked })}
+            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          同步公网 IPv4 列表（供端口映射使用）
+        </label>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -276,6 +285,23 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
       </div>
+
+      {cfg.cf_ddns_sync_pub_ip !== false && cfg.cf_ddns_record_v4 !== false && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="text-xs text-slate-300">IPv4 公网列表名 (端口映射)</label>
+            <input
+              value={cfg.cf_ddns_v4_pub_list || 'pub_ip'}
+              onChange={(e) => onChange({ cf_ddns_v4_pub_list: e.target.value })}
+              placeholder="pub_ip"
+              className={inputCls}
+            />
+          </div>
+          <div className="flex items-end pb-2 text-[11px] text-slate-400 sm:col-span-1 lg:col-span-3">
+            每次 IPv4 脚本取到 WAN IP 后按需创建/刷新该 address-list，避免端口映射因列表缺失或 IP 过期失效。
+          </div>
+        </div>
+      )}
     </div>
   );
 };

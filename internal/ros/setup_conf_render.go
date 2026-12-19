@@ -131,6 +131,8 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"cfDdnsV6Interface", cfg.CFDDNSV6Interface, cfg.CFDDNSV6Interface != ""},
 		{"cfDdnsV4CacheList", cfg.CFDDNSV4CacheList, true},
 		{"cfDdnsV6CacheList", cfg.CFDDNSV6CacheList, true},
+		{"cfDdnsSyncPubIP", boolStr(BoolOr(cfg.CFDDNSSyncPubIP, true)), true},
+		{"cfDdnsV4PubList", cfg.CFDDNSV4PubList, true},
 		{"cfDdnsFastInterval", cfg.CFDDNSFastInterval, true},
 		{"cfDdnsSyncInterval", cfg.CFDDNSSyncInterval, true},
 	}

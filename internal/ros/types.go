@@ -177,6 +177,8 @@ type SetupConfig struct {
 	CFDDNSV6Interface  string `json:"cf_ddns_v6_interface,omitempty"`
 	CFDDNSV4CacheList  string `json:"cf_ddns_v4_cache_list,omitempty"`
 	CFDDNSV6CacheList  string `json:"cf_ddns_v6_cache_list,omitempty"`
+	CFDDNSSyncPubIP    *bool  `json:"cf_ddns_sync_pub_ip,omitempty"`
+	CFDDNSV4PubList    string `json:"cf_ddns_v4_pub_list,omitempty"`
 	CFDDNSFastInterval string `json:"cf_ddns_fast_interval,omitempty"`
 	CFDDNSSyncInterval string `json:"cf_ddns_sync_interval,omitempty"`
 }

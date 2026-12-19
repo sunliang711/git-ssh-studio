@@ -191,6 +191,13 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	if v6Cache == "" {
 		v6Cache = "pub_ipv6_cf"
 	}
+	v4Pub := ""
+	if BoolOr(cfg.CFDDNSSyncPubIP, true) {
+		v4Pub = strings.TrimSpace(cfg.CFDDNSV4PubList)
+		if v4Pub == "" {
+			v4Pub = "pub_ip"
+		}
+	}
 	emailTo := strings.TrimSpace(cfg.CFDDNSMailTo)
 
 	qZoneID, err := QuoteROS(zoneID)
@@ -251,6 +258,7 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 			V6Iface:    v6Iface,
 			V4Cache:    v4Cache,
 			V6Cache:    v6Cache,
+			V4PubList:  v4Pub,
 		})
 		if err != nil {
 			return "", err
@@ -303,6 +311,7 @@ type cfDDNSScriptParams struct {
 	V6Iface    string
 	V4Cache    string
 	V6Cache    string
+	V4PubList  string
 }
 
 func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
@@ -334,6 +343,10 @@ func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	qV4Pub, err := QuoteROS(p.V4PubList)
+	if err != nil {
+		return "", err
+	}
 
 	proxiedStr := "false"
 	if p.Proxied {
@@ -355,6 +368,7 @@ func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
 :local ipv6Interface %s
 :local ipv4CacheList %s
 :local ipv6CacheList %s
+:local ipv4PubList %s
 
 :local envTokenItem [/system/script/environment find name="cfDdnsToken"]
 :local envZoneItem [/system/script/environment find name="cfDdnsZoneId"]
@@ -422,6 +436,18 @@ func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
 :if ([:len $ipNew] = 0) do={
   :log error ("CF DNS " . $ipVersion . ": IP is empty")
   :error "abort"
+}
+
+:if ($recordType = "A" && [:len $ipv4PubList] > 0 && $ipv4PubList != $ipv4CacheList) do={
+  :local pubItems [/ip firewall address-list find list=$ipv4PubList]
+  :if ([:len $pubItems] = 0) do={
+    /ip firewall address-list add list=$ipv4PubList address=$ipNew comment="Public IPv4"
+  } else={
+    :local pubItem ($pubItems->0)
+    :if ([:tostr [/ip firewall address-list get $pubItem address]] != $ipNew) do={
+      /ip firewall address-list set $pubItem address=$ipNew
+    }
+  }
 }
 
 :local cacheItem ""
@@ -511,5 +537,5 @@ func renderCFDDNSScript(p cfDDNSScriptParams) (string, error) {
   :log info ("CF DNS " . $ipVersion . ": " . $action . " " . $domain . " -> " . $ipNew)
   $sendMail $emailTo ($title . " " . $ipVersion . " DNS " . $action) ("Cloudflare " . $recordType . " " . $action . ":\nDomain: " . $domain . "\nOld: " . $oldShown . "\nNew: " . $ipNew)
 }
-`, p.RecordType, useCacheStr, qDomain, qEmailTo, qTitle, p.TTL, proxiedStr, qV4Iface, qV6Iface, qV4Cache, qV6Cache), nil
+`, p.RecordType, useCacheStr, qDomain, qEmailTo, qTitle, p.TTL, proxiedStr, qV4Iface, qV6Iface, qV4Cache, qV6Cache, qV4Pub), nil
 }

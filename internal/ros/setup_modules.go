@@ -386,9 +386,30 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
+		fastDesc := "包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API）。"
+		if BoolOr(cfg.CFDDNSSyncPubIP, true) && BoolOr(cfg.CFDDNSRecordV4, true) {
+			v4Pub := strings.TrimSpace(cfg.CFDDNSV4PubList)
+			if v4Pub == "" {
+				v4Pub = "pub_ip"
+			}
+			fastDesc = fmt.Sprintf("包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API），并按需同步公网 IPv4 到 %s。", v4Pub)
+		}
 		warnings := []string{
 			"凭据已通过 cf-ddns-env 脚本与 init-ddns-cf-vars 开机任务注入全局变量，与业务逻辑分离。",
-			"包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API）。",
+			fastDesc,
+		}
+		if BoolOr(cfg.CFDDNSSyncPubIP, true) && BoolOr(cfg.CFDDNSRecordV4, true) {
+			v4Pub := strings.TrimSpace(cfg.CFDDNSV4PubList)
+			if v4Pub == "" {
+				v4Pub = "pub_ip"
+			}
+			v4Cache := strings.TrimSpace(cfg.CFDDNSV4CacheList)
+			if v4Cache == "" {
+				v4Cache = "pub_ip_cf"
+			}
+			if v4Pub == v4Cache {
+				warnings = append(warnings, fmt.Sprintf("IPv4 公网列表与缓存列表同名 (%s)，已自动跳过同步以免覆盖缓存比对。", v4Pub))
+			}
 		}
 		if strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "" {
 			warnings = append(warnings, "Zone ID 或 API Token 当前留空，脚本内已使用占位符，请在粘贴后编辑 cf-ddns-env 填入真实凭据。")
