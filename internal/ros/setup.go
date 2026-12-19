@@ -336,7 +336,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	b.WriteString(":global setup do={\n")
 
 	// 1. 物理网口重命名 & 内网网桥 + DHCP
-	ifaceBlock, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, true, true)
+	ifaceBlock, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, true, true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	b.WriteString(ifaceBlock)
 
 	// 2. 外网接入 (PPPoE / DHCP) + NAT + DNS
-	wanBlock, err := buildWANBlock(cfg)
+	wanBlock, err := buildWANBlock(cfg, false)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +378,8 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	}
 
 	// 5. IPv4 基础防火墙 & DDNS (可选，默认开启)
-	if BoolOr(cfg.EnableFirewall, true) {
+	enableFW := BoolOr(cfg.EnableFirewall, true)
+	if enableFW {
 		fwBlock, err := buildIPv4FirewallBlock(cfg, netCalc, false)
 		if err != nil {
 			return nil, err
@@ -393,6 +394,16 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		ftBlock := buildIPv4FastTrackBlock(false, false)
 		b.WriteString("\n# === 6. IPv4 FastTrack 加速 ===\n")
 		b.WriteString(ftBlock)
+	}
+
+	// 6.1 IPv4 forward 防护规则（放在 FastTrack 之后）
+	if enableFW {
+		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 6.1 IPv4 forward 基础防护 ===\n")
+		b.WriteString(fwdGuard)
 	}
 
 	// 7. IPv6 (DHCPv6 PD + SLAAC + 防火墙 + 可选 fasttrack6)

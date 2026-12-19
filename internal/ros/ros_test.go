@@ -120,6 +120,21 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `/tool e-mail set from="ops@example.com"`) {
 		t.Fatalf("expected email setup:\n%s", res.Script)
 	}
+	if !strings.Contains(res.Script, `/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface="pppoe-out1" protocol=tcp tcp-flags=syn tcp-mss=1453-65535`) {
+		t.Fatalf("expected pppoe MSS clamp rule:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `/ip service disable [find name="reverse-proxy"]`) {
+		t.Fatalf("expected reverse-proxy disable rule:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `if ($curName ~ "[.](wan|lan)\$")`) || !strings.Contains(res.Script, `:local defName [/interface ethernet get $i default-name]`) {
+		t.Fatalf("expected idempotent renameEthernetPort using default-name:\n%s", res.Script)
+	}
+	ftIdx := strings.Index(res.Script, `comment="defconf: fasttrack"`)
+	fwdInvIdx := strings.Index(res.Script, `chain=forward comment="defconf: drop invalid"`)
+	fwdWanIdx := strings.Index(res.Script, `comment="defconf: drop all from WAN not DSTNATed"`)
+	if ftIdx < 0 || fwdInvIdx < 0 || fwdWanIdx < 0 || ftIdx > fwdInvIdx || fwdInvIdx > fwdWanIdx {
+		t.Fatalf("expected forward guard rules after fasttrack:\n%s", res.Script)
+	}
 }
 
 func TestServiceDefaultConfigAndSave(t *testing.T) {
@@ -242,6 +257,12 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 	if strings.Contains(res.Script, "mtu=1492") {
 		t.Fatalf("DHCP WAN mode with auto MTU should not force mtu=1492:\n%s", res.Script)
 	}
+	if strings.Contains(res.Script, "clamp-to-pmtu") {
+		t.Fatalf("DHCP WAN mode should not emit PPPoE MSS clamp rule:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `in-interface="ether2.wan"`) {
+		t.Fatalf("DHCP WAN mode should drop non-dstnat forward from ether2.wan:\n%s", res.Script)
+	}
 }
 
 func TestGenerateSetupSnippets(t *testing.T) {
@@ -350,5 +371,77 @@ wwwLanOnly=true
 	}
 	if strings.Contains(noFTRes.Script, `defconf: fasttrack`) {
 		t.Fatalf("FastTrack should be omitted when explicitly disabled:\n%s", noFTRes.Script)
+	}
+
+	// 6. lan_dhcp and wan snippets support cleanup_existing for idempotent re-runs.
+	lanClean, err := GenerateSetupSnippet(SetupConfig{
+		Subnet: "10.30.0.0/24",
+		BrName: "br-lan",
+	}, SetupSnippetOptions{
+		Module:          ModuleLanDHCP,
+		IncludeBridge:   true,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("lan_dhcp cleanup snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`if ([:len [/interface bridge find name="br-lan"]] = 0)`,
+		`/ip dhcp-server remove [find interface="br-lan" or address-pool="dhcpPool1"]`,
+		`/ip dhcp-server network remove [find address="10.30.0.0/24"]`,
+		`/ip pool remove [find name="dhcpPool1"]`,
+		`/ip address remove [find interface="br-lan" address="10.30.0.1/24"]`,
+	} {
+		if !strings.Contains(lanClean.Script, want) {
+			t.Fatalf("lan_dhcp cleanup snippet missing %q:\n%s", want, lanClean.Script)
+		}
+	}
+
+	wanClean, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:       WanModePPPoE,
+		PPPoEUser:     "u",
+		PPPoEPassword: "p",
+		PPPoEName:     "pppoe-out1",
+	}, SetupSnippetOptions{
+		Module:          ModuleWAN,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("wan cleanup snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface="pppoe-out1"]`,
+		`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]`,
+		`/interface pppoe-client remove [find name="pppoe-out1"]`,
+	} {
+		if !strings.Contains(wanClean.Script, want) {
+			t.Fatalf("wan cleanup snippet missing %q:\n%s", want, wanClean.Script)
+		}
+	}
+	natRmIdx := strings.Index(wanClean.Script, `/ip firewall nat remove`)
+	pppoeRmIdx := strings.Index(wanClean.Script, `/interface pppoe-client remove`)
+	if natRmIdx > pppoeRmIdx {
+		t.Fatalf("wan cleanup must remove NAT before removing pppoe-client interface:\n%s", wanClean.Script)
+	}
+
+	fwClean, err := GenerateSetupSnippet(SetupConfig{
+		Subnet:  "10.30.0.0/24",
+		WanMode: WanModePPPoE,
+	}, SetupSnippetOptions{
+		Module:          ModuleFirewall,
+		CleanupExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("firewall cleanup snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`comment="drop invalid" connection-state=invalid`,
+		`comment="defconf: drop invalid" connection-state=invalid`,
+		`comment="defconf: drop all from WAN not DSTNATed"`,
+		`/ip firewall filter remove [find chain=forward comment~"^defconf: drop (invalid|all from WAN not DSTNATed)"]`,
+	} {
+		if !strings.Contains(fwClean.Script, want) {
+			t.Fatalf("firewall cleanup snippet missing %q:\n%s", want, fwClean.Script)
+		}
 	}
 }

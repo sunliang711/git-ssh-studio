@@ -35,13 +35,16 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		script, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, false, opts.IncludeBridge)
+		script, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, false, opts.IncludeBridge, opts.CleanupExisting)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
 			"已跳过物理网口重命名，避免正在运行的路由器瞬间断网。",
-			fmt.Sprintf("如路由器上已存在网桥 %s，请保持「包含创建网桥」为关闭状态。", cfg.BrName),
+			fmt.Sprintf("如路由器上已存在网桥 %s，请保持「包含创建网桥」为关闭状态（或勾选清理旧配置以跳过重复建桥）。", cfg.BrName),
+		}
+		if opts.CleanupExisting {
+			warnings = append(warnings, fmt.Sprintf("已开启清理旧配置：将移除网桥 %s 上的同名地址池、DHCP Server 与网段记录后重建，期间可能短暂影响内网续租。", cfg.BrName))
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleLanDHCP,
@@ -63,12 +66,18 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 				return nil, fmt.Errorf("缺少必填项: pppoePassword")
 			}
 		}
-		script, err := buildWANBlock(cfg)
+		script, err := buildWANBlock(cfg, opts.CleanupExisting)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
 			fmt.Sprintf("当前绑定的 WAN 物理口名称为 %s，如与目标路由器实际网口名不同请先修改再粘贴。", effectiveWanEthName(cfg)),
+		}
+		if opts.CleanupExisting {
+			warnings = append(warnings, "已开启清理旧配置：将移除同名 WAN 客户端及对应 masquerade 规则后重建。")
+			if cfg.WanMode == WanModePPPoE {
+				warnings = append(warnings, fmt.Sprintf("重建 %s 接口后其内部 ID 会变化，原有引用该接口的防火墙/IPv6 规则可能显示 no interface，建议随后同步重贴对应片段。", cfg.PPPoEName))
+			}
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleWAN,
@@ -133,17 +142,21 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		script, err := buildIPv4FirewallBlock(cfg, netCalc, opts.CleanupExisting)
+		fwScript, err := buildIPv4FirewallBlock(cfg, netCalc, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, opts.CleanupExisting)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
-			"该片段末尾包含「拦截其他所有 input 流量」规则，粘贴前请确认当前管理连接源 IP 在内网网段或已放行端口内。",
+			"该片段末尾包含「拦截其他所有 input 流量」及「拦截非 DSTNAT 的外网入站 forward 流量」规则，粘贴前请确认当前管理连接源 IP 在内网网段或已放行端口内。",
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleFirewall,
 			Title:    "IPv4 基础防火墙与 DDNS",
-			Script:   strings.TrimSpace(script) + "\n",
+			Script:   strings.TrimSpace(fwScript+"\n"+fwdGuard) + "\n",
 			Warnings: warnings,
 			Network:  &netCalc,
 		}, nil
@@ -217,7 +230,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 	}
 }
 
-func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includePortRename, includeBridge bool) (string, error) {
+func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includePortRename, includeBridge, cleanupExisting bool) (string, error) {
 	qBrName, err := QuoteROS(cfg.BrName)
 	if err != nil {
 		return "", err
@@ -230,22 +243,23 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 	var b strings.Builder
 	if includePortRename {
 		fmt.Fprintf(&b, `  :global renameEthernetPort do={
-
     # 设置wan口使用几号口
     :local wanPort %d
-    :local portNum 0
+    :local targetWan ("ether" . $wanPort)
 
     :foreach i in=[/interface ethernet find] do={
-      :local oldName [/interface ethernet get $i name]
-      :set portNum ($portNum + 1)
-
-      # 提取端口号（假设格式为 etherX）
-      :if ($portNum = $wanPort) do={
-        /interface ethernet set $i name="$oldName.wan"
-        :log info "Set $oldName to WAN"
+      :local curName [/interface ethernet get $i name]
+      :local defName [/interface ethernet get $i default-name]
+      :if ($curName ~ "[.](wan|lan)\$") do={
+        :log info "Skip already renamed interface $curName"
       } else={
-        /interface ethernet set $i name="$oldName.lan"
-        :log info "Set $oldName to LAN"
+        :if ($defName = $targetWan) do={
+          /interface ethernet set $i name="$defName.wan"
+          :log info "Set $defName to WAN"
+        } else={
+          /interface ethernet set $i name="$defName.lan"
+          :log info "Set $defName to LAN"
+        }
       }
     }
   }
@@ -254,7 +268,11 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 	}
 
 	if includeBridge {
-		fmt.Fprintf(&b, "/interface bridge add name=%s\n", qBrName)
+		if cleanupExisting {
+			fmt.Fprintf(&b, "{ :if ([:len [/interface bridge find name=%s]] = 0) do={ /interface bridge add name=%s } }\n", qBrName, qBrName)
+		} else {
+			fmt.Fprintf(&b, "/interface bridge add name=%s\n", qBrName)
+		}
 		if includePortRename {
 			fmt.Fprintf(&b, `  :foreach i in=[/interface ethernet find where name~".*[.]lan\$"] do={
     :local lanName [/interface ethernet get $i name]
@@ -264,6 +282,13 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 		}
 	}
 
+	if cleanupExisting {
+		fmt.Fprintf(&b, "/ip dhcp-server remove [find interface=%s or address-pool=%s]\n", qBrName, qPoolName)
+		fmt.Fprintf(&b, "/ip dhcp-server network remove [find address=%q]\n", netCalc.DHCPNetwork)
+		fmt.Fprintf(&b, "/ip pool remove [find name=%s]\n", qPoolName)
+		fmt.Fprintf(&b, "/ip address remove [find interface=%s address=%q]\n", qBrName, netCalc.AdminIP)
+	}
+
 	fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
 	fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
 	fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s\n", qPoolName, qBrName, cfg.LeaseTime)
@@ -271,7 +296,7 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 	return b.String(), nil
 }
 
-func buildWANBlock(cfg SetupConfig) (string, error) {
+func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	qWanEth, err := QuoteROS(effectiveWanEthName(cfg))
 	if err != nil {
 		return "", err
@@ -280,6 +305,9 @@ func buildWANBlock(cfg SetupConfig) (string, error) {
 	var b strings.Builder
 	if cfg.WanMode == WanModeDHCP {
 		fmt.Fprintf(&b, "/ip dhcp-client remove [find interface=%s]\n", qWanEth)
+		if cleanupExisting {
+			fmt.Fprintf(&b, "/ip firewall nat remove [find chain=srcnat action=masquerade out-interface=%s]\n", qWanEth)
+		}
 		fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no\n", qWanEth)
 		fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s\n", qWanEth)
 	} else {
@@ -295,9 +323,15 @@ func buildWANBlock(cfg SetupConfig) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if cleanupExisting {
+			fmt.Fprintf(&b, "/ip firewall nat remove [find chain=srcnat action=masquerade out-interface=%s]\n", qPPPoEName)
+			b.WriteString(`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
+			fmt.Fprintf(&b, "/interface pppoe-client remove [find name=%s]\n", qPPPoEName)
+		}
 		fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s\n",
 			qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName)
 		fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s\n", qPPPoEName)
+		fmt.Fprintf(&b, `/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface=%s protocol=tcp tcp-flags=syn tcp-mss=1453-65535`+"\n", qPPPoEName)
 	}
 	fmt.Fprintf(&b, "/ip dns set servers=%s allow-remote-requests=yes\n", cfg.DNSServer)
 	return b.String(), nil
@@ -320,6 +354,7 @@ func buildServicesConfigBlock(cfg SetupConfig) (string, error) {
 	var b strings.Builder
 	if BoolOr(cfg.DisableLegacySvcs, true) {
 		b.WriteString("/ip service disable telnet,ftp,api,api-ssl\n")
+		b.WriteString(`/ip service disable [find name="reverse-proxy"]` + "\n")
 	}
 	fmt.Fprintf(&b, "/ip service set ssh port=%s\n", cfg.SSHPort)
 	fmt.Fprintf(&b, "/ip service set www port=%s\n", cfg.WWWPort)
@@ -433,11 +468,12 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 	}
 	if cleanupExisting {
 		fmt.Fprintf(&b, "/ip firewall address-list remove [find list=%s]\n", qLanList)
-		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop blacklist|reject upnp|allow lan traffic|allow icmp|allow (ssh|www|winbox) port|drop other traffic)"]` + "\n")
+		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|allow (ssh|www|winbox) port|drop other traffic)"]` + "\n")
 	}
 
 	fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)
 	b.WriteString(`/ip firewall filter add action=accept chain=input comment="established related" connection-state=established,related` + "\n")
+	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop invalid" connection-state=invalid` + "\n")
 	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")
 	if BoolOr(cfg.EnableUPnPDrop, true) {
 		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
@@ -454,6 +490,21 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 		b.WriteString(svcRules)
 	}
 	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop other traffic"` + "\n")
+	return b.String(), nil
+}
+
+func buildIPv4ForwardGuardBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
+	qWanOut, err := QuoteROS(effectiveWanOutInterface(cfg))
+	if err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+	if cleanupExisting {
+		b.WriteString(`/ip firewall filter remove [find chain=forward comment~"^defconf: drop (invalid|all from WAN not DSTNATed)"]` + "\n")
+	}
+	b.WriteString(`/ip firewall filter add action=drop chain=forward comment="defconf: drop invalid" connection-state=invalid` + "\n")
+	fmt.Fprintf(&b, `/ip firewall filter add action=drop chain=forward comment="defconf: drop all from WAN not DSTNATed" connection-nat-state=!dstnat connection-state=new in-interface=%s`+"\n", qWanOut)
 	return b.String(), nil
 }
 

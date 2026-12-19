@@ -184,7 +184,9 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               </label>
             )}
 
-            {(activeMod === 'services' ||
+            {(activeMod === 'lan_dhcp' ||
+              activeMod === 'wan' ||
+              activeMod === 'services' ||
               activeMod === 'firewall' ||
               activeMod === 'fasttrack' ||
               activeMod === 'ipv6') && (
@@ -195,11 +197,11 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
                   onChange={(e) => setCleanupExisting(e.target.checked)}
                   className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
                 />
-                先按 comment 清理同名旧规则（适合反复调试）
+                先清理同名旧配置/旧规则（适合重复执行或调试）
               </label>
             )}
 
-            {(activeMod === 'wan' || activeMod === 'admin' || activeMod === 'email') && (
+            {(activeMod === 'admin' || activeMod === 'email') && (
               <span className="text-[11px] text-slate-400">
                 点击右上角「生成命令片段」后可直接复制到 RouterOS Terminal 执行。
               </span>
