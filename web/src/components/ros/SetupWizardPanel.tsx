@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
 import { StatusBadge } from '../StatusBadge';
+import { Select } from '../Select';
 import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
 import {
   EmailFields,
@@ -511,6 +512,56 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                 )}
               </div>
             </div>
+
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-3 text-xs">
+              <div className="font-semibold text-slate-200">部署与版本策略</div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="text-[11px] text-slate-400">目标 RouterOS 版本</label>
+                    <div className="mt-1">
+                      <Select
+                        size="sm"
+                        mono
+                        value={cfg.target_ros_version || '7.22'}
+                        onChange={(val) => onChange({ target_ros_version: val })}
+                        options={[
+                          { value: '7.18', label: '7.18+' },
+                          { value: '7.22', label: '7.22+（推荐）' },
+                          { value: '7.25', label: '7.25+' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400">启动延时（秒）</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={300}
+                      value={cfg.startup_delay_sec ?? 10}
+                      onChange={(e) => {
+                        const n = Math.max(0, Math.min(300, Number(e.target.value) || 0));
+                        onChange({ startup_delay_sec: n });
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={cfg.self_delete_script !== false}
+                        onChange={(e) => onChange({ self_delete_script: e.target.checked })}
+                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+                      />
+                      执行完自动删除 setup.rsc
+                    </label>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  核心配置（网口/WAN/防火墙/管理员）优先直执行并记录日志；选装模块独立包裹 <code className="text-slate-400">:do ... on-error</code> 容错。
+                </p>
+            </div>
           </div>
         )}
 
@@ -604,6 +655,18 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
               <span className="text-slate-200">{result.network.dhcp_range}</span>
             </div>
           </div>
+
+          {result.warnings && result.warnings.length > 0 && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-1.5">
+              <div className="font-semibold">生成前联动与安全检查（{result.warnings.length} 项提醒）</div>
+              {result.warnings.map((w, idx) => (
+                <div key={idx} className="flex items-start gap-1.5">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{w}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <pre className="max-h-[28rem] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-200">
             {result.script}

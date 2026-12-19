@@ -142,6 +142,12 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		}
 		return b
 	}
+	pickIntPtr := func(o, b *int) *int {
+		if o != nil {
+			return o
+		}
+		return b
+	}
 	extraServices := base.ExtraServices
 	if len(over.ExtraServices) > 0 {
 		extraServices = append([]ExtraServiceConfig(nil), over.ExtraServices...)
@@ -149,6 +155,9 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		extraServices = append([]ExtraServiceConfig(nil), extraServices...)
 	}
 	return SetupConfig{
+		TargetROSVersion:        pickStr(over.TargetROSVersion, base.TargetROSVersion),
+		StartupDelaySec:         pickIntPtr(over.StartupDelaySec, base.StartupDelaySec),
+		SelfDeleteScript:        pickBoolPtr(over.SelfDeleteScript, base.SelfDeleteScript),
 		Subnet:                  pickStr(over.Subnet, base.Subnet),
 		DNSServer:               pickStr(over.DNSServer, base.DNSServer),
 		DNSCacheSize:            pickStr(over.DNSCacheSize, base.DNSCacheSize),
@@ -295,6 +304,50 @@ func (s *Service) SaveConfig(req SaveConfigRequest) (*EditResult, error) {
 		HasDiff: true,
 		Changes: changes,
 	}
+	if rec != nil {
+		res.BackupID = rec.ID
+	}
+	return res, nil
+}
+
+// SaveSetupConfig writes ros-setup key=value lines back to target .conf (preserving existing portMapping entries).
+func (s *Service) SaveSetupConfig(req SaveSetupConfigRequest) (*EditResult, error) {
+	cfgPath := s.ResolveConfigPath(req.ConfigPath)
+	display := s.Paths.CollapseHome(cfgPath)
+
+	var orig string
+	if raw, err := os.ReadFile(cfgPath); err == nil {
+		orig = string(raw)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	updated := RenderUpdatedSetupConfig(orig, req.Setup, req.RedactSecrets)
+	if _, err := ParseConfig(updated, false); err != nil {
+		return nil, err
+	}
+
+	chg, err := s.SafeFS.BuildChange(cfgPath, display, updated, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	changes := []safefs.FileChange{chg}
+	hasDiff := chg.Diff != ""
+	if req.DryRun || !hasDiff {
+		return &EditResult{DryRun: req.DryRun, HasDiff: hasDiff, Changes: changes}, nil
+	}
+	rec, err := s.SafeFS.ApplyChanges("更新 ros-setup 配置文件 "+display, changes, func() error {
+		raw, err := os.ReadFile(cfgPath)
+		if err != nil {
+			return err
+		}
+		_, err = ParseConfig(string(raw), false)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := &EditResult{DryRun: false, HasDiff: true, Changes: changes}
 	if rec != nil {
 		res.BackupID = rec.ID
 	}

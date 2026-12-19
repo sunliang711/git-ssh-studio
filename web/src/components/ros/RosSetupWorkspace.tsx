@@ -2,16 +2,19 @@ import React, { useState } from 'react';
 import { ListChecks, Terminal } from 'lucide-react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
 import { SetupConfImportCard } from './SetupConfImportCard';
+import { SetupProfilesCard } from './SetupProfilesCard';
 import { SetupSnippetPanel } from './SetupSnippetPanel';
 import { SetupWizardPanel } from './SetupWizardPanel';
 
 interface RosSetupWorkspaceProps {
   cfg: ROSSetupConfig;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
+  onReplaceConfig: (next: ROSSetupConfig, label: string) => void;
   template?: string;
   importing: boolean;
   importedPath?: string;
   onImport: (confPath: string) => void;
+  onSaveToConf: (redactSecrets: boolean) => void;
   onDownloadTemplate: () => void;
   setupResult: ROSSetupResult | null;
   generatingSetup: boolean;
@@ -24,10 +27,12 @@ interface RosSetupWorkspaceProps {
 export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
   cfg,
   onChange,
+  onReplaceConfig,
   template,
   importing,
   importedPath,
   onImport,
+  onSaveToConf,
   onDownloadTemplate,
   setupResult,
   generatingSetup,
@@ -76,6 +81,13 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
           </button>
         </div>
       </section>
+
+      <SetupProfilesCard
+        cfg={cfg}
+        onLoadProfile={onReplaceConfig}
+        onSaveToConf={onSaveToConf}
+        onNotify={onNotify}
+      />
 
       <SetupConfImportCard
         template={template}

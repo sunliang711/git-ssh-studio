@@ -439,3 +439,50 @@ func (a *App) handleROSSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+func (a *App) handleROSSaveSetupConfig(w http.ResponseWriter, r *http.Request) {
+	var req ros.SaveSetupConfigRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.ROS.SaveSetupConfig(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleROSListProfiles(w http.ResponseWriter, r *http.Request) {
+	profiles, err := a.ROS.ListProfiles()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+}
+
+func (a *App) handleROSSaveProfile(w http.ResponseWriter, r *http.Request) {
+	var req ros.SaveSetupProfileRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	profiles, err := a.ROS.SaveProfile(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+}
+
+func (a *App) handleROSDeleteProfile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	profiles, err := a.ROS.DeleteProfile(name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+}

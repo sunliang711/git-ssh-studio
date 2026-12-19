@@ -60,6 +60,11 @@ type ExtraServiceConfig struct {
 
 // SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
 type SetupConfig struct {
+	// 全局 · 目标版本与部署安全策略
+	TargetROSVersion string `json:"target_ros_version,omitempty"` // "7.18" | "7.22" (default) | "7.25"
+	StartupDelaySec  *int   `json:"startup_delay_sec,omitempty"`  // default 10, 0 disables
+	SelfDeleteScript *bool  `json:"self_delete_script,omitempty"` // default true
+
 	// 基础 · 内网与 DHCP
 	Subnet        string `json:"subnet"`
 	DNSServer     string `json:"dns_server"`
@@ -239,6 +244,30 @@ type SetupResult struct {
 	DisplayPath string      `json:"display_path,omitempty"`
 	Network     NetworkCalc `json:"network"`
 	Script      string      `json:"script"`
+	Warnings    []string    `json:"warnings,omitempty"`
+}
+
+// SetupProfile stores a named ros-setup configuration preset on disk.
+type SetupProfile struct {
+	Name           string      `json:"name"`
+	UpdatedAt      string      `json:"updated_at"`
+	IncludeSecrets bool        `json:"include_secrets"`
+	Setup          SetupConfig `json:"setup"`
+}
+
+// SaveSetupProfileRequest saves or overwrites a named ros-setup profile.
+type SaveSetupProfileRequest struct {
+	Name           string      `json:"name"`
+	IncludeSecrets bool        `json:"include_secrets"`
+	Setup          SetupConfig `json:"setup"`
+}
+
+// SaveSetupConfigRequest writes ros-setup key=value directives back to a .conf file.
+type SaveSetupConfigRequest struct {
+	ConfigPath     string      `json:"config_path,omitempty"`
+	Setup          SetupConfig `json:"setup"`
+	RedactSecrets  bool        `json:"redact_secrets"`
+	DryRun         bool        `json:"dry_run"`
 }
 
 // SaveConfigRequest writes updated config settings or raw config text back to disk.

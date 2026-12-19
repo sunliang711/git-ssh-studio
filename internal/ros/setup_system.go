@@ -115,7 +115,7 @@ func buildSSHParamsBlock(cfg SetupConfig) (string, error) {
 		}
 		parts = append(parts, "host-key-type="+hostKeyType)
 	}
-	if cfg.SSHKnownHostsValidation != nil {
+	if cfg.SSHKnownHostsValidation != nil && rosVersionAtLeast(cfg.TargetROSVersion, ROSVersion725) {
 		if *cfg.SSHKnownHostsValidation {
 			parts = append(parts, "known-hosts-validation=yes")
 		} else {

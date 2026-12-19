@@ -306,6 +306,10 @@ export interface ROSExtraServiceConfig {
 }
 
 export interface ROSSetupConfig {
+  target_ros_version?: string;
+  startup_delay_sec?: number;
+  self_delete_script?: boolean;
+
   subnet: string;
   dns_server: string;
   dns_cache_size?: string;
@@ -458,4 +462,12 @@ export interface ROSSetupResult {
   display_path?: string;
   network: ROSNetworkCalc;
   script: string;
+  warnings?: string[];
+}
+
+export interface ROSSetupProfile {
+  name: string;
+  updated_at: string;
+  include_secrets: boolean;
+  setup: ROSSetupConfig;
 }

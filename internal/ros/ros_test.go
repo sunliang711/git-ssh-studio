@@ -108,8 +108,11 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateSetup failed: %v", err)
 	}
-	if !strings.Contains(res.Script, `:global setup do={`) || !strings.HasSuffix(res.Script, "$setup\n") {
-		t.Fatalf("missing setup wrapper:\n%s", res.Script)
+	if !strings.Contains(res.Script, `:log info "ros-setup: starting initialization"`) || !strings.Contains(res.Script, `:delay 10s`) || !strings.Contains(res.Script, `/file remove [find name="setup.rsc"]`) {
+		t.Fatalf("missing startup delay / log / self-delete:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `:global setup do={`) {
+		t.Fatalf("setup.rsc should no longer wrap everything in :global setup:\n%s", res.Script)
 	}
 	if !strings.Contains(res.Script, `password="p@ss\"word\$1"`) {
 		t.Fatalf("expected escaped password in script:\n%s", res.Script)
@@ -662,8 +665,9 @@ func TestSystemEnhancementsAndMerge(t *testing.T) {
 		}
 	}
 
-	// 3. SSH key & params ordering inside full setup.rsc.
+	// 3. SSH key & params ordering inside full setup.rsc (target 7.25 emits known-hosts-validation).
 	fullRes, err := GenerateSetup(SetupConfig{
+		TargetROSVersion:        ROSVersion725,
 		Subnet:                  "10.1.1.0/24",
 		DHCPPoolStart:           "10.1.1.100",
 		DHCPPoolEnd:             "10.1.1.199",
@@ -776,5 +780,118 @@ conntrackUDPTimeout=10s
 	}
 	if merged.TimeZone != "Asia/Shanghai" || !merged.EnableLogFilter || !merged.EnableConntrackTuning || merged.ConntrackUDPTimeout != "15s" || merged.DHCPPoolStart != "10.1.1.100" || !merged.EnableUPnP {
 		t.Fatalf("merge lost new fields: %+v", merged)
+	}
+}
+
+func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
+	// 1. Version gating + linkage warnings + fault-tolerant wrapping.
+	res, err := GenerateSetup(SetupConfig{
+		TargetROSVersion:        ROSVersion722,
+		StartupDelaySec:         IntPtr(15),
+		SelfDeleteScript:        BoolPtr(false),
+		Subnet:                  "10.1.1.0/24",
+		WanMode:                 WanModeDHCP,
+		AdminUser:               "ops",
+		AdminUserPassword:       "SecPass123",
+		EnableBackup:            true,
+		BackupEmailTo:           "ops@example.com",
+		EnableCFDDNS:            true,
+		CFDDNSDomain:            "home.example.com",
+		EnableUPnP:              true,
+		EnableSSHConfig:         true,
+		SSHHostKeyType:          "rsa",
+		SSHKnownHostsValidation: BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	if !strings.Contains(res.Script, ":delay 15s") {
+		t.Fatalf("expected custom startup delay:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, "known-hosts-validation") {
+		t.Fatalf("expected known-hosts-validation skipped on 7.22:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `/file remove [find name="setup.rsc"]`) {
+		t.Fatalf("expected self-delete disabled:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `:log error "ros-setup: backup failed"`) || !strings.Contains(res.Script, `:log error "ros-setup: cf-ddns failed"`) {
+		t.Fatalf("expected optional blocks wrapped with on-error logging:\n%s", res.Script)
+	}
+	adminIdx := strings.Index(res.Script, `/user add name="ops"`)
+	backupIdx := strings.Index(res.Script, `name="ros-backup"`)
+	if adminIdx < 0 || backupIdx < 0 || adminIdx > backupIdx {
+		t.Fatalf("admin must be created before optional blocks (admin=%d, backup=%d)", adminIdx, backupIdx)
+	}
+	joinedWarnings := strings.Join(res.Warnings, "\n")
+	for _, want := range []string{
+		"未启用或未填全 Email SMTP",
+		"日志降噪",
+		"upnplist 白名单为空",
+		"低于 7.25",
+		"手动执行 /file remove",
+	} {
+		if !strings.Contains(joinedWarnings, want) {
+			t.Fatalf("expected warning containing %q, got:\n%s", want, joinedWarnings)
+		}
+	}
+
+	// 2. Profile store CRUD + secret redaction by default.
+	tmp := t.TempDir()
+	p, err := paths.Discover(tmp)
+	if err != nil {
+		t.Fatalf("Discover failed: %v", err)
+	}
+	sfs := &safefs.Manager{BackupDir: p.BackupDir, IsSensitivePath: p.IsSensitivePath}
+	svc := &Service{Paths: p, SafeFS: sfs}
+
+	list, err := svc.SaveProfile(SaveSetupProfileRequest{
+		Name:           "home-shros",
+		IncludeSecrets: false,
+		Setup: SetupConfig{
+			Subnet:            "10.1.1.0/24",
+			AdminUserPassword: "top-secret-password",
+			CFDDNSToken:       "cf-secret-token",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveProfile failed: %v", err)
+	}
+	if len(list) != 1 || list[0].Setup.AdminUserPassword != "" || list[0].Setup.CFDDNSToken != "" {
+		t.Fatalf("expected redacted secrets in profile, got: %+v", list)
+	}
+	if _, err := svc.DeleteProfile("home-shros"); err != nil {
+		t.Fatalf("DeleteProfile failed: %v", err)
+	}
+	after, err := svc.ListProfiles()
+	if err != nil || len(after) != 0 {
+		t.Fatalf("expected empty profiles after delete, err=%v list=%+v", err, after)
+	}
+
+	// 3. RenderUpdatedSetupConfig preserves portMapping block and updates setup keys.
+	origConf := `gateway=10.1.1.1
+subnet=10.1.1.0/24
+bridge=br-lan
+wan=pppoe-out1
+adminUserPassword=old-secret
+mappings=(
+"tcp|2200|10.1.1.33|22|socks33 ssh"
+)
+`
+	updatedConf := RenderUpdatedSetupConfig(origConf, SetupConfig{
+		TargetROSVersion:  ROSVersion725,
+		StartupDelaySec:   IntPtr(5),
+		SelfDeleteScript:  BoolPtr(true),
+		Subnet:            "10.2.0.0/24",
+		AdminUserPassword: "new-secret-should-redact",
+		EnableLogFilter:   true,
+	}, true)
+	if !strings.Contains(updatedConf, `"tcp|2200|10.1.1.33|22|socks33 ssh"`) {
+		t.Fatalf("expected mappings preserved:\n%s", updatedConf)
+	}
+	if strings.Contains(updatedConf, "new-secret-should-redact") || strings.Contains(updatedConf, "old-secret") {
+		t.Fatalf("expected secrets redacted:\n%s", updatedConf)
+	}
+	if _, err := ParseConfig(updatedConf, false); err != nil {
+		t.Fatalf("updated conf failed ParseConfig: %v\n%s", err, updatedConf)
 	}
 }

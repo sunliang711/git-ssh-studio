@@ -233,6 +233,9 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	if _, err := io.WriteString(stdout, res.Script); err != nil {
 		return err
 	}
+	for _, w := range res.Warnings {
+		_, _ = fmt.Fprintf(stderr, "warning: %s\n", w)
+	}
 	_, _ = fmt.Fprintf(stderr, "setup will run after RouterOS reset imports it\n")
 	return nil
 }

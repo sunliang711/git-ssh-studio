@@ -10,6 +10,7 @@ import type {
   ROSPortMappingConfig,
   ROSPortMappingResult,
   ROSSetupConfig,
+  ROSSetupProfile,
   ROSSetupResult,
   ROSSetupSnippetOptions,
   ROSSetupSnippetResult,
@@ -194,4 +195,29 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  saveROSSetupConfig: (payload: {
+    config_path?: string;
+    setup: ROSSetupConfig;
+    redact_secrets: boolean;
+    dry_run: boolean;
+  }) =>
+    request<EditPreviewResponse>('/api/ros/setup/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listROSProfiles: () => request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles'),
+  saveROSProfile: (payload: {
+    name: string;
+    include_secrets: boolean;
+    setup: ROSSetupConfig;
+  }) =>
+    request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteROSProfile: (name: string) =>
+    request<{ profiles: ROSSetupProfile[] }>(
+      `/api/ros/profiles/${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    ),
 };

@@ -731,10 +731,34 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
         <RosSetupWorkspace
           cfg={setupCfg}
           onChange={(patch) => setSetupCfg((prev) => ({ ...prev, ...patch }))}
+          onReplaceConfig={(next, name) => {
+            setSetupCfg(next);
+            onNotify('ok', `已切换到配置档案「${name}」`);
+          }}
           template={activeOverview?.config_template}
           importing={importingSetupConf}
           importedPath={importedSetupPath}
           onImport={(p) => void handleImportSetupConf(p)}
+          onSaveToConf={(redactSecrets) => {
+            const target = importedSetupPath || configPathInput.trim() || loadedOverview?.default_config_path || '';
+            onRequestDiff(
+              `写回 ros-setup 配置到 ${target || 'config'}${redactSecrets ? '（已脱敏）' : '（含密码/Token）'}`,
+              () =>
+                api.saveROSSetupConfig({
+                  config_path: target,
+                  setup: setupCfg,
+                  redact_secrets: redactSecrets,
+                  dry_run: true,
+                }),
+              () =>
+                api.saveROSSetupConfig({
+                  config_path: target,
+                  setup: setupCfg,
+                  redact_secrets: redactSecrets,
+                  dry_run: false,
+                }),
+            );
+          }}
           onDownloadTemplate={() =>
             activeOverview?.config_template &&
             downloadText('ros-setup.conf', activeOverview.config_template)

@@ -19,6 +19,7 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
   {
     title: '基础 · 内网与接口',
     items: [
+      { key: 'targetROSVersion / startupDelaySec / selfDeleteScript', desc: '目标版本（7.18/7.22/7.25）、启动延时秒数与收尾自删 setup.rsc' },
       { key: 'subnet', desc: '内网 CIDR（默认 10.1.0.0/24）' },
       { key: 'dnsServer', desc: 'DNS 逗号分隔（默认 223.5.5.5,119.29.29.29）' },
       { key: 'brName / poolName / leaseTime', desc: '网桥、DHCP 池名与租期（默认 br-lan / dhcpPool1 / 1d）' },

@@ -14,6 +14,10 @@ export const DEFAULT_EXTRA_SERVICES: ROSExtraServiceConfig[] = [
 ];
 
 export const defaultSetupConfig: ROSSetupConfig = {
+  target_ros_version: '7.22',
+  startup_delay_sec: 10,
+  self_delete_script: true,
+
   subnet: '10.1.0.0/24',
   dns_server: '223.5.5.5,119.29.29.29',
   dns_cache_size: '10M',
@@ -225,6 +229,11 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
   const lines: string[] = [
     '# ros-setup config file',
     '# Lines beginning with # are ignored.',
+    '',
+    '# --- 全局 · 目标版本与部署安全 ---',
+    `targetROSVersion=${cfg.target_ros_version || '7.22'}`,
+    `startupDelaySec=${cfg.startup_delay_sec ?? 10}`,
+    `selfDeleteScript=${cfg.self_delete_script !== false}`,
     '',
     '# --- 基础 · 内网与 DHCP ---',
     `subnet=${cfg.subnet}`,

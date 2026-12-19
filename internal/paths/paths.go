@@ -42,6 +42,7 @@ type Paths struct {
 	OrbStackSSHConfig     string `json:"orbstack_ssh_config"`
 	LegacySSHLocal        string `json:"legacy_ssh_local"`
 	ROSConfigFile         string `json:"ros_config_file"`
+	ROSProfilesFile       string `json:"ros_profiles_file"`
 }
 
 // Discover resolves paths relative to the current user's home directory (or homeOverride in tests).
@@ -107,6 +108,7 @@ func Discover(homeOverride string) (*Paths, error) {
 	} else {
 		p.ROSConfigFile = filepath.Join(home, ".local", "apps", "init", "tools", "rosScripts", "config")
 	}
+	p.ROSProfilesFile = filepath.Join(stateDir, "ros-profiles.json")
 
 	return p, nil
 }

@@ -139,7 +139,8 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 
 func isSetupKey(key string) bool {
 	switch key {
-	case "subnet", "pppoeUser", "pppoePassword", "emailUser", "emailPassword", "emailHost",
+	case "targetROSVersion", "startupDelaySec", "selfDeleteScript",
+		"subnet", "pppoeUser", "pppoePassword", "emailUser", "emailPassword", "emailHost",
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
@@ -179,6 +180,22 @@ func parseConfigBool(key, val string) (bool, error) {
 
 func setSetupField(cfg *SetupConfig, key, val string) error {
 	switch key {
+	case "targetROSVersion":
+		cfg.TargetROSVersion = strings.TrimSpace(val)
+	case "startupDelaySec":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 startupDelaySec 需要整数，收到 %q", val)
+			}
+			cfg.StartupDelaySec = IntPtr(n)
+		}
+	case "selfDeleteScript":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.SelfDeleteScript = BoolPtr(b)
 	case "subnet":
 		cfg.Subnet = val
 	case "pppoeUser":
