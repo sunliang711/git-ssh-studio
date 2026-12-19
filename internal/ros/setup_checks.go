@@ -187,7 +187,11 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 		warnings = append(warnings, "已开启 UPnP 与防火墙「限制非白名单 UPnP 请求」，但 upnplist 白名单为空，内网设备将无法发起 UPnP 映射。")
 	}
 	if BoolOr(cfg.EnableServices, true) && !BoolOr(cfg.WWWLanOnly, true) {
-		warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+		if BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
+			warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问且为明文 HTTP，未纳入连接限频以防浏览器并发误封；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+		}
 	}
 	if BoolOr(cfg.EnableServices, true) && !BoolOr(cfg.WinboxLanOnly, false) {
 		warnings = append(warnings, fmt.Sprintf("Winbox 管理端口 (%s) 当前允许公网访问。", cfg.WinboxPort))

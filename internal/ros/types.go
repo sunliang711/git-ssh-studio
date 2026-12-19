@@ -128,9 +128,13 @@ type SetupConfig struct {
 	WWWLanOnly        *bool                `json:"www_lan_only,omitempty"`
 	WinboxLanOnly     *bool                `json:"winbox_lan_only,omitempty"`
 	DisableLegacySvcs        *bool                `json:"disable_legacy_svcs,omitempty"`
-	MacServerLanOnly         *bool                `json:"mac_server_lan_only,omitempty"`
-	NeighborDiscoveryLanOnly *bool                `json:"neighbor_discovery_lan_only,omitempty"`
-	ExtraServices            []ExtraServiceConfig `json:"extra_services,omitempty"`
+	MacServerLanOnly          *bool                `json:"mac_server_lan_only,omitempty"`
+	NeighborDiscoveryLanOnly  *bool                `json:"neighbor_discovery_lan_only,omitempty"`
+	EnableMgmtBruteForceGuard *bool                `json:"enable_mgmt_brute_force_guard,omitempty"`
+	MgmtGuardMaxAttempts      int                  `json:"mgmt_guard_max_attempts,omitempty"`
+	MgmtGuardWindow           string               `json:"mgmt_guard_window,omitempty"`
+	MgmtGuardBanDuration      string               `json:"mgmt_guard_ban_duration,omitempty"`
+	ExtraServices             []ExtraServiceConfig `json:"extra_services,omitempty"`
 
 	// 高级 · SSH 公钥与 SSH 参数
 	EnableSSHConfig         bool   `json:"enable_ssh_config,omitempty"`

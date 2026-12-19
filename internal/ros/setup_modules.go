@@ -172,16 +172,20 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleServices:
-		var b strings.Builder
-		lanListBlock, err := buildInterfaceListsBlock(cfg, true, false)
+		_, guardPorts, err := collectServiceRulesAndGuard(cfg)
 		if err != nil {
 			return nil, err
 		}
-		b.WriteString("# 0. 确保 LAN 接口列表已存在\n")
-		b.WriteString(lanListBlock + "\n")
+		var b strings.Builder
+		listsBlock, err := buildInterfaceListsBlock(cfg, true, len(guardPorts) > 0)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("# 0. 确保 LAN / WAN 接口列表已存在\n")
+		b.WriteString(listsBlock + "\n")
 		if opts.CleanupExisting {
-			b.WriteString("# 先清理旧的管理端口放行规则\n")
-			b.WriteString(`/ip firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n\n")
+			b.WriteString("# 先清理旧的管理端口放行与防爆破规则\n")
+			b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n\n")
 		}
 		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero)
 		if err != nil {
@@ -204,8 +208,16 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			"已按「先放行防火墙 → 再改服务端口」顺序生成，防止把自己锁在门外。",
 			fmt.Sprintf("仅内网放行的规则使用 interface-list=LAN（已自动确保包含 %s）。", cfg.BrName),
 		}
+		if len(guardPorts) > 0 {
+			warnings = append(warnings, fmt.Sprintf("已为公网非 Web 管理端口 (%s) 启用阶梯防爆破：%s 内第 %d 次新建连接起加入 blacklist 封禁 %s。",
+				strings.Join(guardPorts, ","), cfg.MgmtGuardWindow, cfg.MgmtGuardMaxAttempts, cfg.MgmtGuardBanDuration))
+		}
 		if !BoolOr(cfg.WWWLanOnly, true) {
-			warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前未限制仅内网访问，公网也可访问。", cfg.WWWPort))
+			if BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
+				warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问且为明文 HTTP，未纳入连接限频以防浏览器并发误封；公网建议使用 VPN 或 SSH 转发。", cfg.WWWPort))
+			} else {
+				warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前未限制仅内网访问，公网也可访问。", cfg.WWWPort))
+			}
 		}
 		if !BoolOr(cfg.WinboxLanOnly, false) {
 			warnings = append(warnings, fmt.Sprintf("Winbox 管理端口 (%s) 当前允许公网访问。", cfg.WinboxPort))
@@ -749,7 +761,40 @@ func defaultLegacyServicePort(name string) string {
 	}
 }
 
-func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, error) {
+type svcRuleSpec struct {
+	name    string
+	port    string
+	lanOnly bool
+}
+
+func validateMgmtGuardConfig(cfg SetupConfig) (maxAttempts int, window, banDuration string, err error) {
+	maxAttempts = cfg.MgmtGuardMaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 4
+	}
+	if maxAttempts < 2 || maxAttempts > 10 {
+		return 0, "", "", fmt.Errorf("mgmtGuardMaxAttempts 必须在 2-10 之间: %d", maxAttempts)
+	}
+	window = strings.TrimSpace(cfg.MgmtGuardWindow)
+	if window == "" {
+		window = "1m"
+	}
+	banDuration = strings.TrimSpace(cfg.MgmtGuardBanDuration)
+	if banDuration == "" {
+		banDuration = "1h"
+	}
+	for _, item := range []struct{ name, val string }{
+		{"mgmtGuardWindow", window},
+		{"mgmtGuardBanDuration", banDuration},
+	} {
+		if strings.ContainsAny(item.val, " \t\n\r\"") {
+			return 0, "", "", fmt.Errorf("无效的时间参数 %s: %q", item.name, item.val)
+		}
+	}
+	return maxAttempts, window, banDuration, nil
+}
+
+func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, error) {
 	for _, p := range []struct {
 		name string
 		val  string
@@ -759,34 +804,20 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 		{"winboxPort", cfg.WinboxPort},
 	} {
 		if err := validatePort(p.name, p.val); err != nil {
-			return "", err
+			return nil, nil, err
 		}
 	}
 
-	ruleLine := func(svcName, port string, lanOnly bool, extra string) string {
-		if lanOnly {
-			return fmt.Sprintf(`/ip firewall filter add action=accept chain=input comment="allow %s port from lan" dst-port=%s in-interface-list="LAN" protocol=tcp%s`,
-				svcName, port, extra)
-		}
-		return fmt.Sprintf(`/ip firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s protocol=tcp%s`,
-			svcName, port, extra)
-	}
-
-	type svcRule struct {
-		name    string
-		port    string
-		lanOnly bool
-	}
-	rules := []svcRule{
-		{"ssh", cfg.SSHPort, BoolOr(cfg.SSHLanOnly, true)},
-		{"www", cfg.WWWPort, BoolOr(cfg.WWWLanOnly, true)},
-		{"winbox", cfg.WinboxPort, BoolOr(cfg.WinboxLanOnly, false)},
+	rules := []svcRuleSpec{
+		{"ssh", strings.TrimSpace(cfg.SSHPort), BoolOr(cfg.SSHLanOnly, true)},
+		{"www", strings.TrimSpace(cfg.WWWPort), BoolOr(cfg.WWWLanOnly, true)},
+		{"winbox", strings.TrimSpace(cfg.WinboxPort), BoolOr(cfg.WinboxLanOnly, false)},
 	}
 	if !BoolOr(cfg.DisableLegacySvcs, true) {
 		for _, svc := range cfg.ExtraServices {
 			name := strings.ToLower(strings.TrimSpace(svc.Name))
 			if !isAllowedLegacyService(name) {
-				return "", fmt.Errorf("不支持的额外服务名: %q", svc.Name)
+				return nil, nil, fmt.Errorf("不支持的额外服务名: %q", svc.Name)
 			}
 			if !svc.Enabled {
 				continue
@@ -795,23 +826,107 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 			if port == "" {
 				port = defaultLegacyServicePort(name)
 			} else if err := validatePort(name+"Port", port); err != nil {
-				return "", err
+				return nil, nil, err
 			}
 			if port != "" {
-				rules = append(rules, svcRule{name, port, BoolOr(svc.LanOnly, true)})
+				rules = append(rules, svcRuleSpec{name, port, BoolOr(svc.LanOnly, true)})
 			}
 		}
 	}
 
+	if !BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
+		return rules, nil, nil
+	}
+	if _, _, _, err := validateMgmtGuardConfig(cfg); err != nil {
+		return nil, nil, err
+	}
+
+	var guardPorts []string
+	seen := make(map[string]bool)
+	for _, r := range rules {
+		// Exclude HTTP/Web services because browsers open multiple concurrent TCP connections.
+		if r.lanOnly || r.name == "www" || r.name == "reverse-proxy" {
+			continue
+		}
+		if !seen[r.port] {
+			seen[r.port] = true
+			guardPorts = append(guardPorts, r.port)
+		}
+	}
+	return rules, guardPorts, nil
+}
+
+func buildBruteForceStageLines(cfg SetupConfig, guardPorts []string, extraArg string) ([]string, error) {
+	if len(guardPorts) == 0 {
+		return nil, nil
+	}
+	maxAttempts, window, banDuration, err := validateMgmtGuardConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	portsCSV := strings.Join(guardPorts, ",")
+	var lines []string
+	lastStage := maxAttempts - 1
+	lines = append(lines, fmt.Sprintf(
+		`/ip firewall filter add action=add-src-to-address-list address-list=blacklist address-list-timeout=%s chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=%s in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage%d%s`,
+		banDuration, portsCSV, lastStage, extraArg,
+	))
+	for s := lastStage - 1; s >= 1; s-- {
+		lines = append(lines, fmt.Sprintf(
+			`/ip firewall filter add action=add-src-to-address-list address-list=mgmt_stage%d address-list-timeout=%s chain=input comment="mgmt bruteforce stage%d" connection-state=new dst-port=%s in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage%d%s`,
+			s+1, window, s+1, portsCSV, s, extraArg,
+		))
+	}
+	lines = append(lines, fmt.Sprintf(
+		`/ip firewall filter add action=add-src-to-address-list address-list=mgmt_stage1 address-list-timeout=%s chain=input comment="mgmt bruteforce stage1" connection-state=new dst-port=%s in-interface-list="WAN" protocol=tcp%s`,
+		window, portsCSV, extraArg,
+	))
+	return lines, nil
+}
+
+func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, error) {
+	rules, guardPorts, err := collectServiceRulesAndGuard(cfg)
+	if err != nil {
+		return "", err
+	}
+	guardEnabled := len(guardPorts) > 0
+
+	ruleLine := func(svcName, port string, lanOnly bool, extra string) string {
+		if lanOnly {
+			return fmt.Sprintf(`/ip firewall filter add action=accept chain=input comment="allow %s port from lan" dst-port=%s in-interface-list="LAN" protocol=tcp%s`,
+				svcName, port, extra)
+		}
+		blacklistGuard := ""
+		if guardEnabled && svcName != "www" && svcName != "reverse-proxy" {
+			blacklistGuard = " src-address-list=!blacklist"
+		}
+		return fmt.Sprintf(`/ip firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s protocol=tcp%s%s`,
+			svcName, port, blacklistGuard, extra)
+	}
+
 	var b strings.Builder
 	if placeBeforeZero {
+		guardLines, err := buildBruteForceStageLines(cfg, guardPorts, " place-before=($inFirst->0)")
+		if err != nil {
+			return "", err
+		}
+		guardFallbackLines, err := buildBruteForceStageLines(cfg, guardPorts, "")
+		if err != nil {
+			return "", err
+		}
 		b.WriteString("{\n")
 		b.WriteString("  :local inFirst [/ip firewall filter find chain=input dynamic=no]\n")
 		b.WriteString("  :if ([:len $inFirst] > 0) do={\n")
+		for _, ln := range guardLines {
+			b.WriteString("    " + ln + "\n")
+		}
 		for _, r := range rules {
 			b.WriteString("    " + ruleLine(r.name, r.port, r.lanOnly, " place-before=($inFirst->0)") + "\n")
 		}
 		b.WriteString("  } else={\n")
+		for _, ln := range guardFallbackLines {
+			b.WriteString("    " + ln + "\n")
+		}
 		for _, r := range rules {
 			b.WriteString("    " + ruleLine(r.name, r.port, r.lanOnly, "") + "\n")
 		}
@@ -820,6 +935,13 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 		return b.String(), nil
 	}
 
+	guardLines, err := buildBruteForceStageLines(cfg, guardPorts, "")
+	if err != nil {
+		return "", err
+	}
+	for _, ln := range guardLines {
+		b.WriteString(ln + "\n")
+	}
 	for _, r := range rules {
 		b.WriteString(ruleLine(r.name, r.port, r.lanOnly, "") + "\n")
 	}
@@ -881,7 +1003,7 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 	}
 	if cleanupExisting {
 		fmt.Fprintf(&b, "/ip firewall address-list remove [find list=%s]\n", qLanList)
-		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
+		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
 	}
 
 	fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)

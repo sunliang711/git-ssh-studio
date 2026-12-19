@@ -147,6 +147,7 @@ func isSetupKey(key string) bool {
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs", "macServerLanOnly", "neighborDiscoveryLanOnly",
+		"enableMgmtBruteForceGuard", "mgmtGuardMaxAttempts", "mgmtGuardWindow", "mgmtGuardBanDuration",
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
 		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
 		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
@@ -276,6 +277,24 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 			return err
 		}
 		cfg.NeighborDiscoveryLanOnly = BoolPtr(b)
+	case "enableMgmtBruteForceGuard":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableMgmtBruteForceGuard = BoolPtr(b)
+	case "mgmtGuardMaxAttempts":
+		if strings.TrimSpace(val) != "" {
+			n, err := strconv.Atoi(strings.TrimSpace(val))
+			if err != nil {
+				return fmt.Errorf("配置项 mgmtGuardMaxAttempts 需要整数，收到 %q", val)
+			}
+			cfg.MgmtGuardMaxAttempts = n
+		}
+	case "mgmtGuardWindow":
+		cfg.MgmtGuardWindow = val
+	case "mgmtGuardBanDuration":
+		cfg.MgmtGuardBanDuration = val
 	case "adminUser":
 		cfg.AdminUser = val
 	case "adminUserPassword":

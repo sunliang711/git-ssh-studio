@@ -73,6 +73,10 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"disableLegacySvcs", boolStr(BoolOr(cfg.DisableLegacySvcs, true)), true},
 		{"macServerLanOnly", boolStr(BoolOr(cfg.MacServerLanOnly, true)), true},
 		{"neighborDiscoveryLanOnly", boolStr(BoolOr(cfg.NeighborDiscoveryLanOnly, true)), true},
+		{"enableMgmtBruteForceGuard", boolStr(BoolOr(cfg.EnableMgmtBruteForceGuard, true)), true},
+		{"mgmtGuardMaxAttempts", strconv.Itoa(cfg.MgmtGuardMaxAttempts), true},
+		{"mgmtGuardWindow", cfg.MgmtGuardWindow, true},
+		{"mgmtGuardBanDuration", cfg.MgmtGuardBanDuration, true},
 
 		{"enableSSHConfig", boolStr(cfg.EnableSSHConfig), true},
 		{"sshPublicKey", strings.TrimSpace(cfg.SSHPublicKey), strings.TrimSpace(cfg.SSHPublicKey) != ""},

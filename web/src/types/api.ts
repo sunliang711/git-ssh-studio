@@ -368,6 +368,10 @@ export interface ROSSetupConfig {
   disable_legacy_svcs?: boolean;
   mac_server_lan_only?: boolean;
   neighbor_discovery_lan_only?: boolean;
+  enable_mgmt_brute_force_guard?: boolean;
+  mgmt_guard_max_attempts?: number;
+  mgmt_guard_window?: string;
+  mgmt_guard_ban_duration?: string;
   extra_services?: ROSExtraServiceConfig[];
 
   enable_ssh_config?: boolean;

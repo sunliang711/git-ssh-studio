@@ -59,6 +59,10 @@ winboxLanOnly=false
 disableLegacySvcs=true
 macServerLanOnly=true
 neighborDiscoveryLanOnly=true
+enableMgmtBruteForceGuard=true
+mgmtGuardMaxAttempts=4
+mgmtGuardWindow=1m
+mgmtGuardBanDuration=1h
 
 # --- 高级 · SSH 公钥与参数 (可选) ---
 enableSSHConfig=false
@@ -302,6 +306,14 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	if cfg.NeighborDiscoveryLanOnly == nil {
 		cfg.NeighborDiscoveryLanOnly = BoolPtr(true)
 	}
+	if cfg.EnableMgmtBruteForceGuard == nil {
+		cfg.EnableMgmtBruteForceGuard = BoolPtr(true)
+	}
+	if cfg.MgmtGuardMaxAttempts <= 0 {
+		cfg.MgmtGuardMaxAttempts = 4
+	}
+	cfg.MgmtGuardWindow = def(cfg.MgmtGuardWindow, "1m")
+	cfg.MgmtGuardBanDuration = def(cfg.MgmtGuardBanDuration, "1h")
 
 	cfg.SSHPublicKey = strings.TrimSpace(cfg.SSHPublicKey)
 	cfg.SSHKeyComment = strings.TrimSpace(cfg.SSHKeyComment)

@@ -1365,3 +1365,109 @@ func TestL2AccessHardeningDefaultsAndConfig(t *testing.T) {
 		t.Fatalf("unexpected merged L2 flags: %+v", merged)
 	}
 }
+
+func TestMgmtBruteForceGuard(t *testing.T) {
+	// 1. Default protects public Winbox (8291) in reverse stage order before allow rule.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	stage3Idx := strings.Index(res.Script, `comment="mgmt bruteforce -> blacklist"`)
+	stage2Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage3"`)
+	stage1Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage1"`)
+	allowWinboxIdx := strings.Index(res.Script, `comment="allow winbox port" dst-port=8291 protocol=tcp src-address-list=!blacklist`)
+	if stage3Idx < 0 || stage2Idx < 0 || stage1Idx < 0 || allowWinboxIdx < 0 {
+		t.Fatalf("missing brute-force rules in default setup:\n%s", res.Script)
+	}
+	if !(stage3Idx < stage2Idx && stage2Idx < stage1Idx && stage1Idx < allowWinboxIdx) {
+		t.Fatalf("unexpected rule order: s3=%d s2=%d s1=%d allow=%d", stage3Idx, stage2Idx, stage1Idx, allowWinboxIdx)
+	}
+
+	// 2. Public SSH + WWW + Winbox: protects 20000,8291 and excludes WWW (8000).
+	pubRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		SSHLanOnly:        BoolPtr(false),
+		WWWLanOnly:        BoolPtr(false),
+		WinboxLanOnly:     BoolPtr(false),
+		MgmtGuardMaxAttempts: 3,
+		MgmtGuardWindow:      "2m",
+		MgmtGuardBanDuration: "30m",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(all public) failed: %v", err)
+	}
+	if !strings.Contains(pubRes.Script, `address-list=blacklist address-list-timeout=30m chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage2`) {
+		t.Fatalf("expected combined dst-port=20000,8291 rule excluding www:\n%s", pubRes.Script)
+	}
+	if strings.Contains(pubRes.Script, `allow www port" dst-port=8000 protocol=tcp src-address-list=!blacklist`) {
+		t.Fatalf("www rule must not have blacklist guard:\n%s", pubRes.Script)
+	}
+	if !strings.Contains(strings.Join(pubRes.Warnings, "\n"), "未纳入连接限频") {
+		t.Fatalf("expected www exclusion warning, got: %+v", pubRes.Warnings)
+	}
+
+	// 3. All LAN-only emits zero brute-force rules.
+	lanRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		SSHLanOnly:        BoolPtr(true),
+		WWWLanOnly:        BoolPtr(true),
+		WinboxLanOnly:     BoolPtr(true),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(all LAN) failed: %v", err)
+	}
+	if strings.Contains(lanRes.Script, `mgmt bruteforce`) {
+		t.Fatalf("did not expect brute-force rules when all ports LAN-only:\n%s", lanRes.Script)
+	}
+
+	// 4. ModuleServices snippet with PlaceBeforeZero and CleanupExisting.
+	snip, err := GenerateSetupSnippet(SetupConfig{
+		WinboxPort: "28291",
+	}, SetupSnippetOptions{
+		Module:          ModuleServices,
+		CleanupExisting: true,
+		PlaceBeforeZero: true,
+	})
+	if err != nil {
+		t.Fatalf("ModuleServices snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`comment~"^(mgmt bruteforce|allow `,
+		`dst-port=28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
+		`comment="allow winbox port" dst-port=28291 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+	} {
+		if !strings.Contains(snip.Script, want) {
+			t.Fatalf("ModuleServices snippet missing %q:\n%s", want, snip.Script)
+		}
+	}
+
+	// 5. Validation & .conf round-trip & MergeSetupConfig.
+	if _, err := GenerateSetupSnippet(SetupConfig{MgmtGuardMaxAttempts: 1}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
+		t.Fatal("expected error for MgmtGuardMaxAttempts=1")
+	}
+	rendered := RenderUpdatedSetupConfig("", SetupConfig{
+		EnableMgmtBruteForceGuard: BoolPtr(false),
+		MgmtGuardMaxAttempts:      5,
+		MgmtGuardWindow:           "3m",
+		MgmtGuardBanDuration:      "2h",
+	}, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v", err)
+	}
+	if BoolOr(parsed.Setup.EnableMgmtBruteForceGuard, true) || parsed.Setup.MgmtGuardMaxAttempts != 5 || parsed.Setup.MgmtGuardWindow != "3m" || parsed.Setup.MgmtGuardBanDuration != "2h" {
+		t.Fatalf("unexpected parsed guard config: %+v", parsed.Setup)
+	}
+	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
+	if BoolOr(merged.EnableMgmtBruteForceGuard, true) || merged.MgmtGuardMaxAttempts != 5 || merged.MgmtGuardBanDuration != "2h" {
+		t.Fatalf("unexpected merged guard config: %+v", merged)
+	}
+}

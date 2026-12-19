@@ -34,6 +34,18 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     onChange({ disable_legacy_svcs: false, extra_services: next });
   };
 
+  const guardedPorts: string[] = [];
+  if (cfg.ssh_lan_only === false && cfg.ssh_port.trim()) guardedPorts.push(`SSH:${cfg.ssh_port.trim()}`);
+  if (!cfg.winbox_lan_only && cfg.winbox_port.trim()) guardedPorts.push(`Winbox:${cfg.winbox_port.trim()}`);
+  if (!disableAll) {
+    for (const svc of extraList) {
+      if (svc.enabled && svc.lan_only === false && svc.name !== 'reverse-proxy') {
+        const p = (svc.port || '').trim();
+        guardedPorts.push(p ? `${svc.name}:${p}` : svc.name);
+      }
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -209,6 +221,85 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             </div>
           </div>
         </label>
+      </div>
+
+      <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={cfg.enable_mgmt_brute_force_guard !== false}
+              onChange={(e) => onChange({ enable_mgmt_brute_force_guard: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            <span className="font-medium">公网管理端口防爆破阶梯限频（仅限 WAN · 自动加入 blacklist）</span>
+          </label>
+          {cfg.enable_mgmt_brute_force_guard !== false && guardedPorts.length > 0 && (
+            <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-300">
+              保护: {guardedPorts.join(', ')}
+            </span>
+          )}
+        </div>
+
+        {cfg.enable_mgmt_brute_force_guard !== false && (
+          <div className="space-y-2.5">
+            {guardedPorts.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                当前所有非 Web 管理端口均勾了「仅允许内网 LAN」，暂无需生成外网限频规则；一旦放开 SSH 或 Winbox 到公网将自动保护。
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="text-[11px] text-slate-400">触发拉黑次数 (2-10)</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={cfg.mgmt_guard_max_attempts || 4}
+                    onChange={(e) =>
+                      onChange({
+                        mgmt_guard_max_attempts: Math.max(
+                          2,
+                          Math.min(10, Number(e.target.value) || 4),
+                        ),
+                      })
+                    }
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">第 N 次新建连接起拉黑</p>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">统计窗口 (timeout)</label>
+                  <input
+                    value={cfg.mgmt_guard_window || '1m'}
+                    onChange={(e) => onChange({ mgmt_guard_window: e.target.value })}
+                    onBlur={() => trimConfigField(cfg, 'mgmt_guard_window', onChange)}
+                    placeholder="1m"
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">例如 1m / 30s / 5m</p>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400">封禁时长 (blacklist)</label>
+                  <input
+                    value={cfg.mgmt_guard_ban_duration || '1h'}
+                    onChange={(e) => onChange({ mgmt_guard_ban_duration: e.target.value })}
+                    onBlur={() => trimConfigField(cfg, 'mgmt_guard_ban_duration', onChange)}
+                    placeholder="1h"
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">例如 30m / 1h / 1d</p>
+                </div>
+              </div>
+            )}
+
+            {cfg.www_lan_only === false && (
+              <p className="text-[11px] text-amber-300">
+                提示：www (HTTP) 因浏览器打开页面会并发建立多条 TCP 连接，已自动排除在阶梯限频外；公网建议使用 VPN 或 SSH 端口转发。
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

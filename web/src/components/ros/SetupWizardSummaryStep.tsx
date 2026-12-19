@@ -51,6 +51,14 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   const enabledAdvancedTags: string[] = [];
   if (cfg.enable_services !== false) {
     enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
+    if (
+      cfg.enable_mgmt_brute_force_guard !== false &&
+      (cfg.ssh_lan_only === false || !cfg.winbox_lan_only)
+    ) {
+      enabledAdvancedTags.push(
+        `公网防爆破 (${cfg.mgmt_guard_window || '1m'}内${cfg.mgmt_guard_max_attempts || 4}次→封${cfg.mgmt_guard_ban_duration || '1h'})`,
+      );
+    }
   }
   if (cfg.mac_server_lan_only !== false || cfg.neighbor_discovery_lan_only !== false) {
     const items: string[] = [];
