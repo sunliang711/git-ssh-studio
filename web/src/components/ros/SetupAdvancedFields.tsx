@@ -35,7 +35,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   };
 
   const guardedPorts: string[] = [];
-  if (cfg.ssh_lan_only === false && cfg.ssh_port.trim()) guardedPorts.push(`SSH:${cfg.ssh_port.trim()}`);
+  if (!cfg.ssh_lan_only && cfg.ssh_port.trim()) guardedPorts.push(`SSH:${cfg.ssh_port.trim()}`);
   if (!cfg.winbox_lan_only && cfg.winbox_port.trim()) guardedPorts.push(`Winbox:${cfg.winbox_port.trim()}`);
   if (!disableAll) {
     for (const svc of extraList) {
@@ -61,7 +61,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
             <input
               type="checkbox"
-              checked={cfg.ssh_lan_only !== false}
+              checked={Boolean(cfg.ssh_lan_only)}
               onChange={(e) => onChange({ ssh_lan_only: e.target.checked })}
               className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
             />

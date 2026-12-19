@@ -67,7 +67,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"sshPort", cfg.SSHPort, true},
 		{"wwwPort", cfg.WWWPort, true},
 		{"winboxPort", cfg.WinboxPort, true},
-		{"sshLanOnly", boolStr(BoolOr(cfg.SSHLanOnly, true)), true},
+		{"sshLanOnly", boolStr(BoolOr(cfg.SSHLanOnly, false)), true},
 		{"wwwLanOnly", boolStr(BoolOr(cfg.WWWLanOnly, true)), true},
 		{"winboxLanOnly", boolStr(BoolOr(cfg.WinboxLanOnly, false)), true},
 		{"disableLegacySvcs", boolStr(BoolOr(cfg.DisableLegacySvcs, true)), true},

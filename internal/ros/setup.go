@@ -53,7 +53,7 @@ enableServices=true
 sshPort=20000
 wwwPort=8000
 winboxPort=8291
-sshLanOnly=true
+sshLanOnly=false
 wwwLanOnly=true
 winboxLanOnly=false
 disableLegacySvcs=true
@@ -289,7 +289,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.WWWPort = def(cfg.WWWPort, "8000")
 	cfg.WinboxPort = def(cfg.WinboxPort, "8291")
 	if cfg.SSHLanOnly == nil {
-		cfg.SSHLanOnly = BoolPtr(true)
+		cfg.SSHLanOnly = BoolPtr(false)
 	}
 	if cfg.WWWLanOnly == nil {
 		cfg.WWWLanOnly = BoolPtr(true)

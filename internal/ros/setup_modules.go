@@ -809,7 +809,7 @@ func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, erro
 	}
 
 	rules := []svcRuleSpec{
-		{"ssh", strings.TrimSpace(cfg.SSHPort), BoolOr(cfg.SSHLanOnly, true)},
+		{"ssh", strings.TrimSpace(cfg.SSHPort), BoolOr(cfg.SSHLanOnly, false)},
 		{"www", strings.TrimSpace(cfg.WWWPort), BoolOr(cfg.WWWLanOnly, true)},
 		{"winbox", strings.TrimSpace(cfg.WinboxPort), BoolOr(cfg.WinboxLanOnly, false)},
 	}

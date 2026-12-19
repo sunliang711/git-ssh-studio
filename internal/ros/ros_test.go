@@ -1367,7 +1367,7 @@ func TestL2AccessHardeningDefaultsAndConfig(t *testing.T) {
 }
 
 func TestMgmtBruteForceGuard(t *testing.T) {
-	// 1. Default protects public Winbox (8291) in reverse stage order before allow rule.
+	// 1. Default protects public SSH (20000) and Winbox (8291) in reverse stage order before allow rules.
 	res, err := GenerateSetup(SetupConfig{
 		Subnet:            "10.1.1.0/24",
 		WanMode:           WanModeDHCP,
@@ -1379,12 +1379,13 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	stage3Idx := strings.Index(res.Script, `comment="mgmt bruteforce -> blacklist"`)
 	stage2Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage3"`)
 	stage1Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage1"`)
+	allowSSHIdx := strings.Index(res.Script, `comment="allow ssh port" dst-port=20000 protocol=tcp src-address-list=!blacklist`)
 	allowWinboxIdx := strings.Index(res.Script, `comment="allow winbox port" dst-port=8291 protocol=tcp src-address-list=!blacklist`)
-	if stage3Idx < 0 || stage2Idx < 0 || stage1Idx < 0 || allowWinboxIdx < 0 {
+	if stage3Idx < 0 || stage2Idx < 0 || stage1Idx < 0 || allowSSHIdx < 0 || allowWinboxIdx < 0 {
 		t.Fatalf("missing brute-force rules in default setup:\n%s", res.Script)
 	}
-	if !(stage3Idx < stage2Idx && stage2Idx < stage1Idx && stage1Idx < allowWinboxIdx) {
-		t.Fatalf("unexpected rule order: s3=%d s2=%d s1=%d allow=%d", stage3Idx, stage2Idx, stage1Idx, allowWinboxIdx)
+	if !(stage3Idx < stage2Idx && stage2Idx < stage1Idx && stage1Idx < allowSSHIdx && allowSSHIdx < allowWinboxIdx) {
+		t.Fatalf("unexpected rule order: s3=%d s2=%d s1=%d ssh=%d winbox=%d", stage3Idx, stage2Idx, stage1Idx, allowSSHIdx, allowWinboxIdx)
 	}
 
 	// 2. Public SSH + WWW + Winbox: protects 20000,8291 and excludes WWW (8000).
@@ -1441,7 +1442,8 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	}
 	for _, want := range []string{
 		`comment~"^(mgmt bruteforce|allow `,
-		`dst-port=28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
+		`dst-port=20000,28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
+		`comment="allow ssh port" dst-port=20000 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 		`comment="allow winbox port" dst-port=28291 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 	} {
 		if !strings.Contains(snip.Script, want) {
