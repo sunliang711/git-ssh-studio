@@ -17,6 +17,27 @@ interface SetupWizardSummaryStepProps {
   onGenerate: () => void;
 }
 
+const ROS_VERSION_DIFFS = [
+  {
+    version: '7.25',
+    label: '7.25+（默认）',
+    scriptBehavior: '输出全部参数，包含 /ip ssh set known-hosts-validation',
+    notes: '对齐 shros (7.25.3) 现网实测；支持 SSH known-hosts-validation、IPv6 fasttrack6 与全套新特性。',
+  },
+  {
+    version: '7.22',
+    label: '7.22+',
+    scriptBehavior: '自动跳过 known-hosts-validation，其余规则与 7.25+ 一致',
+    notes: '7.22.1 CHR 真机全量实测通过（不含 7.25 新增的 SSH known-hosts-validation 参数）。',
+  },
+  {
+    version: '7.18',
+    label: '7.18+',
+    scriptBehavior: '自动跳过 known-hosts-validation，保留 IPv6 fasttrack6',
+    notes: 'IPv6 FastTrack 最低要求版本（< 7.18 不支持 fasttrack6）；适合较旧的 RouterOS 7 固件。',
+  },
+] as const;
+
 export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   cfg,
   netCalc,
@@ -26,6 +47,7 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   onGenerate,
 }) => {
   const wanMode = cfg.wan_mode || 'pppoe';
+  const targetVer = cfg.target_ros_version || '7.25';
   const enabledAdvancedTags: string[] = [];
   if (cfg.enable_services !== false) {
     enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
@@ -177,12 +199,12 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
               <Select
                 size="sm"
                 mono
-                value={cfg.target_ros_version || '7.22'}
+                value={targetVer}
                 onChange={(val) => onChange({ target_ros_version: val })}
                 options={[
+                  { value: '7.25', label: '7.25+（默认推荐）' },
+                  { value: '7.22', label: '7.22+' },
                   { value: '7.18', label: '7.18+' },
-                  { value: '7.22', label: '7.22+（推荐）' },
-                  { value: '7.25', label: '7.25+' },
                 ]}
               />
             </div>
@@ -211,6 +233,34 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
               />
               执行完自动删除 setup.rsc
             </label>
+          </div>
+        </div>
+        <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-900/60 p-2.5">
+          <div className="text-[11px] font-medium text-slate-300">各版本生成差异对比</div>
+          <div className="grid gap-1.5">
+            {ROS_VERSION_DIFFS.map((item) => {
+              const active = targetVer === item.version;
+              return (
+                <button
+                  key={item.version}
+                  type="button"
+                  onClick={() => onChange({ target_ros_version: item.version })}
+                  className={`flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left transition sm:flex-row sm:items-center sm:justify-between ${
+                    active
+                      ? 'border-sky-500/50 bg-sky-500/10 text-slate-100'
+                      : 'border-slate-800/80 bg-slate-950/40 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-sky-300">
+                      {item.label}
+                    </span>
+                    <span className="text-[11px]">{item.scriptBehavior}</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">{item.notes}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
         <p className="text-[11px] text-slate-500">

@@ -82,7 +82,7 @@ type StaticRouteConfig struct {
 // SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
 type SetupConfig struct {
 	// 全局 · 目标版本与部署安全策略
-	TargetROSVersion string `json:"target_ros_version,omitempty"` // "7.18" | "7.22" (default) | "7.25"
+	TargetROSVersion string `json:"target_ros_version,omitempty"` // "7.18" | "7.22" | "7.25" (default)
 	StartupDelaySec  *int   `json:"startup_delay_sec,omitempty"`  // default 10, 0 disables
 	SelfDeleteScript *bool  `json:"self_delete_script,omitempty"` // default true
 

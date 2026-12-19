@@ -29,22 +29,22 @@ func normalizeTargetROSVersion(raw string) string {
 	switch strings.TrimSpace(raw) {
 	case ROSVersion718, "7.18+":
 		return ROSVersion718
-	case ROSVersion725, "7.25+":
-		return ROSVersion725
-	default:
+	case ROSVersion722, "7.22+":
 		return ROSVersion722
+	default:
+		return ROSVersion725
 	}
 }
 
 func parseMinorVersion(ver string) (int, int) {
 	parts := strings.Split(strings.TrimSuffix(strings.TrimSpace(ver), "+"), ".")
 	if len(parts) < 2 {
-		return 7, 22
+		return 7, 25
 	}
 	maj, err1 := strconv.Atoi(parts[0])
 	min, err2 := strconv.Atoi(parts[1])
 	if err1 != nil || err2 != nil {
-		return 7, 22
+		return 7, 25
 	}
 	return maj, min
 }

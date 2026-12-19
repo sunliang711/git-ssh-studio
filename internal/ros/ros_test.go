@@ -1222,4 +1222,7 @@ func TestLanRoutesAndModemAccess(t *testing.T) {
 	if len(merged.LanRoutes) != 1 || len(merged.StaticRoutes) != 1 || !merged.EnableModemAccess {
 		t.Fatalf("MergeSetupConfig dropped route/modem fields: %+v", merged)
 	}
+	if def := WithSetupDefaults(SetupConfig{}); def.TargetROSVersion != ROSVersion725 {
+		t.Fatalf("default TargetROSVersion = %q, want %q", def.TargetROSVersion, ROSVersion725)
+	}
 }

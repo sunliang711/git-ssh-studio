@@ -24,7 +24,7 @@ export const SUBNET_PRESETS = [
 ];
 
 export const defaultSetupConfig: ROSSetupConfig = {
-  target_ros_version: '7.22',
+  target_ros_version: '7.25',
   startup_delay_sec: 10,
   self_delete_script: true,
 
@@ -288,7 +288,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     '# Lines beginning with # are ignored.',
     '',
     '# --- 全局 · 目标版本与部署安全 ---',
-    `targetROSVersion=${cfg.target_ros_version || '7.22'}`,
+    `targetROSVersion=${cfg.target_ros_version || '7.25'}`,
     `startupDelaySec=${cfg.startup_delay_sec ?? 10}`,
     `selfDeleteScript=${cfg.self_delete_script !== false}`,
     '',

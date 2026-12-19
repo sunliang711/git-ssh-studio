@@ -12,7 +12,7 @@ const defaultConfigTemplate = `# ros-setup config file
 # Lines beginning with # are ignored.
 
 # --- 全局 · 目标版本与部署安全 ---
-targetROSVersion=7.22
+targetROSVersion=7.25
 startupDelaySec=10
 selfDeleteScript=true
 
