@@ -471,7 +471,9 @@ export interface ROSSetupProfile {
   name: string;
   updated_at: string;
   include_secrets: boolean;
-  setup: ROSSetupConfig;
+  encrypted?: boolean;
+  subnet_hint?: string;
+  setup?: ROSSetupConfig;
 }
 
 export interface ROSDropURL {

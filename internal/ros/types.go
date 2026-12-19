@@ -250,18 +250,35 @@ type SetupResult struct {
 }
 
 // SetupProfile stores a named ros-setup configuration preset on disk.
+// When Encrypted is true, Setup is omitted on disk and the full SetupConfig
+// (including passwords/tokens) is encrypted in Ciphertext using AES-256-GCM + PBKDF2-HMAC-SHA256.
 type SetupProfile struct {
 	Name           string      `json:"name"`
 	UpdatedAt      string      `json:"updated_at"`
 	IncludeSecrets bool        `json:"include_secrets"`
-	Setup          SetupConfig `json:"setup"`
+	Encrypted      bool        `json:"encrypted,omitempty"`
+	Cipher         string      `json:"cipher,omitempty"`
+	KDFSalt        string      `json:"kdf_salt,omitempty"`
+	KDFIters       int         `json:"kdf_iters,omitempty"`
+	Nonce          string      `json:"nonce,omitempty"`
+	Ciphertext     string      `json:"ciphertext,omitempty"`
+	SubnetHint     string      `json:"subnet_hint,omitempty"`
+	Setup          SetupConfig `json:"setup,omitzero"`
 }
 
 // SaveSetupProfileRequest saves or overwrites a named ros-setup profile.
+// Providing a non-empty Password encrypts the full config without redacting secrets;
+// leaving Password empty always redacts secrets before writing to disk.
 type SaveSetupProfileRequest struct {
-	Name           string      `json:"name"`
-	IncludeSecrets bool        `json:"include_secrets"`
-	Setup          SetupConfig `json:"setup"`
+	Name     string      `json:"name"`
+	Password string      `json:"password,omitempty"`
+	Setup    SetupConfig `json:"setup"`
+}
+
+// UnlockSetupProfileRequest decrypts and returns a saved encrypted profile.
+type UnlockSetupProfileRequest struct {
+	Name     string `json:"name"`
+	Password string `json:"password"`
 }
 
 // SaveSetupConfigRequest writes ros-setup key=value directives back to a .conf file.

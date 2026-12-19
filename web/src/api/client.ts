@@ -210,10 +210,15 @@ export const api = {
   listROSProfiles: () => request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles'),
   saveROSProfile: (payload: {
     name: string;
-    include_secrets: boolean;
+    password?: string;
     setup: ROSSetupConfig;
   }) =>
     request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  unlockROSProfile: (payload: { name: string; password: string }) =>
+    request<{ profile: ROSSetupProfile }>('/api/ros/profiles/unlock', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

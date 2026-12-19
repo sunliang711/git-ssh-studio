@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"git-ssh-studio/internal/gitcfg"
@@ -475,6 +476,27 @@ func (a *App) handleROSSaveProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+}
+
+func (a *App) handleROSUnlockProfile(w http.ResponseWriter, r *http.Request) {
+	var req ros.UnlockSetupProfileRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	profile, err := a.ROS.UnlockProfile(req.Name, req.Password)
+	if err != nil {
+		switch {
+		case errors.Is(err, ros.ErrProfileNotFound):
+			writeError(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, ros.ErrProfilePasswordRequired), errors.Is(err, ros.ErrProfileDecryptFailed):
+			writeError(w, http.StatusUnauthorized, err.Error())
+		default:
+			writeError(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
 }
 
 func (a *App) handleROSDeleteProfile(w http.ResponseWriter, r *http.Request) {

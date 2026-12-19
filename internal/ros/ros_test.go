@@ -846,8 +846,7 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 	svc := &Service{Paths: p, SafeFS: sfs}
 
 	list, err := svc.SaveProfile(SaveSetupProfileRequest{
-		Name:           "home-shros",
-		IncludeSecrets: false,
+		Name: "home-shros",
 		Setup: SetupConfig{
 			Subnet:            "10.1.1.0/24",
 			AdminUserPassword: "top-secret-password",
