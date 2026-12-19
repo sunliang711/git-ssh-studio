@@ -19,7 +19,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   dns_cache_size: '10M',
   br_name: 'br-lan',
   pool_name: 'dhcpPool1',
-  lease_time: '7d',
+  lease_time: '1d',
   wan_port: 1,
   wan_eth_name: '',
 
@@ -179,7 +179,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `dnsCacheSize=${cfg.dns_cache_size || '10M'}`,
     `brName=${cfg.br_name}`,
     `poolName=${cfg.pool_name}`,
-    `leaseTime=${cfg.lease_time || '7d'}`,
+    `leaseTime=${cfg.lease_time || '1d'}`,
     `wanPort=${cfg.wan_port || 1}`,
   ];
   if (cfg.wan_eth_name?.trim()) {

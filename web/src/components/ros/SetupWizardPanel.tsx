@@ -399,7 +399,7 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                   </div>
                   <div>
                     <span className="text-slate-500">网桥 / DHCP 池: </span>
-                    {cfg.br_name} / {cfg.pool_name} ({cfg.lease_time || '7d'})
+                    {cfg.br_name} / {cfg.pool_name} ({cfg.lease_time || '1d'})
                   </div>
                   <div>
                     <span className="text-slate-500">WAN 接入: </span>

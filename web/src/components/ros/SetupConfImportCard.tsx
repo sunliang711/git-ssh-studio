@@ -21,7 +21,7 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
     items: [
       { key: 'subnet', desc: '内网 CIDR（默认 10.1.0.0/24）' },
       { key: 'dnsServer', desc: 'DNS 逗号分隔（默认 223.5.5.5,119.29.29.29）' },
-      { key: 'brName / poolName / leaseTime', desc: '网桥、DHCP 池名与租期（默认 br-lan / dhcpPool1 / 7d）' },
+      { key: 'brName / poolName / leaseTime', desc: '网桥、DHCP 池名与租期（默认 br-lan / dhcpPool1 / 1d）' },
       { key: 'wanPort / wanEthName', desc: 'WAN 物理口号（默认 1）或单模块接口名' },
     ],
   },

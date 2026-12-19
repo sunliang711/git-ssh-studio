@@ -76,9 +76,9 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
         <div>
           <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
           <input
-            value={cfg.lease_time || '7d'}
+            value={cfg.lease_time || '1d'}
             onChange={(e) => onChange({ lease_time: e.target.value })}
-            placeholder="7d"
+            placeholder="1d"
             className={inputCls}
           />
         </div>

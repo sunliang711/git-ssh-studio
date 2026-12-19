@@ -17,7 +17,7 @@ dnsServer=223.5.5.5,119.29.29.29
 dnsCacheSize=10M
 brName=br-lan
 poolName=dhcpPool1
-leaseTime=7d
+leaseTime=1d
 wanPort=1
 
 # --- 基础 · 外网接入 (pppoe | dhcp) ---
@@ -195,7 +195,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.DNSCacheSize = def(cfg.DNSCacheSize, "10M")
 	cfg.BrName = def(cfg.BrName, "br-lan")
 	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
-	cfg.LeaseTime = def(cfg.LeaseTime, "7d")
+	cfg.LeaseTime = def(cfg.LeaseTime, "1d")
 	if cfg.WanPort <= 0 {
 		cfg.WanPort = 1
 	}
