@@ -22,6 +22,7 @@ import {
   UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
+import { SetupSSHPushPanel } from './SetupSSHPushPanel';
 import { SNIPPET_MODULES } from './setupTypes';
 
 interface SetupSnippetPanelProps {
@@ -275,6 +276,14 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               ? snippet.script
               : `配置好上方「${activeMeta.title}」参数后，点击「生成命令片段」，即可复制粘贴到 RouterOS Terminal 执行。`}
           </pre>
+
+          {snippet && (
+            <SetupSSHPushPanel
+              moduleId={snippet.module}
+              script={snippet.script}
+              onNotify={onNotify}
+            />
+          )}
         </section>
       </div>
     </div>

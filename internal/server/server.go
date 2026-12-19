@@ -32,6 +32,7 @@ type App struct {
 	Tunnel    *tunnel.Manager
 	Doctor    *doctor.Runner
 	ROS       *ros.Service
+	ROSDrop   *ros.DropManager
 	UI        fs.FS
 }
 
@@ -59,6 +60,7 @@ func NewApp(p *paths.Paths) *App {
 		Tunnel:    tm,
 		Doctor:    dr,
 		ROS:       rs,
+		ROSDrop:   &ros.DropManager{},
 		UI:        ui.Dist(),
 	}
 }
@@ -111,6 +113,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ros/port-mapping", a.handleROSPortMapping)
 	mux.HandleFunc("POST /api/ros/setup", a.handleROSSetup)
 	mux.HandleFunc("POST /api/ros/setup/snippet", a.handleROSSetupSnippet)
+	mux.HandleFunc("POST /api/ros/setup/drop", a.handleROSStartDrop)
+	mux.HandleFunc("GET /api/ros/setup/drop", a.handleROSGetDrop)
+	mux.HandleFunc("DELETE /api/ros/setup/drop", a.handleROSRevokeDrop)
+	mux.HandleFunc("POST /api/ros/setup/push", a.handleROSSSHPush)
 	mux.HandleFunc("POST /api/ros/setup/config", a.handleROSSaveSetupConfig)
 	mux.HandleFunc("GET /api/ros/profiles", a.handleROSListProfiles)
 	mux.HandleFunc("POST /api/ros/profiles", a.handleROSSaveProfile)

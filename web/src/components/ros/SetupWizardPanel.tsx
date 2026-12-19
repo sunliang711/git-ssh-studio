@@ -28,6 +28,7 @@ import {
   UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
+import { SetupOneTimeDropPanel } from './SetupOneTimeDropPanel';
 import {
   effectiveIPv6Interface,
   effectiveWanEthName,
@@ -699,8 +700,14 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
             {result.script}
           </pre>
 
+          <SetupOneTimeDropPanel
+            script={result.script}
+            onCopy={onCopy}
+            onNotify={onNotify}
+          />
+
           <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs text-slate-300 space-y-1.5">
-            <div className="font-medium text-slate-200">RouterOS 导入与重置步骤：</div>
+            <div className="font-medium text-slate-200">方式二：手动导入与重置步骤（保留）</div>
             <div className="font-mono text-[11px] text-slate-400">
               1. 临时开启静态服务：python3 -m http.server 18080
             </div>

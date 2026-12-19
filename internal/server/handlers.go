@@ -486,3 +486,39 @@ func (a *App) handleROSDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
 }
+
+func (a *App) handleROSStartDrop(w http.ResponseWriter, r *http.Request) {
+	var req ros.StartOneTimeDropRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	st, err := a.ROSDrop.Start(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (a *App) handleROSGetDrop(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.ROSDrop.Status())
+}
+
+func (a *App) handleROSRevokeDrop(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.ROSDrop.Revoke())
+}
+
+func (a *App) handleROSSSHPush(w http.ResponseWriter, r *http.Request) {
+	var req ros.SSHPushRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := ros.PushSnippetViaSSH(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

@@ -473,3 +473,32 @@ export interface ROSSetupProfile {
   include_secrets: boolean;
   setup: ROSSetupConfig;
 }
+
+export interface ROSDropURL {
+  interface: string;
+  ip: string;
+  url: string;
+  fetch_cmd: string;
+}
+
+export interface ROSOneTimeDropStatus {
+  active: boolean;
+  status: 'idle' | 'active' | 'fetched' | 'expired' | 'revoked';
+  filename?: string;
+  port?: number;
+  token_preview?: string;
+  expires_at?: string;
+  fetched_at?: string;
+  urls?: ROSDropURL[];
+  reset_cmd?: string;
+}
+
+export interface ROSSSHPushResult {
+  ok: boolean;
+  alias: string;
+  backup_name?: string;
+  parsed_ok: boolean;
+  executed: boolean;
+  output: string;
+  error?: string;
+}

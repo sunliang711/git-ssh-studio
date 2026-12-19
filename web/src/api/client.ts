@@ -7,6 +7,7 @@ import type {
   GitSimulateResult,
   HostOption,
   ROSOverview,
+  ROSOneTimeDropStatus,
   ROSPortMappingConfig,
   ROSPortMappingResult,
   ROSSetupConfig,
@@ -14,6 +15,7 @@ import type {
   ROSSetupResult,
   ROSSetupSnippetOptions,
   ROSSetupSnippetResult,
+  ROSSSHPushResult,
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
@@ -220,4 +222,23 @@ export const api = {
       `/api/ros/profiles/${encodeURIComponent(name)}`,
       { method: 'DELETE' },
     ),
+  startROSDrop: (payload: { script: string; filename?: string; ttl_seconds?: number }) =>
+    request<ROSOneTimeDropStatus>('/api/ros/setup/drop', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getROSDrop: () => request<ROSOneTimeDropStatus>('/api/ros/setup/drop'),
+  revokeROSDrop: () =>
+    request<ROSOneTimeDropStatus>('/api/ros/setup/drop', { method: 'DELETE' }),
+  pushROSSnippetViaSSH: (payload: {
+    alias: string;
+    script: string;
+    module?: string;
+    backup_before_push?: boolean;
+    validate_only?: boolean;
+  }) =>
+    request<ROSSSHPushResult>('/api/ros/setup/push', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
