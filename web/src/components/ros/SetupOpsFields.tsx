@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
-import { effectiveIPv6Interface } from './setupTypes';
+import { SecretWhitespaceHint } from './SecretWhitespaceHint';
+import { effectiveIPv6Interface, trimConfigField } from './setupTypes';
 
 interface FieldsProps {
   cfg: ROSSetupConfig;
@@ -22,6 +23,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.backup_email_to || ''}
             onChange={(e) => onChange({ backup_email_to: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'backup_email_to', onChange)}
             placeholder={
               cfg.email_from?.trim()
                 ? `留空跟随 ${cfg.email_from.trim()}`
@@ -37,6 +39,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.backup_prefix || 'ROS-Backup-'}
             onChange={(e) => onChange({ backup_prefix: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'backup_prefix', onChange)}
             placeholder="ROS-Backup-"
             className={inputCls}
           />
@@ -46,6 +49,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.backup_interval || '3d'}
             onChange={(e) => onChange({ backup_interval: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'backup_interval', onChange)}
             placeholder="3d"
             className={inputCls}
           />
@@ -102,6 +106,10 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           </div>
+          <SecretWhitespaceHint
+            value={cfg.backup_password || ''}
+            onTrim={(v) => onChange({ backup_password: v })}
+          />
         </div>
       )}
     </div>
@@ -120,6 +128,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_domain || ''}
             onChange={(e) => onChange({ cf_ddns_domain: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_domain', onChange)}
             placeholder="home.example.com"
             className={inputCls}
           />
@@ -129,6 +138,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_email_to || ''}
             onChange={(e) => onChange({ cf_ddns_email_to: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_email_to', onChange)}
             placeholder="留空则不发通知邮件"
             className={inputCls}
           />
@@ -141,6 +151,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_zone_id || ''}
             onChange={(e) => onChange({ cf_ddns_zone_id: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_zone_id', onChange)}
             placeholder="留空脚本内生成占位符"
             className={inputCls}
           />
@@ -164,6 +175,10 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           </div>
+          <SecretWhitespaceHint
+            value={cfg.cf_ddns_token || ''}
+            onTrim={(v) => onChange({ cf_ddns_token: v })}
+          />
         </div>
       </div>
 
@@ -212,6 +227,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_v4_interface || ''}
             onChange={(e) => onChange({ cf_ddns_v4_interface: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_v4_interface', onChange)}
             placeholder={`自动 ${autoV4Iface}`}
             className={inputCls}
           />
@@ -221,6 +237,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_v6_interface || ''}
             onChange={(e) => onChange({ cf_ddns_v6_interface: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_v6_interface', onChange)}
             placeholder={`自动 ${cfg.br_name || 'br-lan'}`}
             className={inputCls}
           />
@@ -253,6 +270,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_fast_interval || '2m'}
             onChange={(e) => onChange({ cf_ddns_fast_interval: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_fast_interval', onChange)}
             placeholder="2m"
             className={inputCls}
           />
@@ -262,6 +280,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_sync_interval || '1d'}
             onChange={(e) => onChange({ cf_ddns_sync_interval: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_sync_interval', onChange)}
             placeholder="1d"
             className={inputCls}
           />
@@ -271,6 +290,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_v4_cache_list || 'pub_ip_cf'}
             onChange={(e) => onChange({ cf_ddns_v4_cache_list: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_v4_cache_list', onChange)}
             placeholder="pub_ip_cf"
             className={inputCls}
           />
@@ -280,6 +300,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.cf_ddns_v6_cache_list || 'pub_ipv6_cf'}
             onChange={(e) => onChange({ cf_ddns_v6_cache_list: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'cf_ddns_v6_cache_list', onChange)}
             placeholder="pub_ipv6_cf"
             className={inputCls}
           />
@@ -293,6 +314,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             <input
               value={cfg.cf_ddns_v4_pub_list || 'pub_ip'}
               onChange={(e) => onChange({ cf_ddns_v4_pub_list: e.target.value })}
+              onBlur={() => trimConfigField(cfg, 'cf_ddns_v4_pub_list', onChange)}
               placeholder="pub_ip"
               className={inputCls}
             />

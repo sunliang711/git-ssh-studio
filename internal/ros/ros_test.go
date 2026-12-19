@@ -1226,3 +1226,80 @@ func TestLanRoutesAndModemAccess(t *testing.T) {
 		t.Fatalf("default TargetROSVersion = %q, want %q", def.TargetROSVersion, ROSVersion725)
 	}
 }
+
+func TestSecretWhitespacePreservedWithWarningsAndStructuredTrimmed(t *testing.T) {
+	cfg := SetupConfig{
+		Subnet:            " 10.1.1.0/24 ",
+		WanMode:           WanModePPPoE,
+		PPPoEUser:         " ad123 ",
+		PPPoEPassword:     " pppoePass ",
+		AdminUser:         " ops ",
+		AdminUserPassword: " Admin!234 ",
+		EnableEmail:       BoolPtr(true),
+		EmailHost:         " smtp.163.com ",
+		EmailUser:         " sender@163.com ",
+		EmailPassword:     " authCode ",
+		EnableBackup:      true,
+		BackupEncrypt:     true,
+		BackupPassword:    " bkPass ",
+		EnableCFDDNS:      true,
+		CFDDNSZoneID:      " zone123 ",
+		CFDDNSToken:       " cfToken ",
+		CFDDNSDomain:      " home.example.com ",
+	}
+
+	res, err := GenerateSetup(cfg)
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+
+	// Structured fields must be trimmed.
+	for _, want := range []string{
+		`user="ad123"`,
+		`name="ops"`,
+		`server="smtp.163.com"`,
+		`user="sender@163.com"`,
+		`:global \"cfDdnsZoneId\" \"zone123\"`,
+		`:local domain \"home.example.com\"`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("expected trimmed structured field %q in script:\n%s", want, res.Script)
+		}
+	}
+
+	// Secret fields must preserve exact leading/trailing spaces without silent trimming.
+	for _, wantSecret := range []string{
+		`password=" pppoePass "`,
+		`password=" Admin!234 "`,
+		`password=" authCode "`,
+		`password=\" bkPass \"`,
+		`:global \"cfDdnsToken\" \" cfToken \"`,
+	} {
+		if !strings.Contains(res.Script, wantSecret) {
+			t.Fatalf("expected exact secret %q preserved in script:\n%s", wantSecret, res.Script)
+		}
+	}
+
+	// Warnings must flag all 5 secret fields with leading/trailing spaces.
+	joined := strings.Join(res.Warnings, "\n")
+	for _, wantWarn := range []string{
+		"管理员密码首尾包含空格",
+		"PPPoE 宽带密码首尾包含空格",
+		"Email 密码/授权码首尾包含空格",
+		"备份加密密码首尾包含空格",
+		"Cloudflare API Token首尾包含空格",
+	} {
+		if !strings.Contains(joined, wantWarn) {
+			t.Fatalf("expected warning %q, got:\n%s", wantWarn, joined)
+		}
+	}
+
+	// Snippet modes also warn when secret has edge whitespace.
+	cfSnip, err := GenerateSetupSnippet(cfg, SetupSnippetOptions{Module: ModuleCFDDNS})
+	if err != nil {
+		t.Fatalf("cf_ddns snippet failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(cfSnip.Warnings, "\n"), "Cloudflare API Token首尾包含空格") {
+		t.Fatalf("expected CF token whitespace warning in snippet, got: %+v", cfSnip.Warnings)
+	}
+}

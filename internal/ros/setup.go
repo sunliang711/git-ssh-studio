@@ -266,6 +266,8 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.NTPServers = def(cfg.NTPServers, "time.apple.com,time.windows.com")
 
 	cfg.WanMode = strings.ToLower(def(cfg.WanMode, WanModePPPoE))
+	cfg.WanEthName = strings.TrimSpace(cfg.WanEthName)
+	cfg.PPPoEUser = strings.TrimSpace(cfg.PPPoEUser)
 	cfg.PPPoEName = def(cfg.PPPoEName, "pppoe-out1")
 	cfg.ModemInterfaceIP = def(cfg.ModemInterfaceIP, "192.168.1.2/24")
 
@@ -293,6 +295,10 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 		cfg.DisableLegacySvcs = BoolPtr(true)
 	}
 
+	cfg.SSHPublicKey = strings.TrimSpace(cfg.SSHPublicKey)
+	cfg.SSHKeyComment = strings.TrimSpace(cfg.SSHKeyComment)
+	cfg.SSHHostKeyType = strings.TrimSpace(cfg.SSHHostKeyType)
+
 	if cfg.EnableFirewall == nil {
 		cfg.EnableFirewall = BoolPtr(true)
 	}
@@ -319,6 +325,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 
 	cfg.IPv6PoolName = def(cfg.IPv6PoolName, "v6Pool")
+	cfg.IPv6Interface = strings.TrimSpace(cfg.IPv6Interface)
 	if cfg.IPv6PrefixLength <= 0 {
 		cfg.IPv6PrefixLength = 64
 	}
@@ -335,13 +342,21 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.EmailHost = def(cfg.EmailHost, "smtp.163.com")
 	cfg.EmailPort = strings.TrimSpace(cfg.EmailPort)
 	cfg.EmailTLS = strings.ToLower(strings.TrimSpace(cfg.EmailTLS))
+	cfg.EmailUser = strings.TrimSpace(cfg.EmailUser)
+	cfg.EmailFrom = strings.TrimSpace(cfg.EmailFrom)
 
+	cfg.BackupEmailTo = strings.TrimSpace(cfg.BackupEmailTo)
 	cfg.BackupPrefix = def(cfg.BackupPrefix, "ROS-Backup-")
 	cfg.BackupInterval = def(cfg.BackupInterval, "3d")
 	if cfg.BackupIncludeRSC == nil {
 		cfg.BackupIncludeRSC = BoolPtr(true)
 	}
 
+	cfg.CFDDNSZoneID = strings.TrimSpace(cfg.CFDDNSZoneID)
+	cfg.CFDDNSDomain = strings.TrimSpace(cfg.CFDDNSDomain)
+	cfg.CFDDNSMailTo = strings.TrimSpace(cfg.CFDDNSMailTo)
+	cfg.CFDDNSV4Interface = strings.TrimSpace(cfg.CFDDNSV4Interface)
+	cfg.CFDDNSV6Interface = strings.TrimSpace(cfg.CFDDNSV6Interface)
 	if cfg.CFDDNSRecordV4 == nil {
 		cfg.CFDDNSRecordV4 = BoolPtr(true)
 	}

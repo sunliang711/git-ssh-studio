@@ -77,6 +77,13 @@ func wrapOptionalStep(label, body string) string {
 	return b.String()
 }
 
+func checkLeadingTrailingWhitespaceWarning(label, val string) string {
+	if val == "" || strings.TrimSpace(val) == val {
+		return ""
+	}
+	return fmt.Sprintf("%s首尾包含空格，若为复制粘贴误带请检查或清除。", label)
+}
+
 func checkAdminPasswordWarning(adminUser, pwd string) string {
 	if pwd == "" {
 		return ""
@@ -133,6 +140,24 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	if pwWarn := checkAdminPasswordWarning(cfg.AdminUser, cfg.AdminUserPassword); pwWarn != "" {
 		warnings = append(warnings, pwWarn)
 	}
+	for _, item := range []struct {
+		enabled bool
+		label   string
+		val     string
+	}{
+		{true, "管理员密码", cfg.AdminUserPassword},
+		{cfg.WanMode == WanModePPPoE, "PPPoE 宽带密码", cfg.PPPoEPassword},
+		{emitEmail, "Email 密码/授权码", cfg.EmailPassword},
+		{cfg.EnableBackup && cfg.BackupEncrypt, "备份加密密码", cfg.BackupPassword},
+		{cfg.EnableCFDDNS, "Cloudflare API Token", cfg.CFDDNSToken},
+	} {
+		if !item.enabled {
+			continue
+		}
+		if w := checkLeadingTrailingWhitespaceWarning(item.label, item.val); w != "" {
+			warnings = append(warnings, w)
+		}
+	}
 	if cfg.EnableBackup && !emitEmail {
 		warnings = append(warnings, "已开启自动备份，但未启用或未填全 Email SMTP 参数；备份脚本执行时将无法发送邮件。")
 	}
@@ -142,7 +167,7 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	if cfg.EnableCFDDNS && !BoolOr(cfg.EnableLogFilter, true) {
 		warnings = append(warnings, "已开启 Cloudflare DDNS（默认 2m 快检），建议同时开启「日志降噪 (info,!fetch)」以免日志刷屏。")
 	}
-	if cfg.EnableCFDDNS && (strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "") {
+	if cfg.EnableCFDDNS && (strings.TrimSpace(cfg.CFDDNSZoneID) == "" || cfg.CFDDNSToken == "") {
 		warnings = append(warnings, "Cloudflare DDNS 的 Zone ID 或 API Token 当前留空，脚本内已使用占位符，生效前请在路由器上编辑 cf-ddns-env。")
 	}
 	if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSRecordV4, true) && BoolOr(cfg.CFDDNSSyncPubIP, true) {

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
-import { previewIPv4Network, uint32ToIPv4 } from './setupTypes';
+import { previewIPv4Network, trimConfigField, uint32ToIPv4 } from './setupTypes';
 import { computeSubnetBounds } from './subnetMath';
 import { SubnetRangeBar } from './SubnetRangeBar';
 
@@ -135,6 +135,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               <input
                 value={cfg.dhcp_pool_start || ''}
                 onChange={(e) => onChange({ dhcp_pool_start: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'dhcp_pool_start', onChange)}
                 placeholder={baseBounds ? `例：${baseBounds.safeStartStr}` : '留空自动'}
                 className={inputCls}
               />
@@ -149,6 +150,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               <input
                 value={cfg.dhcp_pool_end || ''}
                 onChange={(e) => onChange({ dhcp_pool_end: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'dhcp_pool_end', onChange)}
                 placeholder={baseBounds ? `例：${baseBounds.safeEndStr}` : '留空自动'}
                 className={inputCls}
               />
@@ -166,6 +168,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               <input
                 value={cfg.lease_time || '1d'}
                 onChange={(e) => onChange({ lease_time: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'lease_time', onChange)}
                 placeholder="1d"
                 className={inputCls}
               />
@@ -235,6 +238,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
                     <input
                       value={cfg.router_ip || ''}
                       onChange={(e) => onChange({ router_ip: e.target.value })}
+                      onBlur={() => trimConfigField(cfg, 'router_ip', onChange)}
                       placeholder={`留空默认 ${baseBounds?.hostMin || '首个可用 IP'}`}
                       className={inputCls}
                     />
@@ -246,6 +250,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
                     <input
                       value={cfg.dhcp_gateway || ''}
                       onChange={(e) => onChange({ dhcp_gateway: e.target.value })}
+                      onBlur={() => trimConfigField(cfg, 'dhcp_gateway', onChange)}
                       placeholder={`留空跟随 ${preview.calc?.admin_ip.split('/')[0] || '管理 IP'}`}
                       className={inputCls}
                     />

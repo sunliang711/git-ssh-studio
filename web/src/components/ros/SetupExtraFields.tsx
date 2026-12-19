@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ROSSetupConfig } from '../../types/api';
 import { Select } from '../Select';
-import { effectiveIPv6Interface } from './setupTypes';
+import { effectiveIPv6Interface, trimConfigField } from './setupTypes';
 
 interface FieldsProps {
   cfg: ROSSetupConfig;
@@ -65,6 +65,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.ssh_public_key || ''}
             onChange={(e) => onChange({ ssh_public_key: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'ssh_public_key', onChange)}
             placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... user@host"
             className={inputCls}
           />
@@ -77,6 +78,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.ssh_key_comment || ''}
             onChange={(e) => onChange({ ssh_key_comment: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'ssh_key_comment', onChange)}
             placeholder="例如 M3Air"
             className={inputCls}
           />
@@ -131,6 +133,7 @@ export const LoggingFields: React.FC<FieldsProps> = ({ cfg, onChange }) => (
     <input
       value={cfg.log_filter_topics || 'info,!fetch'}
       onChange={(e) => onChange({ log_filter_topics: e.target.value })}
+      onBlur={() => trimConfigField(cfg, 'log_filter_topics', onChange)}
       placeholder="info,!fetch"
       className={inputCls}
     />
@@ -146,6 +149,7 @@ export const ConntrackFields: React.FC<FieldsProps> = ({ cfg, onChange }) => (
     <input
       value={cfg.conntrack_udp_timeout || '10s'}
       onChange={(e) => onChange({ conntrack_udp_timeout: e.target.value })}
+      onBlur={() => trimConfigField(cfg, 'conntrack_udp_timeout', onChange)}
       placeholder="10s"
       className={inputCls}
     />

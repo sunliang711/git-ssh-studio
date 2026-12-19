@@ -130,6 +130,11 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 				warnings = append(warnings, fmt.Sprintf("防火墙/NAT/mangle 已改用 interface-list=WAN；若还有其他旧规则直接引用 %s（如 DHCPv6 Client），重建后请检查其接口引用。", cfg.PPPoEName))
 			}
 		}
+		if cfg.WanMode == WanModePPPoE {
+			if w := checkLeadingTrailingWhitespaceWarning("PPPoE 宽带密码", cfg.PPPoEPassword); w != "" {
+				warnings = append(warnings, w)
+			}
+		}
 		if cfg.EnableModemAccess {
 			if cfg.WanMode == WanModeDHCP {
 				warnings = append(warnings, "当前 WAN 模式为 DHCP 客户端，物理 WAN 口已由上级分配地址，已跳过静态光猫管理 IP 配置。")
@@ -155,6 +160,9 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}
 		warnings := []string{
 			"粘贴后请新开一个 SSH/Winbox 会话验证新账号能正常登录，再关闭当前会话。",
+		}
+		if w := checkLeadingTrailingWhitespaceWarning("管理员密码", cfg.AdminUserPassword); w != "" {
+			warnings = append(warnings, w)
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleAdmin,
@@ -292,13 +300,17 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
+		warnings := []string{
+			"粘贴完成后可用 `/tool e-mail send to=\"your@mail.com\" subject=\"ROS Test\" body=\"ok\"` 验证发送。",
+		}
+		if w := checkLeadingTrailingWhitespaceWarning("Email 密码/授权码", cfg.EmailPassword); w != "" {
+			warnings = append(warnings, w)
+		}
 		return &SetupSnippetResult{
-			Module: ModuleEmail,
-			Title:  "Email 邮件通知",
-			Script: strings.TrimSpace(script) + "\n",
-			Warnings: []string{
-				"粘贴完成后可用 `/tool e-mail send to=\"your@mail.com\" subject=\"ROS Test\" body=\"ok\"` 验证发送。",
-			},
+			Module:   ModuleEmail,
+			Title:    "Email 邮件通知",
+			Script:   strings.TrimSpace(script) + "\n",
+			Warnings: warnings,
 		}, nil
 
 	case ModuleBackup:
@@ -311,6 +323,11 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}
 		if BoolOr(cfg.BackupIncludeRSC, true) {
 			warnings = append(warnings, "已开启同时导出 .rsc 文本配置（含 show-sensitive），请注意妥善保管备份邮件。")
+		}
+		if cfg.BackupEncrypt {
+			if w := checkLeadingTrailingWhitespaceWarning("备份加密密码", cfg.BackupPassword); w != "" {
+				warnings = append(warnings, w)
+			}
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleBackup,
@@ -419,8 +436,11 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 				warnings = append(warnings, fmt.Sprintf("IPv4 公网列表与缓存列表同名 (%s)，已自动跳过同步以免覆盖缓存比对。", v4Pub))
 			}
 		}
-		if strings.TrimSpace(cfg.CFDDNSZoneID) == "" || strings.TrimSpace(cfg.CFDDNSToken) == "" {
+		if strings.TrimSpace(cfg.CFDDNSZoneID) == "" || cfg.CFDDNSToken == "" {
 			warnings = append(warnings, "Zone ID 或 API Token 当前留空，脚本内已使用占位符，请在粘贴后编辑 cf-ddns-env 填入真实凭据。")
+		}
+		if w := checkLeadingTrailingWhitespaceWarning("Cloudflare API Token", cfg.CFDDNSToken); w != "" {
+			warnings = append(warnings, w)
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleCFDDNS,

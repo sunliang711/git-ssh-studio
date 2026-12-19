@@ -5,7 +5,8 @@ import { ComboInput } from '../ComboInput';
 import { SearchableSelect } from '../SearchableSelect';
 import { DNSServerPicker } from './DNSServerPicker';
 import { evaluatePasswordStrength, generateStrongPassword } from './passwordStrength';
-import { SUBNET_PRESETS, effectiveWanEthName } from './setupTypes';
+import { SecretWhitespaceHint } from './SecretWhitespaceHint';
+import { SUBNET_PRESETS, effectiveWanEthName, trimConfigField } from './setupTypes';
 import { SubnetVisualizer } from './SubnetVisualizer';
 import { getTimeZoneOptions } from './timezones';
 
@@ -59,6 +60,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
           <input
             value={cfg.dns_cache_size || '10M'}
             onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'dns_cache_size', onChange)}
             placeholder="10M"
             className={inputCls}
           />
@@ -111,6 +113,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
               <input
                 value={cfg.br_name}
                 onChange={(e) => onChange({ br_name: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'br_name', onChange)}
                 placeholder="br-lan"
                 className={inputCls}
               />
@@ -120,6 +123,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
               <input
                 value={cfg.pool_name}
                 onChange={(e) => onChange({ pool_name: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'pool_name', onChange)}
                 placeholder="dhcpPool1"
                 className={inputCls}
               />
@@ -177,6 +181,7 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
               <input
                 value={cfg.pppoe_user}
                 onChange={(e) => onChange({ pppoe_user: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'pppoe_user', onChange)}
                 placeholder="宽带账号"
                 className={inputCls}
               />
@@ -200,12 +205,17 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
                   {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
               </div>
+              <SecretWhitespaceHint
+                value={cfg.pppoe_password}
+                onTrim={(v) => onChange({ pppoe_password: v })}
+              />
             </div>
             <div>
               <label className="text-xs text-slate-300">PPPoE 接口名</label>
               <input
                 value={cfg.pppoe_name}
                 onChange={(e) => onChange({ pppoe_name: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'pppoe_name', onChange)}
                 placeholder="pppoe-out1"
                 className={inputCls}
               />
@@ -229,6 +239,7 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
                   <input
                     value={cfg.modem_interface_ip || '192.168.1.2/24'}
                     onChange={(e) => onChange({ modem_interface_ip: e.target.value })}
+                    onBlur={() => trimConfigField(cfg, 'modem_interface_ip', onChange)}
                     placeholder="192.168.1.2/24"
                     className={inputCls}
                   />
@@ -259,6 +270,7 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
               <input
                 value={cfg.wan_eth_name || ''}
                 onChange={(e) => onChange({ wan_eth_name: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'wan_eth_name', onChange)}
                 placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
                 className={inputCls}
               />
@@ -340,6 +352,7 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
                 <input
                   value={cfg.ntp_servers ?? 'time.apple.com,time.windows.com'}
                   onChange={(e) => onChange({ ntp_servers: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'ntp_servers', onChange)}
                   placeholder="time.apple.com,time.windows.com"
                   className={inputCls}
                 />
@@ -381,6 +394,7 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.admin_user}
             onChange={(e) => onChange({ admin_user: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'admin_user', onChange)}
             placeholder="userxx1"
             className={inputCls}
           />
@@ -418,6 +432,10 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           </div>
+          <SecretWhitespaceHint
+            value={cfg.admin_user_password}
+            onTrim={(v) => onChange({ admin_user_password: v })}
+          />
 
           {strength.level !== 'empty' && (
             <div className="mt-2 space-y-1">

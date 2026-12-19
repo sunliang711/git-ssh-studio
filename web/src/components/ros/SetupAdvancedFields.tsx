@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import type { ROSExtraServiceConfig, ROSSetupConfig } from '../../types/api';
 import { Select } from '../Select';
-import { DEFAULT_EXTRA_SERVICES, effectiveIPv6Interface } from './setupTypes';
+import { SecretWhitespaceHint } from './SecretWhitespaceHint';
+import { DEFAULT_EXTRA_SERVICES, effectiveIPv6Interface, trimConfigField } from './setupTypes';
 
 interface FieldsProps {
   cfg: ROSSetupConfig;
@@ -41,6 +42,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.ssh_port}
             onChange={(e) => onChange({ ssh_port: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'ssh_port', onChange)}
             placeholder="20000"
             className={inputCls}
           />
@@ -60,6 +62,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.www_port}
             onChange={(e) => onChange({ www_port: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'www_port', onChange)}
             placeholder="8000"
             className={inputCls}
           />
@@ -79,6 +82,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.winbox_port}
             onChange={(e) => onChange({ winbox_port: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'winbox_port', onChange)}
             placeholder="8291"
             className={inputCls}
           />
@@ -187,6 +191,7 @@ export const FirewallFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMo
           <input
             value={cfg.lan_list_name || 'lan'}
             onChange={(e) => onChange({ lan_list_name: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'lan_list_name', onChange)}
             placeholder="lan"
             className={inputCls}
           />
@@ -275,6 +280,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.ipv6_pool_name || 'v6Pool'}
             onChange={(e) => onChange({ ipv6_pool_name: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'ipv6_pool_name', onChange)}
             placeholder="v6Pool"
             className={inputCls}
           />
@@ -295,6 +301,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.ipv6_interface || ''}
             onChange={(e) => onChange({ ipv6_interface: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'ipv6_interface', onChange)}
             placeholder={`自动跟随 ${autoIface}`}
             className={inputCls}
           />
@@ -379,6 +386,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.email_host}
             onChange={(e) => onChange({ email_host: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'email_host', onChange)}
             placeholder="smtp.163.com"
             className={inputCls}
           />
@@ -388,6 +396,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.email_port || ''}
             onChange={(e) => onChange({ email_port: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'email_port', onChange)}
             placeholder="留空走 ROS 默认（或填 465 / 587）"
             className={inputCls}
           />
@@ -416,6 +425,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.email_user}
             onChange={(e) => onChange({ email_user: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'email_user', onChange)}
             placeholder="example@163.com"
             className={inputCls}
           />
@@ -425,6 +435,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.email_from || ''}
             onChange={(e) => onChange({ email_from: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'email_from', onChange)}
             placeholder={cfg.email_user?.trim() ? `留空跟随 ${cfg.email_user.trim()}` : '留空跟随 user'}
             className={inputCls}
           />
@@ -448,6 +459,10 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           </div>
+          <SecretWhitespaceHint
+            value={cfg.email_password}
+            onTrim={(v) => onChange({ email_password: v })}
+          />
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ROSLanRouteConfig, ROSSetupConfig, ROSStaticRouteConfig } from '../../types/api';
+import { trimConfigField } from './setupTypes';
 
 const inputCls =
   'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
@@ -112,6 +113,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
           <input
             value={cfg.lan_route_option_name || 'opt121-lan-routes'}
             onChange={(e) => onChange({ lan_route_option_name: e.target.value })}
+            onBlur={() => trimConfigField(cfg, 'lan_route_option_name', onChange)}
             placeholder="opt121-lan-routes"
             className={inputCls}
           />
@@ -134,6 +136,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                     <input
                       value={r.dst_address}
                       onChange={(e) => updateLanRoute(idx, { dst_address: e.target.value })}
+                      onBlur={() => updateLanRoute(idx, { dst_address: r.dst_address.trim() })}
                       placeholder="10.2.0.0/16"
                       className={inputCls}
                     />
@@ -143,6 +146,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                     <input
                       value={r.gateway}
                       onChange={(e) => updateLanRoute(idx, { gateway: e.target.value })}
+                      onBlur={() => updateLanRoute(idx, { gateway: r.gateway.trim() })}
                       placeholder="10.1.1.70"
                       className={inputCls}
                     />
@@ -240,6 +244,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   <input
                     value={sr.dst_address}
                     onChange={(e) => updateStaticRoute(idx, { dst_address: e.target.value })}
+                    onBlur={() => updateStaticRoute(idx, { dst_address: sr.dst_address.trim() })}
                     placeholder="0.0.0.0/0"
                     className={inputCls}
                   />
@@ -249,6 +254,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   <input
                     value={sr.gateway}
                     onChange={(e) => updateStaticRoute(idx, { gateway: e.target.value })}
+                    onBlur={() => updateStaticRoute(idx, { gateway: sr.gateway.trim() })}
                     placeholder="10.1.1.164"
                     className={inputCls}
                   />
@@ -258,6 +264,9 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   <input
                     value={sr.routing_table || ''}
                     onChange={(e) => updateStaticRoute(idx, { routing_table: e.target.value })}
+                    onBlur={() =>
+                      updateStaticRoute(idx, { routing_table: (sr.routing_table || '').trim() })
+                    }
                     placeholder="main"
                     className={inputCls}
                   />

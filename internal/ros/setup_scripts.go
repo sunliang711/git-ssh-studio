@@ -172,7 +172,7 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	if zoneID == "" {
 		zoneID = "<YOUR_ZONE_ID>"
 	}
-	token := strings.TrimSpace(cfg.CFDDNSToken)
+	token := cfg.CFDDNSToken
 	if token == "" {
 		token = "<YOUR_CF_API_TOKEN>"
 	}

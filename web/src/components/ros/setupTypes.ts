@@ -138,6 +138,20 @@ export const defaultSetupConfig: ROSSetupConfig = {
   static_routes: [],
 };
 
+export function trimConfigField<K extends keyof ROSSetupConfig>(
+  cfg: ROSSetupConfig,
+  key: K,
+  onChange: (patch: Partial<ROSSetupConfig>) => void,
+): void {
+  const raw = cfg[key];
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed !== raw) {
+      onChange({ [key]: trimmed } as Partial<ROSSetupConfig>);
+    }
+  }
+}
+
 export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null): ROSSetupConfig {
   const merged: ROSSetupConfig = {
     ...defaultSetupConfig,

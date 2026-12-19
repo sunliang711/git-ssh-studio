@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import type { ROSSetupConfig, ROSSetupProfile } from '../../types/api';
 import { Modal } from '../Modal';
 import { Select } from '../Select';
+import { SecretWhitespaceHint } from './SecretWhitespaceHint';
 import { defaultSetupConfig, normalizeSetupConfig } from './setupTypes';
 
 interface SetupProfilesCardProps {
@@ -311,6 +312,8 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         </span>
       </div>
 
+      <SecretWhitespaceHint value={savePassword} onTrim={(v) => setSavePassword(v)} />
+
       {pendingUnlock && (
         <Modal
           dismissible={!unlockBusy}
@@ -385,6 +388,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
               {unlockError && (
                 <p className="text-xs text-rose-400">{unlockError}</p>
               )}
+              <SecretWhitespaceHint value={unlockPassword} onTrim={(v) => setUnlockPassword(v)} />
             </div>
 
             <div className="flex justify-end gap-2">
