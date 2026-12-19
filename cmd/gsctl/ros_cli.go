@@ -111,6 +111,10 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	fs.StringVar(&overrides.DNSCacheSize, "dns-cache-size", "", "DNS cache size (default 10M -> 10240KiB)")
 	fs.StringVar(&overrides.BrName, "br-name", "", "bridge name")
 	fs.StringVar(&overrides.PoolName, "pool-name", "", "DHCP pool name")
+	fs.StringVar(&overrides.DHCPPoolStart, "dhcp-pool-start", "", "custom DHCP pool start IP")
+	fs.StringVar(&overrides.DHCPPoolEnd, "dhcp-pool-end", "", "custom DHCP pool end IP")
+	fs.StringVar(&overrides.TimeZone, "time-zone", "", "IANA time zone (default Asia/Shanghai)")
+	fs.StringVar(&overrides.NTPServers, "ntp-servers", "", "comma-separated NTP servers")
 	fs.StringVar(&overrides.PPPoEName, "pppoe-name", "", "PPPoE interface name")
 	fs.BoolVar(&enableFastTrackFlag, "enable-fasttrack", false, "enable FastTrack acceleration (default true)")
 	fs.BoolVar(&disableFastTrackFlag, "disable-fasttrack", false, "disable FastTrack acceleration")
@@ -144,6 +148,10 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 		Subnet:            os.Getenv("subnet"),
 		DNSServer:         os.Getenv("dnsServer"),
 		DNSCacheSize:      os.Getenv("dnsCacheSize"),
+		DHCPPoolStart:     os.Getenv("dhcpPoolStart"),
+		DHCPPoolEnd:       os.Getenv("dhcpPoolEnd"),
+		TimeZone:          os.Getenv("timeZone"),
+		NTPServers:        os.Getenv("ntpServers"),
 		WanMode:           os.Getenv("wanMode"),
 		SSHPort:           os.Getenv("sshPort"),
 		WWWPort:           os.Getenv("wwwPort"),
@@ -230,77 +238,7 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 }
 
 func mergeThree(envCfg, fileCfg, flagCfg ros.SetupConfig) ros.SetupConfig {
-	pickStr := func(a, b, c string) string {
-		if c != "" {
-			return c
-		}
-		if b != "" {
-			return b
-		}
-		return a
-	}
-	pickInt := func(a, b, c int) int {
-		if c != 0 {
-			return c
-		}
-		if b != 0 {
-			return b
-		}
-		return a
-	}
-	pickBoolPtr := func(a, b, c *bool) *bool {
-		if c != nil {
-			return c
-		}
-		if b != nil {
-			return b
-		}
-		return a
-	}
-	return ros.SetupConfig{
-		Subnet:              pickStr(envCfg.Subnet, fileCfg.Subnet, flagCfg.Subnet),
-		DNSServer:           pickStr(envCfg.DNSServer, fileCfg.DNSServer, flagCfg.DNSServer),
-		DNSCacheSize:        pickStr(envCfg.DNSCacheSize, fileCfg.DNSCacheSize, flagCfg.DNSCacheSize),
-		BrName:              pickStr(envCfg.BrName, fileCfg.BrName, flagCfg.BrName),
-		PoolName:            pickStr(envCfg.PoolName, fileCfg.PoolName, flagCfg.PoolName),
-		LeaseTime:           pickStr(envCfg.LeaseTime, fileCfg.LeaseTime, flagCfg.LeaseTime),
-		WanPort:             pickInt(envCfg.WanPort, fileCfg.WanPort, flagCfg.WanPort),
-		WanEthName:          pickStr(envCfg.WanEthName, fileCfg.WanEthName, flagCfg.WanEthName),
-		WanMode:             pickStr(envCfg.WanMode, fileCfg.WanMode, flagCfg.WanMode),
-		PPPoEUser:           pickStr(envCfg.PPPoEUser, fileCfg.PPPoEUser, flagCfg.PPPoEUser),
-		PPPoEPassword:       pickStr(envCfg.PPPoEPassword, fileCfg.PPPoEPassword, flagCfg.PPPoEPassword),
-		PPPoEName:           pickStr(envCfg.PPPoEName, fileCfg.PPPoEName, flagCfg.PPPoEName),
-		AdminUser:           pickStr(envCfg.AdminUser, fileCfg.AdminUser, flagCfg.AdminUser),
-		AdminUserPassword:   pickStr(envCfg.AdminUserPassword, fileCfg.AdminUserPassword, flagCfg.AdminUserPassword),
-		DisableDefaultAdmin: pickBoolPtr(envCfg.DisableDefaultAdmin, fileCfg.DisableDefaultAdmin, flagCfg.DisableDefaultAdmin),
-		EnableServices:      pickBoolPtr(envCfg.EnableServices, fileCfg.EnableServices, flagCfg.EnableServices),
-		SSHPort:             pickStr(envCfg.SSHPort, fileCfg.SSHPort, flagCfg.SSHPort),
-		WWWPort:             pickStr(envCfg.WWWPort, fileCfg.WWWPort, flagCfg.WWWPort),
-		WinboxPort:          pickStr(envCfg.WinboxPort, fileCfg.WinboxPort, flagCfg.WinboxPort),
-		SSHLanOnly:          pickBoolPtr(envCfg.SSHLanOnly, fileCfg.SSHLanOnly, flagCfg.SSHLanOnly),
-		WWWLanOnly:          pickBoolPtr(envCfg.WWWLanOnly, fileCfg.WWWLanOnly, flagCfg.WWWLanOnly),
-		WinboxLanOnly:       pickBoolPtr(envCfg.WinboxLanOnly, fileCfg.WinboxLanOnly, flagCfg.WinboxLanOnly),
-		DisableLegacySvcs:   pickBoolPtr(envCfg.DisableLegacySvcs, fileCfg.DisableLegacySvcs, flagCfg.DisableLegacySvcs),
-		EnableFirewall:      pickBoolPtr(envCfg.EnableFirewall, fileCfg.EnableFirewall, flagCfg.EnableFirewall),
-		LanListName:         pickStr(envCfg.LanListName, fileCfg.LanListName, flagCfg.LanListName),
-		EnableDDNS:          pickBoolPtr(envCfg.EnableDDNS, fileCfg.EnableDDNS, flagCfg.EnableDDNS),
-		EnableUPnPDrop:      pickBoolPtr(envCfg.EnableUPnPDrop, fileCfg.EnableUPnPDrop, flagCfg.EnableUPnPDrop),
-		EnableFastTrack:     pickBoolPtr(envCfg.EnableFastTrack, fileCfg.EnableFastTrack, flagCfg.EnableFastTrack),
-		EnableIPv6:          envCfg.EnableIPv6 || fileCfg.EnableIPv6 || flagCfg.EnableIPv6,
-		IPv6PoolName:        pickStr(envCfg.IPv6PoolName, fileCfg.IPv6PoolName, flagCfg.IPv6PoolName),
-		IPv6PrefixLength:    pickInt(envCfg.IPv6PrefixLength, fileCfg.IPv6PrefixLength, flagCfg.IPv6PrefixLength),
-		IPv6Interface:       pickStr(envCfg.IPv6Interface, fileCfg.IPv6Interface, flagCfg.IPv6Interface),
-		IPv6NDMTU:           pickInt(envCfg.IPv6NDMTU, fileCfg.IPv6NDMTU, flagCfg.IPv6NDMTU),
-		IPv6NDAdvertiseDNS:  pickBoolPtr(envCfg.IPv6NDAdvertiseDNS, fileCfg.IPv6NDAdvertiseDNS, flagCfg.IPv6NDAdvertiseDNS),
-		IPv6EnableFirewall:  pickBoolPtr(envCfg.IPv6EnableFirewall, fileCfg.IPv6EnableFirewall, flagCfg.IPv6EnableFirewall),
-		IPv6DropNonLAN:      pickBoolPtr(envCfg.IPv6DropNonLAN, fileCfg.IPv6DropNonLAN, flagCfg.IPv6DropNonLAN),
-		EnableEmail:         pickBoolPtr(envCfg.EnableEmail, fileCfg.EnableEmail, flagCfg.EnableEmail),
-		EmailHost:           pickStr(envCfg.EmailHost, fileCfg.EmailHost, flagCfg.EmailHost),
-		EmailPort:           pickStr(envCfg.EmailPort, fileCfg.EmailPort, flagCfg.EmailPort),
-		EmailTLS:            pickStr(envCfg.EmailTLS, fileCfg.EmailTLS, flagCfg.EmailTLS),
-		EmailUser:           pickStr(envCfg.EmailUser, fileCfg.EmailUser, flagCfg.EmailUser),
-		EmailPassword:       pickStr(envCfg.EmailPassword, fileCfg.EmailPassword, flagCfg.EmailPassword),
-	}
+	return ros.MergeSetupConfig(ros.MergeSetupConfig(envCfg, fileCfg), flagCfg)
 }
 
 func isTerminalReader(r io.Reader) bool {
@@ -410,6 +348,10 @@ func printROSSetupHelp(w io.Writer, p *paths.Paths) {
   --email-password PASS        邮箱密码 (可选)
   --br-name NAME               网桥名称 (默认 br-lan)
   --pool-name NAME             DHCP 地址池名 (默认 dhcpPool1)
+  --dhcp-pool-start IP         自定义 DHCP 地址池起始 IP (可选)
+  --dhcp-pool-end IP           自定义 DHCP 地址池结束 IP (可选)
+  --time-zone TZ               IANA 时区 (默认 Asia/Shanghai)
+  --ntp-servers SERVERS        NTP 服务器，逗号分隔 (默认 time.apple.com,time.windows.com)
   --pppoe-name NAME            PPPoE 接口名 (默认 pppoe-out1)
   --enable-fasttrack           开启 FastTrack 加速 (默认开启，同时开启 IPv6 时附带 fasttrack6)
   --disable-fasttrack          关闭 FastTrack 加速

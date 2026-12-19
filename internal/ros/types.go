@@ -35,11 +35,16 @@ const (
 const (
 	ModuleLanDHCP   = "lan_dhcp"
 	ModuleWAN       = "wan"
+	ModuleTimeNTP   = "time_ntp"
 	ModuleAdmin     = "admin"
 	ModuleServices  = "services"
+	ModuleSSH       = "ssh"
 	ModuleFirewall  = "firewall"
 	ModuleFastTrack = "fasttrack"
 	ModuleIPv6      = "ipv6"
+	ModuleUPnP      = "upnp"
+	ModuleLogging   = "logging"
+	ModuleConntrack = "conntrack"
 	ModuleEmail     = "email"
 	ModuleBackup    = "backup"
 	ModuleCFDDNS    = "cf_ddns"
@@ -56,14 +61,22 @@ type ExtraServiceConfig struct {
 // SetupConfig holds parameters for RouterOS initial setup script and standalone module snippet generation.
 type SetupConfig struct {
 	// 基础 · 内网与 DHCP
-	Subnet       string `json:"subnet"`
-	DNSServer    string `json:"dns_server"`
-	DNSCacheSize string `json:"dns_cache_size,omitempty"`
-	BrName       string `json:"br_name"`
-	PoolName     string `json:"pool_name"`
-	LeaseTime    string `json:"lease_time,omitempty"`
-	WanPort      int    `json:"wan_port,omitempty"`
-	WanEthName   string `json:"wan_eth_name,omitempty"`
+	Subnet        string `json:"subnet"`
+	DNSServer     string `json:"dns_server"`
+	DNSCacheSize  string `json:"dns_cache_size,omitempty"`
+	BrName        string `json:"br_name"`
+	PoolName      string `json:"pool_name"`
+	DHCPPoolStart string `json:"dhcp_pool_start,omitempty"`
+	DHCPPoolEnd   string `json:"dhcp_pool_end,omitempty"`
+	LeaseTime     string `json:"lease_time,omitempty"`
+	WanPort       int    `json:"wan_port,omitempty"`
+	WanEthName    string `json:"wan_eth_name,omitempty"`
+
+	// 基础 · 时区与 NTP 对时
+	EnableTimeNTP *bool  `json:"enable_time_ntp,omitempty"`
+	TimeZone      string `json:"time_zone,omitempty"`
+	EnableNTP     *bool  `json:"enable_ntp,omitempty"`
+	NTPServers    string `json:"ntp_servers,omitempty"`
 
 	// 基础 · 外网接入 (WAN)
 	WanMode       string `json:"wan_mode,omitempty"` // "pppoe" (default) | "dhcp"
@@ -87,11 +100,29 @@ type SetupConfig struct {
 	DisableLegacySvcs *bool                `json:"disable_legacy_svcs,omitempty"`
 	ExtraServices     []ExtraServiceConfig `json:"extra_services,omitempty"`
 
+	// 高级 · SSH 公钥与 SSH 参数
+	EnableSSHConfig         bool   `json:"enable_ssh_config,omitempty"`
+	SSHPublicKey            string `json:"ssh_public_key,omitempty"`
+	SSHKeyComment           string `json:"ssh_key_comment,omitempty"`
+	SSHHostKeyType          string `json:"ssh_host_key_type,omitempty"`
+	SSHKnownHostsValidation *bool  `json:"ssh_known_hosts_validation,omitempty"`
+
 	// 高级 · IPv4 基础防火墙 & IP Cloud DDNS
 	EnableFirewall *bool  `json:"enable_firewall,omitempty"`
 	LanListName    string `json:"lan_list_name,omitempty"`
 	EnableDDNS     *bool  `json:"enable_ddns,omitempty"`
 	EnableUPnPDrop *bool  `json:"enable_upnp_drop,omitempty"`
+
+	// 高级 · UPnP 开关与白名单
+	EnableUPnP          bool   `json:"enable_upnp,omitempty"`
+	UPnPAllowDisableExt *bool  `json:"upnp_allow_disable_ext,omitempty"`
+	UPnPWhitelist       string `json:"upnp_whitelist,omitempty"`
+
+	// 高级 · 日志降噪与连接跟踪超时
+	EnableLogFilter       bool   `json:"enable_log_filter,omitempty"`
+	LogFilterTopics       string `json:"log_filter_topics,omitempty"`
+	EnableConntrackTuning bool   `json:"enable_conntrack_tuning,omitempty"`
+	ConntrackUDPTimeout   string `json:"conntrack_udp_timeout,omitempty"`
 
 	// 高级 · FastTrack 硬件/转发加速
 	EnableFastTrack *bool `json:"enable_fasttrack,omitempty"`

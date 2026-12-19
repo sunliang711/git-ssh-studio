@@ -614,3 +614,167 @@ cfDdnsProxied=true
 		t.Fatalf("unexpected parsed config: %+v", parsed.Setup)
 	}
 }
+
+func TestSystemEnhancementsAndMerge(t *testing.T) {
+	// 1. Custom DHCP pool range + validation errors.
+	lanRes, err := GenerateSetupSnippet(SetupConfig{
+		Subnet:        "10.1.1.0/24",
+		DHCPPoolStart: "10.1.1.100",
+		DHCPPoolEnd:   "10.1.1.199",
+	}, SetupSnippetOptions{Module: ModuleLanDHCP})
+	if err != nil {
+		t.Fatalf("custom dhcp pool failed: %v", err)
+	}
+	if !strings.Contains(lanRes.Script, "ranges=10.1.1.100-10.1.1.199") {
+		t.Fatalf("expected custom dhcp range, got:\n%s", lanRes.Script)
+	}
+	if lanRes.Network == nil || lanRes.Network.DHCPRange != "10.1.1.100-10.1.1.199" {
+		t.Fatalf("unexpected network calc: %+v", lanRes.Network)
+	}
+	for _, bad := range []SetupConfig{
+		{Subnet: "10.1.1.0/24", DHCPPoolStart: "10.1.1.100"},
+		{Subnet: "10.1.1.0/24", DHCPPoolStart: "10.1.1.1", DHCPPoolEnd: "10.1.1.50"},
+		{Subnet: "10.1.1.0/24", DHCPPoolStart: "10.1.1.200", DHCPPoolEnd: "10.1.1.100"},
+		{Subnet: "10.1.1.0/24", DHCPPoolStart: "10.1.2.10", DHCPPoolEnd: "10.1.2.20"},
+	} {
+		if _, err := GenerateSetupSnippet(bad, SetupSnippetOptions{Module: ModuleLanDHCP}); err == nil {
+			t.Fatalf("expected error for invalid dhcp pool %+v", bad)
+		}
+	}
+
+	// 2. Time & NTP snippet.
+	timeRes, err := GenerateSetupSnippet(SetupConfig{
+		TimeZone:   "Asia/Tokyo",
+		NTPServers: "time.apple.com, ntp.nict.jp",
+	}, SetupSnippetOptions{Module: ModuleTimeNTP, CleanupExisting: true})
+	if err != nil {
+		t.Fatalf("time_ntp snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`/system clock set time-zone-name="Asia/Tokyo"`,
+		`/system ntp client set enabled=yes`,
+		`/system ntp client servers remove [find]`,
+		`/system ntp client servers add address="time.apple.com"`,
+		`/system ntp client servers add address="ntp.nict.jp"`,
+	} {
+		if !strings.Contains(timeRes.Script, want) {
+			t.Fatalf("time_ntp missing %q:\n%s", want, timeRes.Script)
+		}
+	}
+
+	// 3. SSH key & params ordering inside full setup.rsc.
+	fullRes, err := GenerateSetup(SetupConfig{
+		Subnet:                  "10.1.1.0/24",
+		DHCPPoolStart:           "10.1.1.100",
+		DHCPPoolEnd:             "10.1.1.199",
+		WanMode:                 WanModeDHCP,
+		AdminUser:               "ops",
+		AdminUserPassword:       "SecPass123",
+		EnableSSHConfig:         true,
+		SSHHostKeyType:          "rsa",
+		SSHKnownHostsValidation: BoolPtr(false),
+		SSHPublicKey:            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey ops@mac",
+		SSHKeyComment:           "M3Air",
+		EnableUPnP:              true,
+		UPnPWhitelist:           "10.1.1.29|qbittorrent\n10.1.1.164 plex server",
+		EnableLogFilter:         true,
+		EnableConntrackTuning:   true,
+	})
+	if err != nil {
+		t.Fatalf("full setup with new options failed: %v", err)
+	}
+	userIdx := strings.Index(fullRes.Script, `/user add name="ops"`)
+	keyIdx := strings.Index(fullRes.Script, `/user ssh-keys add user="ops" key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey M3Air"`)
+	if userIdx < 0 || keyIdx < 0 || keyIdx < userIdx {
+		t.Fatalf("ssh-keys add must appear after user add (user=%d, key=%d):\n%s", userIdx, keyIdx, fullRes.Script)
+	}
+	for _, want := range []string{
+		`/system clock set time-zone-name="Asia/Shanghai"`,
+		`/ip ssh set host-key-type=rsa known-hosts-validation=no`,
+		`/ip upnp set enabled=yes allow-disable-external-interface=yes`,
+		`/ip firewall address-list add address=10.1.1.29 list=upnplist comment="qbittorrent"`,
+		`/ip firewall address-list add address=10.1.1.164 list=upnplist comment="plex server"`,
+		`/system logging set [find action=memory topics~"^info"] topics=info,!fetch`,
+		`/ip firewall connection tracking set udp-timeout=10s`,
+	} {
+		if !strings.Contains(fullRes.Script, want) {
+			t.Fatalf("full setup missing %q:\n%s", want, fullRes.Script)
+		}
+	}
+
+	// 4. Standalone snippet modules for ssh, upnp, logging, conntrack.
+	upnpRes, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:       WanModePPPoE,
+		PPPoEName:     "pppoe-out1",
+		BrName:        "br-lan",
+		UPnPWhitelist: "10.1.1.29",
+	}, SetupSnippetOptions{Module: ModuleUPnP, CleanupExisting: true})
+	if err != nil || !strings.Contains(upnpRes.Script, `/ip upnp interfaces remove [find]`) {
+		t.Fatalf("upnp cleanup snippet failed: err=%v script=%v", err, upnpRes)
+	}
+	if _, err := GenerateSetupSnippet(SetupConfig{
+		EnableSSHConfig: true,
+		SSHHostKeyType:  "dsa",
+	}, SetupSnippetOptions{Module: ModuleSSH}); err == nil {
+		t.Fatal("expected error for invalid sshHostKeyType")
+	}
+
+	// 5. ParseConfig strict mode accepts all new keys.
+	parsed, err := ParseConfig(`dhcpPoolStart=10.1.1.100
+dhcpPoolEnd=10.1.1.199
+enableTimeNTP=true
+timeZone=Asia/Shanghai
+enableNTP=true
+ntpServers=time.apple.com,time.windows.com
+enableSSHConfig=true
+sshPublicKey=ssh-ed25519 AAAAC3 test
+sshKeyComment=laptop
+sshHostKeyType=rsa
+sshKnownHostsValidation=false
+enableUPnP=true
+upnpAllowDisableExt=true
+upnpWhitelist=10.1.1.29|qb
+enableLogFilter=true
+logFilterTopics=info,!fetch
+enableConntrackTuning=true
+conntrackUDPTimeout=10s
+`, true)
+	if err != nil {
+		t.Fatalf("strict ParseConfig failed: %v", err)
+	}
+	if parsed.Setup.DHCPPoolStart != "10.1.1.100" || parsed.Setup.TimeZone != "Asia/Shanghai" || !parsed.Setup.EnableUPnP || !parsed.Setup.EnableLogFilter || !parsed.Setup.EnableConntrackTuning {
+		t.Fatalf("unexpected parsed fields: %+v", parsed.Setup)
+	}
+
+	// 6. MergeSetupConfig preserves previously missed fields and new fields.
+	base := SetupConfig{
+		DNSCacheSize: "16M",
+		ExtraServices: []ExtraServiceConfig{
+			{Name: "ftp", Enabled: true, Port: "2121", LanOnly: BoolPtr(true)},
+		},
+		EnableBackup:          true,
+		BackupEmailTo:         "ops@example.com",
+		EnableCFDDNS:          true,
+		CFDDNSDomain:          "home.example.com",
+		TimeZone:              "Asia/Shanghai",
+		EnableLogFilter:       true,
+		EnableConntrackTuning: true,
+		ConntrackUDPTimeout:   "15s",
+	}
+	over := SetupConfig{
+		DHCPPoolStart: "10.1.1.100",
+		DHCPPoolEnd:   "10.1.1.199",
+		EnableUPnP:    true,
+		UPnPWhitelist: "10.1.1.29",
+	}
+	merged := MergeSetupConfig(base, over)
+	if merged.DNSCacheSize != "16M" || len(merged.ExtraServices) != 1 || merged.ExtraServices[0].Port != "2121" {
+		t.Fatalf("merge lost dnsCacheSize or extraServices: %+v", merged)
+	}
+	if !merged.EnableBackup || merged.BackupEmailTo != "ops@example.com" || !merged.EnableCFDDNS || merged.CFDDNSDomain != "home.example.com" {
+		t.Fatalf("merge lost backup/cf_ddns fields: %+v", merged)
+	}
+	if merged.TimeZone != "Asia/Shanghai" || !merged.EnableLogFilter || !merged.EnableConntrackTuning || merged.ConntrackUDPTimeout != "15s" || merged.DHCPPoolStart != "10.1.1.100" || !merged.EnableUPnP {
+		t.Fatalf("merge lost new fields: %+v", merged)
+	}
+}

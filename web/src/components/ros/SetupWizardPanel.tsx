@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
 import { StatusBadge } from '../StatusBadge';
-import { AdminFields, LanDhcpFields, WanFields } from './SetupBasicFields';
+import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
 import {
   EmailFields,
   FastTrackFields,
@@ -20,6 +20,12 @@ import {
   IPv6Fields,
   ServicesFields,
 } from './SetupAdvancedFields';
+import {
+  ConntrackFields,
+  LoggingFields,
+  SSHConfigFields,
+  UPnPFields,
+} from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import {
   effectiveIPv6Interface,
@@ -40,7 +46,7 @@ interface SetupWizardPanelProps {
 }
 
 const STEPS = [
-  { id: 0, label: '内网与 DHCP', tag: '基础' },
+  { id: 0, label: '内网、DHCP 与时间', tag: '基础' },
   { id: 1, label: '外网接入 (WAN)', tag: '基础' },
   { id: 2, label: '管理员账号', tag: '基础' },
   { id: 3, label: '高级选装包', tag: '高级' },
@@ -117,7 +123,7 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   onNotify,
 }) => {
   const [step, setStep] = useState(0);
-  const netPreview = previewIPv4Network(cfg.subnet);
+  const netPreview = previewIPv4Network(cfg.subnet, cfg.dhcp_pool_start, cfg.dhcp_pool_end);
   const wanMode = cfg.wan_mode || 'pppoe';
 
   const validateStep = (targetStep: number): string | null => {
@@ -150,6 +156,9 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
         if (cfg.cf_ddns_record_v4 === false && cfg.cf_ddns_record_v6 === false) {
           return 'Cloudflare DDNS 至少需启用 IPv4 (A) 或 IPv6 (AAAA) 之一';
         }
+      }
+      if (cfg.enable_ssh_config && (cfg.ssh_public_key || '').includes('\n')) {
+        return 'SSH 公钥必须为单行 OpenSSH 格式';
       }
     }
     return null;
@@ -191,9 +200,13 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
 
   const enabledAdvancedTags: string[] = [];
   if (cfg.enable_services !== false) enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
+  if (cfg.enable_ssh_config) enabledAdvancedTags.push(`SSH 配置${cfg.ssh_public_key?.trim() ? ' + 公钥' : ''}`);
   if (cfg.enable_firewall !== false) enabledAdvancedTags.push(`IPv4 基础防火墙${cfg.enable_ddns !== false ? ' + DDNS' : ''}`);
   if (cfg.enable_fasttrack !== false) enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
   if (cfg.enable_ipv6) enabledAdvancedTags.push(`IPv6 (${effectiveIPv6Interface(cfg)} → ${cfg.ipv6_pool_name || 'v6Pool'}/${cfg.ipv6_prefix_length || 64})`);
+  if (cfg.enable_upnp) enabledAdvancedTags.push('UPnP + 白名单');
+  if (cfg.enable_log_filter) enabledAdvancedTags.push(`日志降噪 (${cfg.log_filter_topics || 'info,!fetch'})`);
+  if (cfg.enable_conntrack_tuning) enabledAdvancedTags.push(`UDP 超时 (${cfg.conntrack_udp_timeout || '10s'})`);
   if (cfg.enable_email) enabledAdvancedTags.push(`Email (${cfg.email_host})`);
   if (cfg.enable_backup) enabledAdvancedTags.push(`自动备份 (每 ${cfg.backup_interval || '3d'}${cfg.backup_include_rsc !== false ? ', .backup+.rsc' : ''})`);
   if (cfg.enable_cf_ddns) enabledAdvancedTags.push(`CF DDNS (${cfg.cf_ddns_domain || '未填域名'})`);
@@ -243,12 +256,16 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
         {step === 0 && (
           <>
             <div>
-              <h2 className="text-base font-semibold text-slate-100">第 1 步 · 内网与 DHCP（基础）</h2>
+              <h2 className="text-base font-semibold text-slate-100">第 1 步 · 内网、DHCP 与时间（基础）</h2>
               <p className="mt-1 text-xs text-slate-400">
-                配置局域网网段、DNS 和 WAN 物理口号，实时计算网关与 DHCP 地址池。
+                配置局域网网段、DNS、DHCP 地址池范围与租期、WAN 物理口号，以及系统时区和 NTP 自动对时。
               </p>
             </div>
             <LanDhcpFields cfg={cfg} onChange={onChange} />
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 space-y-2">
+              <div className="text-xs font-semibold text-slate-200">时区与 NTP 对时</div>
+              <TimeNTPFields cfg={cfg} onChange={onChange} />
+            </div>
           </>
         )}
 
@@ -326,6 +343,42 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
             </AdvancedToggleCard>
 
             <AdvancedToggleCard
+              title="SSH 公钥与 SSH 参数"
+              desc="为管理员导入 OpenSSH 公钥免密登录，并设置 host-key-type 与 known-hosts-validation"
+              enabled={Boolean(cfg.enable_ssh_config)}
+              onToggle={(v) => onChange({ enable_ssh_config: v })}
+            >
+              <SSHConfigFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
+
+            <AdvancedToggleCard
+              title="UPnP 开关与白名单"
+              desc="开启 /ip upnp、绑定内外网接口，并把允许使用 UPnP 的内网设备写入 upnplist"
+              enabled={Boolean(cfg.enable_upnp)}
+              onToggle={(v) => onChange({ enable_upnp: v })}
+            >
+              <UPnPFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
+
+            <AdvancedToggleCard
+              title="日志降噪"
+              desc="把内存 info 日志改为 info,!fetch，避免 DDNS 等高频 fetch 请求刷屏日志"
+              enabled={Boolean(cfg.enable_log_filter)}
+              onToggle={(v) => onChange({ enable_log_filter: v })}
+            >
+              <LoggingFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
+
+            <AdvancedToggleCard
+              title="连接跟踪 UDP 超时"
+              desc="调整 /ip firewall connection tracking 的 udp-timeout（默认 10s）"
+              enabled={Boolean(cfg.enable_conntrack_tuning)}
+              onToggle={(v) => onChange({ enable_conntrack_tuning: v })}
+            >
+              <ConntrackFields cfg={cfg} onChange={onChange} />
+            </AdvancedToggleCard>
+
+            <AdvancedToggleCard
               title="Email 邮件通知"
               desc="配置 /tool e-mail 的 SMTP 服务器、端口/TLS 与发件账号"
               enabled={Boolean(cfg.enable_email)}
@@ -400,6 +453,13 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                   <div>
                     <span className="text-slate-500">网桥 / DHCP 池: </span>
                     {cfg.br_name} / {cfg.pool_name} ({cfg.lease_time || '1d'})
+                    {netPreview.calc ? ` · ${netPreview.calc.dhcp_range}` : ''}
+                  </div>
+                  <div>
+                    <span className="text-slate-500">时区 / NTP: </span>
+                    {cfg.enable_time_ntp !== false
+                      ? `${cfg.time_zone || 'Asia/Shanghai'}${cfg.enable_ntp !== false ? ` · NTP 已开启` : ' · NTP 关闭'}`
+                      : '已跳过'}
                   </div>
                   <div>
                     <span className="text-slate-500">WAN 接入: </span>

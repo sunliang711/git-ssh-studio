@@ -144,9 +144,13 @@ func isSetupKey(key string) bool {
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs",
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
-		"dnsServer", "dnsCacheSize", "brName", "poolName", "leaseTime", "wanPort", "wanEthName",
+		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
+		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
 		"wanMode", "pppoeName",
+		"enableSSHConfig", "sshPublicKey", "sshKeyComment", "sshHostKeyType", "sshKnownHostsValidation",
 		"enableFirewall", "lanListName", "enableDDNS", "enableUPnPDrop",
+		"enableUPnP", "upnpAllowDisableExt", "upnpWhitelist",
+		"enableLogFilter", "logFilterTopics", "enableConntrackTuning", "conntrackUDPTimeout",
 		"enableFastTrack",
 		"enableIPv6", "ipv6PoolName", "ipv6PrefixLength", "ipv6Interface",
 		"ipv6NDMTU", "ipv6NDAdvertiseDNS", "ipv6EnableFirewall", "ipv6DropNonLAN",
@@ -251,8 +255,76 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.BrName = val
 	case "poolName":
 		cfg.PoolName = val
+	case "dhcpPoolStart":
+		cfg.DHCPPoolStart = val
+	case "dhcpPoolEnd":
+		cfg.DHCPPoolEnd = val
 	case "leaseTime":
 		cfg.LeaseTime = val
+	case "enableTimeNTP":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableTimeNTP = BoolPtr(b)
+	case "timeZone":
+		cfg.TimeZone = val
+	case "enableNTP":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableNTP = BoolPtr(b)
+	case "ntpServers":
+		cfg.NTPServers = val
+	case "enableSSHConfig":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableSSHConfig = b
+	case "sshPublicKey":
+		cfg.SSHPublicKey = val
+	case "sshKeyComment":
+		cfg.SSHKeyComment = val
+	case "sshHostKeyType":
+		cfg.SSHHostKeyType = val
+	case "sshKnownHostsValidation":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.SSHKnownHostsValidation = BoolPtr(b)
+	case "enableUPnP":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableUPnP = b
+	case "upnpAllowDisableExt":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.UPnPAllowDisableExt = BoolPtr(b)
+	case "upnpWhitelist":
+		cfg.UPnPWhitelist = val
+	case "enableLogFilter":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableLogFilter = b
+	case "logFilterTopics":
+		cfg.LogFilterTopics = val
+	case "enableConntrackTuning":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableConntrackTuning = b
+	case "conntrackUDPTimeout":
+		cfg.ConntrackUDPTimeout = val
 	case "wanPort":
 		if strings.TrimSpace(val) != "" {
 			n, err := strconv.Atoi(strings.TrimSpace(val))

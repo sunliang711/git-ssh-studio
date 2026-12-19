@@ -19,9 +19,16 @@ export const defaultSetupConfig: ROSSetupConfig = {
   dns_cache_size: '10M',
   br_name: 'br-lan',
   pool_name: 'dhcpPool1',
+  dhcp_pool_start: '',
+  dhcp_pool_end: '',
   lease_time: '1d',
   wan_port: 1,
   wan_eth_name: '',
+
+  enable_time_ntp: true,
+  time_zone: 'Asia/Shanghai',
+  enable_ntp: true,
+  ntp_servers: 'time.apple.com,time.windows.com',
 
   wan_mode: 'pppoe',
   pppoe_user: '',
@@ -41,10 +48,25 @@ export const defaultSetupConfig: ROSSetupConfig = {
   winbox_lan_only: false,
   disable_legacy_svcs: true,
 
+  enable_ssh_config: false,
+  ssh_public_key: '',
+  ssh_key_comment: '',
+  ssh_host_key_type: 'rsa',
+  ssh_known_hosts_validation: undefined,
+
   enable_firewall: true,
   lan_list_name: 'lan',
   enable_ddns: true,
   enable_upnp_drop: true,
+
+  enable_upnp: false,
+  upnp_allow_disable_ext: true,
+  upnp_whitelist: '',
+
+  enable_log_filter: false,
+  log_filter_topics: 'info,!fetch',
+  enable_conntrack_tuning: false,
+  conntrack_udp_timeout: '10s',
 
   enable_fasttrack: true,
 
@@ -121,8 +143,20 @@ function uint32ToIPv4(v: number): string {
   return [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255].join('.');
 }
 
-/** Client-side IPv4 CIDR preview matching backend CalculateNetwork. */
-export function previewIPv4Network(subnet: string): { calc?: ROSNetworkCalc; error?: string } {
+function parseIPv4ToUint32(ip: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip.trim());
+  if (!m) return null;
+  const octets = m.slice(1, 5).map(Number);
+  if (octets.some((o) => o < 0 || o > 255)) return null;
+  return (((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0);
+}
+
+/** Client-side IPv4 CIDR preview matching backend CalculateNetwork + applyCustomDHCPRange. */
+export function previewIPv4Network(
+  subnet: string,
+  poolStart?: string,
+  poolEnd?: string,
+): { calc?: ROSNetworkCalc; error?: string } {
   const raw = subnet.trim();
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(raw);
   if (!match) {
@@ -149,7 +183,26 @@ export function previewIPv4Network(subnet: string): { calc?: ROSNetworkCalc; err
   }
   const hostMin = uint32ToIPv4(hostMinInt);
   const hostMax = uint32ToIPv4(hostMaxInt);
-  const dhcpStart = uint32ToIPv4(dhcpStartInt);
+  let dhcpRange = `${uint32ToIPv4(dhcpStartInt)}-${hostMax}`;
+  const startRaw = (poolStart || '').trim();
+  const endRaw = (poolEnd || '').trim();
+  if (startRaw || endRaw) {
+    if (!startRaw || !endRaw) {
+      return { error: '请同时填写 DHCP 起始 IP 和结束 IP，或都留空使用自动范围' };
+    }
+    const sInt = parseIPv4ToUint32(startRaw);
+    const eInt = parseIPv4ToUint32(endRaw);
+    if (sInt === null || eInt === null) {
+      return { error: 'DHCP 起始或结束 IP 格式无效' };
+    }
+    if (sInt < dhcpStartInt || sInt > hostMaxInt || eInt < dhcpStartInt || eInt > hostMaxInt) {
+      return { error: `DHCP 地址池范围须在 ${uint32ToIPv4(dhcpStartInt)}-${hostMax} 内` };
+    }
+    if (sInt > eInt) {
+      return { error: 'DHCP 起始 IP 不能大于结束 IP' };
+    }
+    dhcpRange = `${startRaw}-${endRaw}`;
+  }
   const netStr = uint32ToIPv4(netInt);
   return {
     calc: {
@@ -160,7 +213,7 @@ export function previewIPv4Network(subnet: string): { calc?: ROSNetworkCalc; err
       admin_ip: `${hostMin}/${ones}`,
       gateway: hostMin,
       dhcp_network: `${netStr}/${ones}`,
-      dhcp_range: `${dhcpStart}-${hostMax}`,
+      dhcp_range: dhcpRange,
     },
   };
 }
@@ -179,12 +232,22 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `dnsCacheSize=${cfg.dns_cache_size || '10M'}`,
     `brName=${cfg.br_name}`,
     `poolName=${cfg.pool_name}`,
+    ...(cfg.dhcp_pool_start?.trim() ? [`dhcpPoolStart=${cfg.dhcp_pool_start.trim()}`] : []),
+    ...(cfg.dhcp_pool_end?.trim() ? [`dhcpPoolEnd=${cfg.dhcp_pool_end.trim()}`] : []),
     `leaseTime=${cfg.lease_time || '1d'}`,
     `wanPort=${cfg.wan_port || 1}`,
   ];
   if (cfg.wan_eth_name?.trim()) {
     lines.push(`wanEthName=${cfg.wan_eth_name.trim()}`);
   }
+  lines.push(
+    '',
+    '# --- 基础 · 时区与 NTP 对时 ---',
+    `enableTimeNTP=${cfg.enable_time_ntp !== false}`,
+    `timeZone=${cfg.time_zone || 'Asia/Shanghai'}`,
+    `enableNTP=${cfg.enable_ntp !== false}`,
+    `ntpServers=${cfg.ntp_servers || 'time.apple.com,time.windows.com'}`,
+  );
   lines.push(
     '',
     '# --- 基础 · 外网接入 (pppoe | dhcp) ---',
@@ -208,11 +271,33 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `winboxLanOnly=${Boolean(cfg.winbox_lan_only)}`,
     `disableLegacySvcs=${cfg.disable_legacy_svcs !== false}`,
     '',
+    '# --- 高级 · SSH 公钥与参数 ---',
+    `enableSSHConfig=${Boolean(cfg.enable_ssh_config)}`,
+    ...(cfg.ssh_public_key?.trim() ? [`sshPublicKey=${cfg.ssh_public_key.trim()}`] : []),
+    ...(cfg.ssh_key_comment?.trim() ? [`sshKeyComment=${cfg.ssh_key_comment.trim()}`] : []),
+    ...(cfg.ssh_host_key_type?.trim() ? [`sshHostKeyType=${cfg.ssh_host_key_type.trim()}`] : []),
+    ...(cfg.ssh_known_hosts_validation !== undefined
+      ? [`sshKnownHostsValidation=${cfg.ssh_known_hosts_validation}`]
+      : []),
+    '',
     '# --- 高级 · 基础防火墙与 DDNS ---',
     `enableFirewall=${cfg.enable_firewall !== false}`,
     `lanListName=${cfg.lan_list_name || 'lan'}`,
     `enableDDNS=${cfg.enable_ddns !== false}`,
     `enableUPnPDrop=${cfg.enable_upnp_drop !== false}`,
+    '',
+    '# --- 高级 · UPnP 开关与白名单 ---',
+    `enableUPnP=${Boolean(cfg.enable_upnp)}`,
+    `upnpAllowDisableExt=${cfg.upnp_allow_disable_ext !== false}`,
+    ...(cfg.upnp_whitelist?.trim()
+      ? [`upnpWhitelist=${cfg.upnp_whitelist.replace(/\r?\n/g, ',').trim()}`]
+      : []),
+    '',
+    '# --- 高级 · 日志降噪与连接跟踪 ---',
+    `enableLogFilter=${Boolean(cfg.enable_log_filter)}`,
+    `logFilterTopics=${cfg.log_filter_topics || 'info,!fetch'}`,
+    `enableConntrackTuning=${Boolean(cfg.enable_conntrack_tuning)}`,
+    `conntrackUDPTimeout=${cfg.conntrack_udp_timeout || '10s'}`,
     '',
     '# --- 高级 · FastTrack ---',
     `enableFastTrack=${cfg.enable_fasttrack !== false}`,
@@ -286,13 +371,18 @@ export interface SnippetModuleMeta {
 }
 
 export const SNIPPET_MODULES: SnippetModuleMeta[] = [
-  { id: 'lan_dhcp', group: 'basic', title: '内网 LAN 与 DHCP', subtitle: '内网地址、地址池与 DHCP 服务器' },
+  { id: 'lan_dhcp', group: 'basic', title: '内网 LAN 与 DHCP', subtitle: '内网地址、地址池范围与 DHCP 服务器' },
   { id: 'wan', group: 'basic', title: '外网接入 (WAN)', subtitle: 'PPPoE 拨号或 DHCP 客户端 + NAT' },
+  { id: 'time_ntp', group: 'basic', title: '时区与 NTP 对时', subtitle: '可搜索全部 IANA 时区与 NTP 服务器' },
   { id: 'admin', group: 'basic', title: '管理员账号', subtitle: '新建管理员与禁用默认 admin' },
   { id: 'services', group: 'advanced', title: '常见服务端口', subtitle: 'SSH / Web / Winbox 端口与防锁门放行' },
+  { id: 'ssh', group: 'advanced', title: 'SSH 公钥与参数', subtitle: '导入 SSH 公钥、主机算法与校验策略' },
   { id: 'firewall', group: 'advanced', title: 'IPv4 基础防火墙', subtitle: 'input 链防护规则、LAN 列表与 DDNS' },
   { id: 'fasttrack', group: 'advanced', title: 'FastTrack 加速', subtitle: 'IPv4 / IPv6 转发加速（支持安全置顶）' },
   { id: 'ipv6', group: 'advanced', title: 'IPv6 (PD + 防火墙)', subtitle: 'DHCPv6 前缀委派、SLAAC 与防火墙' },
+  { id: 'upnp', group: 'advanced', title: 'UPnP 与白名单', subtitle: '开启 UPnP、绑定接口与 upnplist' },
+  { id: 'logging', group: 'advanced', title: '日志降噪', subtitle: '屏蔽 !fetch 等高频刷屏日志' },
+  { id: 'conntrack', group: 'advanced', title: '连接跟踪 UDP 超时', subtitle: '调整 udp-timeout 回收空闲会话' },
   { id: 'email', group: 'advanced', title: 'Email 邮件通知', subtitle: 'SMTP 服务器、端口、TLS 与发件账号' },
   { id: 'backup', group: 'advanced', title: '自动备份', subtitle: '定期生成 .backup / .rsc 并邮件发送' },
   { id: 'cf_ddns', group: 'advanced', title: 'Cloudflare DDNS', subtitle: 'A/AAAA 双栈快检与每日兜底校准' },

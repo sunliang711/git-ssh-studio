@@ -110,7 +110,7 @@ func (s *Service) SetupFromConfig(customPath string, explicitConfig bool, overri
 		usedPath = cfgPath
 	}
 
-	merged := mergeSetupConfig(base, overrides)
+	merged := MergeSetupConfig(base, overrides)
 	res, err := GenerateSetup(merged)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,8 @@ func (s *Service) SetupFromConfig(customPath string, explicitConfig bool, overri
 	return res, nil
 }
 
-func mergeSetupConfig(base, over SetupConfig) SetupConfig {
+// MergeSetupConfig overlays non-zero fields from over onto base so CLI and service share one merge rule.
+func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 	pickStr := func(o, b string) string {
 		if o != "" {
 			return o
@@ -141,48 +142,97 @@ func mergeSetupConfig(base, over SetupConfig) SetupConfig {
 		}
 		return b
 	}
+	extraServices := base.ExtraServices
+	if len(over.ExtraServices) > 0 {
+		extraServices = append([]ExtraServiceConfig(nil), over.ExtraServices...)
+	} else if len(extraServices) > 0 {
+		extraServices = append([]ExtraServiceConfig(nil), extraServices...)
+	}
 	return SetupConfig{
-		Subnet:              pickStr(over.Subnet, base.Subnet),
-		DNSServer:           pickStr(over.DNSServer, base.DNSServer),
-		BrName:              pickStr(over.BrName, base.BrName),
-		PoolName:            pickStr(over.PoolName, base.PoolName),
-		LeaseTime:           pickStr(over.LeaseTime, base.LeaseTime),
-		WanPort:             pickInt(over.WanPort, base.WanPort),
-		WanEthName:          pickStr(over.WanEthName, base.WanEthName),
-		WanMode:             pickStr(over.WanMode, base.WanMode),
-		PPPoEUser:           pickStr(over.PPPoEUser, base.PPPoEUser),
-		PPPoEPassword:       pickStr(over.PPPoEPassword, base.PPPoEPassword),
-		PPPoEName:           pickStr(over.PPPoEName, base.PPPoEName),
-		AdminUser:           pickStr(over.AdminUser, base.AdminUser),
-		AdminUserPassword:   pickStr(over.AdminUserPassword, base.AdminUserPassword),
-		DisableDefaultAdmin: pickBoolPtr(over.DisableDefaultAdmin, base.DisableDefaultAdmin),
-		EnableServices:      pickBoolPtr(over.EnableServices, base.EnableServices),
-		SSHPort:             pickStr(over.SSHPort, base.SSHPort),
-		WWWPort:             pickStr(over.WWWPort, base.WWWPort),
-		WinboxPort:          pickStr(over.WinboxPort, base.WinboxPort),
-		SSHLanOnly:          pickBoolPtr(over.SSHLanOnly, base.SSHLanOnly),
-		WWWLanOnly:          pickBoolPtr(over.WWWLanOnly, base.WWWLanOnly),
-		WinboxLanOnly:       pickBoolPtr(over.WinboxLanOnly, base.WinboxLanOnly),
-		DisableLegacySvcs:   pickBoolPtr(over.DisableLegacySvcs, base.DisableLegacySvcs),
-		EnableFirewall:      pickBoolPtr(over.EnableFirewall, base.EnableFirewall),
-		LanListName:         pickStr(over.LanListName, base.LanListName),
-		EnableDDNS:          pickBoolPtr(over.EnableDDNS, base.EnableDDNS),
-		EnableUPnPDrop:      pickBoolPtr(over.EnableUPnPDrop, base.EnableUPnPDrop),
-		EnableFastTrack:     pickBoolPtr(over.EnableFastTrack, base.EnableFastTrack),
-		EnableIPv6:          over.EnableIPv6 || base.EnableIPv6,
-		IPv6PoolName:        pickStr(over.IPv6PoolName, base.IPv6PoolName),
-		IPv6PrefixLength:    pickInt(over.IPv6PrefixLength, base.IPv6PrefixLength),
-		IPv6Interface:       pickStr(over.IPv6Interface, base.IPv6Interface),
-		IPv6NDMTU:           pickInt(over.IPv6NDMTU, base.IPv6NDMTU),
-		IPv6NDAdvertiseDNS:  pickBoolPtr(over.IPv6NDAdvertiseDNS, base.IPv6NDAdvertiseDNS),
-		IPv6EnableFirewall:  pickBoolPtr(over.IPv6EnableFirewall, base.IPv6EnableFirewall),
-		IPv6DropNonLAN:      pickBoolPtr(over.IPv6DropNonLAN, base.IPv6DropNonLAN),
-		EnableEmail:         pickBoolPtr(over.EnableEmail, base.EnableEmail),
-		EmailHost:           pickStr(over.EmailHost, base.EmailHost),
-		EmailPort:           pickStr(over.EmailPort, base.EmailPort),
-		EmailTLS:            pickStr(over.EmailTLS, base.EmailTLS),
-		EmailUser:           pickStr(over.EmailUser, base.EmailUser),
-		EmailPassword:       pickStr(over.EmailPassword, base.EmailPassword),
+		Subnet:                  pickStr(over.Subnet, base.Subnet),
+		DNSServer:               pickStr(over.DNSServer, base.DNSServer),
+		DNSCacheSize:            pickStr(over.DNSCacheSize, base.DNSCacheSize),
+		BrName:                  pickStr(over.BrName, base.BrName),
+		PoolName:                pickStr(over.PoolName, base.PoolName),
+		DHCPPoolStart:           pickStr(over.DHCPPoolStart, base.DHCPPoolStart),
+		DHCPPoolEnd:             pickStr(over.DHCPPoolEnd, base.DHCPPoolEnd),
+		LeaseTime:               pickStr(over.LeaseTime, base.LeaseTime),
+		WanPort:                 pickInt(over.WanPort, base.WanPort),
+		WanEthName:              pickStr(over.WanEthName, base.WanEthName),
+		EnableTimeNTP:           pickBoolPtr(over.EnableTimeNTP, base.EnableTimeNTP),
+		TimeZone:                pickStr(over.TimeZone, base.TimeZone),
+		EnableNTP:               pickBoolPtr(over.EnableNTP, base.EnableNTP),
+		NTPServers:              pickStr(over.NTPServers, base.NTPServers),
+		WanMode:                 pickStr(over.WanMode, base.WanMode),
+		PPPoEUser:               pickStr(over.PPPoEUser, base.PPPoEUser),
+		PPPoEPassword:           pickStr(over.PPPoEPassword, base.PPPoEPassword),
+		PPPoEName:               pickStr(over.PPPoEName, base.PPPoEName),
+		AdminUser:               pickStr(over.AdminUser, base.AdminUser),
+		AdminUserPassword:       pickStr(over.AdminUserPassword, base.AdminUserPassword),
+		DisableDefaultAdmin:     pickBoolPtr(over.DisableDefaultAdmin, base.DisableDefaultAdmin),
+		EnableServices:          pickBoolPtr(over.EnableServices, base.EnableServices),
+		SSHPort:                 pickStr(over.SSHPort, base.SSHPort),
+		WWWPort:                 pickStr(over.WWWPort, base.WWWPort),
+		WinboxPort:              pickStr(over.WinboxPort, base.WinboxPort),
+		SSHLanOnly:              pickBoolPtr(over.SSHLanOnly, base.SSHLanOnly),
+		WWWLanOnly:              pickBoolPtr(over.WWWLanOnly, base.WWWLanOnly),
+		WinboxLanOnly:           pickBoolPtr(over.WinboxLanOnly, base.WinboxLanOnly),
+		DisableLegacySvcs:       pickBoolPtr(over.DisableLegacySvcs, base.DisableLegacySvcs),
+		ExtraServices:           extraServices,
+		EnableSSHConfig:         over.EnableSSHConfig || base.EnableSSHConfig,
+		SSHPublicKey:            pickStr(over.SSHPublicKey, base.SSHPublicKey),
+		SSHKeyComment:           pickStr(over.SSHKeyComment, base.SSHKeyComment),
+		SSHHostKeyType:          pickStr(over.SSHHostKeyType, base.SSHHostKeyType),
+		SSHKnownHostsValidation: pickBoolPtr(over.SSHKnownHostsValidation, base.SSHKnownHostsValidation),
+		EnableFirewall:          pickBoolPtr(over.EnableFirewall, base.EnableFirewall),
+		LanListName:             pickStr(over.LanListName, base.LanListName),
+		EnableDDNS:              pickBoolPtr(over.EnableDDNS, base.EnableDDNS),
+		EnableUPnPDrop:          pickBoolPtr(over.EnableUPnPDrop, base.EnableUPnPDrop),
+		EnableUPnP:              over.EnableUPnP || base.EnableUPnP,
+		UPnPAllowDisableExt:     pickBoolPtr(over.UPnPAllowDisableExt, base.UPnPAllowDisableExt),
+		UPnPWhitelist:           pickStr(over.UPnPWhitelist, base.UPnPWhitelist),
+		EnableLogFilter:         over.EnableLogFilter || base.EnableLogFilter,
+		LogFilterTopics:         pickStr(over.LogFilterTopics, base.LogFilterTopics),
+		EnableConntrackTuning:   over.EnableConntrackTuning || base.EnableConntrackTuning,
+		ConntrackUDPTimeout:     pickStr(over.ConntrackUDPTimeout, base.ConntrackUDPTimeout),
+		EnableFastTrack:         pickBoolPtr(over.EnableFastTrack, base.EnableFastTrack),
+		EnableIPv6:              over.EnableIPv6 || base.EnableIPv6,
+		IPv6PoolName:            pickStr(over.IPv6PoolName, base.IPv6PoolName),
+		IPv6PrefixLength:        pickInt(over.IPv6PrefixLength, base.IPv6PrefixLength),
+		IPv6Interface:           pickStr(over.IPv6Interface, base.IPv6Interface),
+		IPv6NDMTU:               pickInt(over.IPv6NDMTU, base.IPv6NDMTU),
+		IPv6NDAdvertiseDNS:      pickBoolPtr(over.IPv6NDAdvertiseDNS, base.IPv6NDAdvertiseDNS),
+		IPv6EnableFirewall:      pickBoolPtr(over.IPv6EnableFirewall, base.IPv6EnableFirewall),
+		IPv6DropNonLAN:          pickBoolPtr(over.IPv6DropNonLAN, base.IPv6DropNonLAN),
+		EnableEmail:             pickBoolPtr(over.EnableEmail, base.EnableEmail),
+		EmailHost:               pickStr(over.EmailHost, base.EmailHost),
+		EmailPort:               pickStr(over.EmailPort, base.EmailPort),
+		EmailTLS:                pickStr(over.EmailTLS, base.EmailTLS),
+		EmailUser:               pickStr(over.EmailUser, base.EmailUser),
+		EmailPassword:           pickStr(over.EmailPassword, base.EmailPassword),
+		EnableBackup:            over.EnableBackup || base.EnableBackup,
+		BackupEmailTo:           pickStr(over.BackupEmailTo, base.BackupEmailTo),
+		BackupPrefix:            pickStr(over.BackupPrefix, base.BackupPrefix),
+		BackupInterval:          pickStr(over.BackupInterval, base.BackupInterval),
+		BackupEncrypt:           over.BackupEncrypt || base.BackupEncrypt,
+		BackupPassword:          pickStr(over.BackupPassword, base.BackupPassword),
+		BackupIncludeRSC:        pickBoolPtr(over.BackupIncludeRSC, base.BackupIncludeRSC),
+		EnableCFDDNS:            over.EnableCFDDNS || base.EnableCFDDNS,
+		CFDDNSZoneID:            pickStr(over.CFDDNSZoneID, base.CFDDNSZoneID),
+		CFDDNSToken:             pickStr(over.CFDDNSToken, base.CFDDNSToken),
+		CFDDNSDomain:            pickStr(over.CFDDNSDomain, base.CFDDNSDomain),
+		CFDDNSRecordV4:          pickBoolPtr(over.CFDDNSRecordV4, base.CFDDNSRecordV4),
+		CFDDNSRecordV6:          pickBoolPtr(over.CFDDNSRecordV6, base.CFDDNSRecordV6),
+		CFDDNSMailTo:            pickStr(over.CFDDNSMailTo, base.CFDDNSMailTo),
+		CFDDNSTitle:             pickStr(over.CFDDNSTitle, base.CFDDNSTitle),
+		CFDDNSTTL:               pickInt(over.CFDDNSTTL, base.CFDDNSTTL),
+		CFDDNSProxied:           over.CFDDNSProxied || base.CFDDNSProxied,
+		CFDDNSV4Interface:       pickStr(over.CFDDNSV4Interface, base.CFDDNSV4Interface),
+		CFDDNSV6Interface:       pickStr(over.CFDDNSV6Interface, base.CFDDNSV6Interface),
+		CFDDNSV4CacheList:       pickStr(over.CFDDNSV4CacheList, base.CFDDNSV4CacheList),
+		CFDDNSV6CacheList:       pickStr(over.CFDDNSV6CacheList, base.CFDDNSV6CacheList),
+		CFDDNSFastInterval:      pickStr(over.CFDDNSFastInterval, base.CFDDNSFastInterval),
+		CFDDNSSyncInterval:      pickStr(over.CFDDNSSyncInterval, base.CFDDNSSyncInterval),
 	}
 }
 

@@ -82,6 +82,10 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
+		netCalc, err = applyCustomDHCPRange(netCalc, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
+		if err != nil {
+			return nil, err
+		}
 		script, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, false, opts.IncludeBridge, opts.CleanupExisting)
 		if err != nil {
 			return nil, err
@@ -305,6 +309,76 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			Title:    "自动备份 (Backup + Scheduler)",
 			Script:   strings.TrimSpace(script) + "\n",
 			Warnings: warnings,
+		}, nil
+
+	case ModuleTimeNTP:
+		script, err := buildTimeNTPBlock(cfg, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		return &SetupSnippetResult{
+			Module: ModuleTimeNTP,
+			Title:  "时区与 NTP 对时",
+			Script: strings.TrimSpace(script) + "\n",
+			Warnings: []string{
+				"时间准确对日志排查和按日期命名的自动备份文件非常重要。",
+			},
+		}, nil
+
+	case ModuleSSH:
+		script, err := buildSSHBlock(cfg, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		return &SetupSnippetResult{
+			Module: ModuleSSH,
+			Title:  "SSH 公钥与 SSH 参数",
+			Script: strings.TrimSpace(script) + "\n",
+			Warnings: []string{
+				fmt.Sprintf("公钥将绑定给管理员账号 %q，请确认该账号已在路由器上存在。", cfg.AdminUser),
+			},
+		}, nil
+
+	case ModuleUPnP:
+		script, err := buildUPnPBlock(cfg, opts.CleanupExisting)
+		if err != nil {
+			return nil, err
+		}
+		return &SetupSnippetResult{
+			Module: ModuleUPnP,
+			Title:  "UPnP 开关与白名单",
+			Script: strings.TrimSpace(script) + "\n",
+			Warnings: []string{
+				fmt.Sprintf("UPnP 内部接口为 %q、外部接口为 %q，可配合防火墙「限制非白名单 UPnP 请求」使用。", cfg.BrName, effectiveWanOutInterface(cfg)),
+			},
+		}, nil
+
+	case ModuleLogging:
+		script, err := buildLogFilterBlock(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return &SetupSnippetResult{
+			Module: ModuleLogging,
+			Title:  "日志降噪",
+			Script: strings.TrimSpace(script) + "\n",
+			Warnings: []string{
+				"按 action=memory 且 topics 以 info 开头的规则原地修改，不会误删其他日志规则。",
+			},
+		}, nil
+
+	case ModuleConntrack:
+		script, err := buildConntrackBlock(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return &SetupSnippetResult{
+			Module: ModuleConntrack,
+			Title:  "连接跟踪 UDP 超时",
+			Script: strings.TrimSpace(script) + "\n",
+			Warnings: []string{
+				"缩短 udp-timeout 可加快回收失效 UDP 会话，若内网有对长空闲 UDP 敏感的服务请按需调大。",
+			},
 		}, nil
 
 	case ModuleCFDDNS:

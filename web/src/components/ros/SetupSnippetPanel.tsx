@@ -7,7 +7,7 @@ import type {
   ROSSetupSnippetOptions,
   ROSSetupSnippetResult,
 } from '../../types/api';
-import { AdminFields, LanDhcpFields, WanFields } from './SetupBasicFields';
+import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
 import {
   EmailFields,
   FastTrackFields,
@@ -15,6 +15,12 @@ import {
   IPv6Fields,
   ServicesFields,
 } from './SetupAdvancedFields';
+import {
+  ConntrackFields,
+  LoggingFields,
+  SSHConfigFields,
+  UPnPFields,
+} from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import { SNIPPET_MODULES } from './setupTypes';
 
@@ -128,11 +134,16 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
 
           {activeMod === 'lan_dhcp' && <LanDhcpFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'wan' && <WanFields cfg={cfg} onChange={onChange} snippetMode />}
+          {activeMod === 'time_ntp' && <TimeNTPFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'admin' && <AdminFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'services' && <ServicesFields cfg={cfg} onChange={onChange} snippetMode />}
+          {activeMod === 'ssh' && <SSHConfigFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'firewall' && <FirewallFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'fasttrack' && <FastTrackFields cfg={cfg} />}
           {activeMod === 'ipv6' && <IPv6Fields cfg={cfg} onChange={onChange} snippetMode />}
+          {activeMod === 'upnp' && <UPnPFields cfg={cfg} onChange={onChange} />}
+          {activeMod === 'logging' && <LoggingFields cfg={cfg} onChange={onChange} />}
+          {activeMod === 'conntrack' && <ConntrackFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'backup' && <BackupFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'cf_ddns' && <CFDDNSFields cfg={cfg} onChange={onChange} />}
@@ -189,10 +200,13 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
 
             {(activeMod === 'lan_dhcp' ||
               activeMod === 'wan' ||
+              activeMod === 'time_ntp' ||
+              activeMod === 'ssh' ||
               activeMod === 'services' ||
               activeMod === 'firewall' ||
               activeMod === 'fasttrack' ||
               activeMod === 'ipv6' ||
+              activeMod === 'upnp' ||
               activeMod === 'backup' ||
               activeMod === 'cf_ddns') && (
               <label className="flex cursor-pointer items-center gap-2 text-slate-300">
@@ -206,7 +220,7 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               </label>
             )}
 
-            {(activeMod === 'admin' || activeMod === 'email') && (
+            {(activeMod === 'admin' || activeMod === 'email' || activeMod === 'logging' || activeMod === 'conntrack') && (
               <span className="text-[11px] text-slate-400">
                 点击右上角「生成命令片段」后可直接复制到 RouterOS Terminal 执行。
               </span>

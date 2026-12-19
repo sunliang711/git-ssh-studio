@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
+import { SearchableSelect } from '../SearchableSelect';
 import { effectiveWanEthName, previewIPv4Network } from './setupTypes';
+import { getTimeZoneOptions } from './timezones';
 
 interface FieldsProps {
   cfg: ROSSetupConfig;
@@ -14,7 +16,7 @@ const inputCls =
 
 export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
   const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
-  const netPreview = previewIPv4Network(cfg.subnet);
+  const netPreview = previewIPv4Network(cfg.subnet, cfg.dhcp_pool_start, cfg.dhcp_pool_end);
 
   return (
     <div className="space-y-4">
@@ -72,7 +74,25 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className="text-xs text-slate-300">DHCP 起始 IP（可选）</label>
+          <input
+            value={cfg.dhcp_pool_start || ''}
+            onChange={(e) => onChange({ dhcp_pool_start: e.target.value })}
+            placeholder="留空自动从 .2 开始"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">DHCP 结束 IP（可选）</label>
+          <input
+            value={cfg.dhcp_pool_end || ''}
+            onChange={(e) => onChange({ dhcp_pool_end: e.target.value })}
+            placeholder="留空自动到末尾可用 IP"
+            className={inputCls}
+          />
+        </div>
         <div>
           <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
           <input
@@ -82,24 +102,25 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
             className={inputCls}
           />
         </div>
-        {!snippetMode && (
-          <div>
-            <label className="text-xs text-slate-300">WAN 物理网口序号 (etherN)</label>
-            <input
-              type="number"
-              min={1}
-              max={64}
-              value={cfg.wan_port || 1}
-              onChange={(e) => onChange({ wan_port: Math.max(1, Number(e.target.value) || 1) })}
-              className={inputCls}
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              初始化时会把第 {cfg.wan_port || 1} 个网口命名为{' '}
-              <code className="text-slate-300">ether{cfg.wan_port || 1}.wan</code>，其余加入 LAN 网桥
-            </p>
-          </div>
-        )}
       </div>
+
+      {!snippetMode && (
+        <div className="max-w-xs">
+          <label className="text-xs text-slate-300">WAN 物理网口序号 (etherN)</label>
+          <input
+            type="number"
+            min={1}
+            max={64}
+            value={cfg.wan_port || 1}
+            onChange={(e) => onChange({ wan_port: Math.max(1, Number(e.target.value) || 1) })}
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            初始化时会把第 {cfg.wan_port || 1} 个网口命名为{' '}
+            <code className="text-slate-300">ether{cfg.wan_port || 1}.wan</code>，其余加入 LAN 网桥
+          </p>
+        </div>
+      )}
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
         <button
@@ -255,6 +276,72 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
               placeholder="10M"
               className={inputCls}
             />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+  const tzOptions = useMemo(() => getTimeZoneOptions(), []);
+  const enabled = snippetMode ? true : cfg.enable_time_ntp !== false;
+
+  return (
+    <div className="space-y-3">
+      {!snippetMode && (
+        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => onChange({ enable_time_ntp: e.target.checked })}
+            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          配置系统时区与 NTP 自动对时（推荐）
+        </label>
+      )}
+
+      {enabled && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="text-xs text-slate-300">系统时区 (time-zone-name)</label>
+            <div className="mt-1">
+              <SearchableSelect
+                mono
+                value={cfg.time_zone || 'Asia/Shanghai'}
+                onChange={(val) => onChange({ time_zone: val })}
+                options={tzOptions}
+                placeholder="选择时区..."
+                searchPlaceholder="搜索城市、地区或 UTC 偏移（如 Shanghai / +08:00）"
+                emptyText="未找到匹配的时区"
+              />
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              支持全部 {tzOptions.length} 个 IANA 时区，可按城市或偏移量搜索
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={cfg.enable_ntp !== false}
+                onChange={(e) => onChange({ enable_ntp: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+              />
+              开启 NTP 客户端自动校时
+            </label>
+            {cfg.enable_ntp !== false && (
+              <div>
+                <input
+                  value={cfg.ntp_servers ?? 'time.apple.com,time.windows.com'}
+                  onChange={(e) => onChange({ ntp_servers: e.target.value })}
+                  placeholder="time.apple.com,time.windows.com"
+                  className={inputCls}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">多个 NTP 服务器用逗号分隔</p>
+              </div>
+            )}
           </div>
         </div>
       )}

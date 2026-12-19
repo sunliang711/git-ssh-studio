@@ -284,11 +284,16 @@ export type ROSWanMode = 'pppoe' | 'dhcp';
 export type ROSSetupModule =
   | 'lan_dhcp'
   | 'wan'
+  | 'time_ntp'
   | 'admin'
   | 'services'
+  | 'ssh'
   | 'firewall'
   | 'fasttrack'
   | 'ipv6'
+  | 'upnp'
+  | 'logging'
+  | 'conntrack'
   | 'email'
   | 'backup'
   | 'cf_ddns';
@@ -306,9 +311,16 @@ export interface ROSSetupConfig {
   dns_cache_size?: string;
   br_name: string;
   pool_name: string;
+  dhcp_pool_start?: string;
+  dhcp_pool_end?: string;
   lease_time?: string;
   wan_port?: number;
   wan_eth_name?: string;
+
+  enable_time_ntp?: boolean;
+  time_zone?: string;
+  enable_ntp?: boolean;
+  ntp_servers?: string;
 
   wan_mode?: ROSWanMode;
   pppoe_user: string;
@@ -329,10 +341,25 @@ export interface ROSSetupConfig {
   disable_legacy_svcs?: boolean;
   extra_services?: ROSExtraServiceConfig[];
 
+  enable_ssh_config?: boolean;
+  ssh_public_key?: string;
+  ssh_key_comment?: string;
+  ssh_host_key_type?: string;
+  ssh_known_hosts_validation?: boolean;
+
   enable_firewall?: boolean;
   lan_list_name?: string;
   enable_ddns?: boolean;
   enable_upnp_drop?: boolean;
+
+  enable_upnp?: boolean;
+  upnp_allow_disable_ext?: boolean;
+  upnp_whitelist?: string;
+
+  enable_log_filter?: boolean;
+  log_filter_topics?: string;
+  enable_conntrack_tuning?: boolean;
+  conntrack_udp_timeout?: string;
 
   enable_fasttrack?: boolean;
 

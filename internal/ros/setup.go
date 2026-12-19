@@ -17,8 +17,16 @@ dnsServer=223.5.5.5,119.29.29.29
 dnsCacheSize=10M
 brName=br-lan
 poolName=dhcpPool1
+# dhcpPoolStart=
+# dhcpPoolEnd=
 leaseTime=1d
 wanPort=1
+
+# --- 基础 · 时区与 NTP 对时 ---
+enableTimeNTP=true
+timeZone=Asia/Shanghai
+enableNTP=true
+ntpServers=time.apple.com,time.windows.com
 
 # --- 基础 · 外网接入 (pppoe | dhcp) ---
 wanMode=pppoe
@@ -41,11 +49,29 @@ wwwLanOnly=true
 winboxLanOnly=false
 disableLegacySvcs=true
 
+# --- 高级 · SSH 公钥与参数 (可选) ---
+enableSSHConfig=false
+# sshPublicKey=
+# sshKeyComment=
+sshHostKeyType=rsa
+# sshKnownHostsValidation=false
+
 # --- 高级 · 基础防火墙与 DDNS ---
 enableFirewall=true
 lanListName=lan
 enableDDNS=true
 enableUPnPDrop=true
+
+# --- 高级 · UPnP 开关与白名单 (可选) ---
+enableUPnP=false
+upnpAllowDisableExt=true
+# upnpWhitelist=10.1.1.29|qbittorrent,10.1.1.164|plex
+
+# --- 高级 · 日志降噪与连接跟踪 (可选) ---
+enableLogFilter=false
+logFilterTopics=info,!fetch
+enableConntrackTuning=false
+conntrackUDPTimeout=10s
 
 # --- 高级 · FastTrack ---
 enableFastTrack=true
@@ -195,10 +221,21 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.DNSCacheSize = def(cfg.DNSCacheSize, "10M")
 	cfg.BrName = def(cfg.BrName, "br-lan")
 	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
+	cfg.DHCPPoolStart = strings.TrimSpace(cfg.DHCPPoolStart)
+	cfg.DHCPPoolEnd = strings.TrimSpace(cfg.DHCPPoolEnd)
 	cfg.LeaseTime = def(cfg.LeaseTime, "1d")
 	if cfg.WanPort <= 0 {
 		cfg.WanPort = 1
 	}
+
+	if cfg.EnableTimeNTP == nil {
+		cfg.EnableTimeNTP = BoolPtr(true)
+	}
+	cfg.TimeZone = def(cfg.TimeZone, "Asia/Shanghai")
+	if cfg.EnableNTP == nil {
+		cfg.EnableNTP = BoolPtr(true)
+	}
+	cfg.NTPServers = def(cfg.NTPServers, "time.apple.com,time.windows.com")
 
 	cfg.WanMode = strings.ToLower(def(cfg.WanMode, WanModePPPoE))
 	cfg.PPPoEName = def(cfg.PPPoEName, "pppoe-out1")
@@ -237,6 +274,11 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	if cfg.EnableUPnPDrop == nil {
 		cfg.EnableUPnPDrop = BoolPtr(true)
 	}
+	if cfg.UPnPAllowDisableExt == nil {
+		cfg.UPnPAllowDisableExt = BoolPtr(true)
+	}
+	cfg.LogFilterTopics = def(cfg.LogFilterTopics, "info,!fetch")
+	cfg.ConntrackUDPTimeout = def(cfg.ConntrackUDPTimeout, "10s")
 	if cfg.EnableFastTrack == nil {
 		cfg.EnableFastTrack = BoolPtr(true)
 	}
@@ -381,6 +423,10 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	netCalc, err = applyCustomDHCPRange(netCalc, cfg.DHCPPoolStart, cfg.DHCPPoolEnd)
+	if err != nil {
+		return nil, err
+	}
 
 	var b strings.Builder
 	b.WriteString(":global setup do={\n")
@@ -400,6 +446,16 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	}
 	b.WriteString("\n# === 2. 外网接入 (WAN) 与 DNS ===\n")
 	b.WriteString(wanBlock)
+
+	// 2.5 时区与 NTP 对时 (基础，默认开启)
+	if BoolOr(cfg.EnableTimeNTP, true) {
+		timeBlock, err := buildTimeNTPBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 2.1 时区与 NTP 对时 ===\n")
+		b.WriteString(timeBlock)
+	}
 
 	// 3. 常见管理服务端口 (可选，默认开启)
 	if BoolOr(cfg.EnableServices, true) {
@@ -486,6 +542,36 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(cfBlock)
 	}
 
+	// 9.1 UPnP 开关与白名单 (可选)
+	if cfg.EnableUPnP {
+		upnpBlock, err := buildUPnPBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 9.1 UPnP 开关与白名单 ===\n")
+		b.WriteString(upnpBlock)
+	}
+
+	// 9.2 日志降噪 (可选)
+	if cfg.EnableLogFilter {
+		logBlock, err := buildLogFilterBlock(cfg)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 9.2 日志降噪 ===\n")
+		b.WriteString(logBlock)
+	}
+
+	// 9.3 连接跟踪 UDP 超时 (可选)
+	if cfg.EnableConntrackTuning {
+		ctBlock, err := buildConntrackBlock(cfg)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 9.3 连接跟踪 UDP 超时 ===\n")
+		b.WriteString(ctBlock)
+	}
+
 	// 10. 管理员账号
 	adminBlock, err := buildAdminBlock(cfg)
 	if err != nil {
@@ -493,6 +579,16 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	}
 	b.WriteString("\n# === 10. 管理员账号 ===\n")
 	b.WriteString(adminBlock)
+
+	// 10.1 SSH 公钥与 SSH 参数 (可选，需在创建管理员后绑定公钥)
+	if cfg.EnableSSHConfig {
+		sshBlock, err := buildSSHBlock(cfg, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("\n# === 10.1 SSH 公钥与 SSH 参数 ===\n")
+		b.WriteString(sshBlock)
+	}
 
 	b.WriteString("}\n")
 	b.WriteString("$setup\n")
