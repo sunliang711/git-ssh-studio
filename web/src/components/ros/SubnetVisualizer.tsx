@@ -247,28 +247,32 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
     <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
       {/* Top summary row: clearly distinguish max usable pool vs current actual DHCP pool */}
       {preview.calc ? (
-        <div className="grid gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 font-mono text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <span className="text-slate-400">管理 IP: </span>
-            <span className="text-emerald-300">{preview.calc.admin_ip}</span>
+        <div className="grid gap-x-6 gap-y-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 font-mono text-xs sm:grid-cols-2">
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="shrink-0 text-slate-400">管理 IP:</span>
+            <span className="whitespace-nowrap text-emerald-300">{preview.calc.admin_ip}</span>
           </div>
-          <div>
-            <span className="text-slate-400">默认网关: </span>
-            <span className={cfg.dhcp_gateway?.trim() ? 'text-amber-300' : 'text-slate-200'}>
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="shrink-0 text-slate-400">默认网关:</span>
+            <span className={`whitespace-nowrap ${cfg.dhcp_gateway?.trim() ? 'text-amber-300' : 'text-slate-200'}`}>
               {preview.calc.gateway}
             </span>
           </div>
-          <div>
-            <span className="text-slate-400">最大可用池: </span>
-            <span className="text-slate-200">{baseBounds?.maxPoolRange || preview.calc.dhcp_range}</span>
-            <span className="ml-1 text-[10px] text-slate-400">({baseBounds?.maxPoolCount ?? dhcpCount} 个)</span>
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="shrink-0 text-slate-400">最大可用池:</span>
+            <span className="whitespace-nowrap text-slate-200">
+              {baseBounds?.maxPoolRange || preview.calc.dhcp_range}
+            </span>
+            <span className="whitespace-nowrap text-[10px] text-slate-400">
+              ({baseBounds?.maxPoolCount ?? dhcpCount} 个)
+            </span>
           </div>
-          <div>
-            <span className="text-slate-400">当前实际值: </span>
-            <span className={isPoolCustomized ? 'text-sky-300' : 'text-emerald-300'}>
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="shrink-0 text-slate-400">当前实际值:</span>
+            <span className={`whitespace-nowrap ${isPoolCustomized ? 'text-sky-300' : 'text-emerald-300'}`}>
               {preview.calc.dhcp_range}
             </span>
-            <span className="ml-1 text-[10px] text-slate-400">
+            <span className="whitespace-nowrap text-[10px] text-slate-400">
               ({dhcpCount} 个{isPoolCustomized ? ' · 已自定义' : ' · 同最大'})
             </span>
           </div>
