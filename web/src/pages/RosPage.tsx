@@ -28,8 +28,8 @@ const emptyPortMappingConfig: ROSPortMappingConfig = {
   subnet: '',
   bridge: 'br-lan',
   wan: 'pppoe-out1',
-  dyn_wan_tag: 'dynWanDNAT',
-  hairpin_tag: 'HairpinNAT',
+  dyn_wan_tag: 'pm-dnat',
+  hairpin_tag: 'pm-hairpin',
   address_list: 'pub_ip',
   mappings: [],
 };

@@ -195,7 +195,7 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
           <input
             value={pmCfg.hairpin_tag}
             onChange={(e) => onChangePmCfg({ ...pmCfg, hairpin_tag: e.target.value })}
-            placeholder="HairpinNAT"
+            placeholder="pm-hairpin"
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
           />
         </div>
@@ -218,11 +218,11 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
           />
         </div>
         <div>
-          <label className="text-xs text-slate-400">动态 WAN 标签 (dynWanTag)</label>
+          <label className="text-xs text-slate-400">转发标签 (dynWanTag)</label>
           <input
             value={pmCfg.dyn_wan_tag}
             onChange={(e) => onChangePmCfg({ ...pmCfg, dyn_wan_tag: e.target.value })}
-            placeholder="dynWanDNAT"
+            placeholder="pm-dnat"
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
           />
         </div>
@@ -436,7 +436,7 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
               }}
               className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
             />
-            包含清空旧规则头部
+            包含按标签清理旧规则头部
           </label>
           {pmScript && (
             <div className="flex gap-2">

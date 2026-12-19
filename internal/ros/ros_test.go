@@ -14,8 +14,8 @@ const samplePortMappingConfig = `gateway=10.1.1.1
 subnet=10.1.1.0/24
 bridge=br-lan
 wan=pppoe-out1
-dynWanTag=dynWanDNAT
-hairpinTag=HairpinNAT
+dynWanTag=pm-dnat
+hairpinTag=pm-hairpin
 addressList=pub_ip
 
 mappings=(
@@ -45,16 +45,30 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 		t.Fatalf("RuleCount = %d, want 4", res.RuleCount)
 	}
 
-	// Single port with default toPorts = dstPort
-	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=udp dst-address-list=pub_ip dst-port=51820 to-addresses=10.1.1.33 to-ports=51820 comment="wireguard"`) {
+	// Safe tag-based cleanup header (no positional numbers=$counter remove).
+	if strings.Contains(res.Script, "numbers=$counter") || strings.Contains(res.Script, "use the forllowing") {
+		t.Fatalf("cleanup header must not use positional remove or uncommented prose:\n%s", res.Script)
+	}
+	for _, want := range []string{
+		`# 仅清理本工具生成的端口映射规则（不影响 WAN masquerade 及其他手工规则）`,
+		`/ip firewall nat remove [find chain=dstnat action=dst-nat comment~"pm-dnat\$"]`,
+		`/ip firewall nat remove [find chain=srcnat action=masquerade comment~"pm-hairpin\$"]`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("missing cleanup line %q:\n%s", want, res.Script)
+		}
+	}
+
+	// Single port with default toPorts = dstPort and tagged dstnat comment
+	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=udp dst-address-list=pub_ip dst-port=51820 to-addresses=10.1.1.33 to-ports=51820 comment="wireguard pm-dnat"`) {
 		t.Fatalf("missing wireguard dstnat:\n%s", res.Script)
 	}
-	// Single port with distinct toPorts
-	if !strings.Contains(res.Script, `/ip firewall nat add chain=srcnat action=masquerade protocol=tcp src-address=10.1.1.0/24 out-interface=br-lan dst-address=10.1.1.33 dst-port=22 comment="socks33 ssh HairpinNAT"`) {
+	// Single port with distinct toPorts and tagged hairpin comment
+	if !strings.Contains(res.Script, `/ip firewall nat add chain=srcnat action=masquerade protocol=tcp src-address=10.1.1.0/24 out-interface=br-lan dst-address=10.1.1.33 dst-port=22 comment="socks33 ssh pm-hairpin"`) {
 		t.Fatalf("missing socks33 srcnat:\n%s", res.Script)
 	}
 	// Multi-port omits to-ports and uses dst-port
-	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=tcp dst-address-list=pub_ip dst-port=50000-51000 to-addresses=10.1.1.33 comment="frps tcp"`) {
+	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=tcp dst-address-list=pub_ip dst-port=50000-51000 to-addresses=10.1.1.33 comment="frps tcp pm-dnat"`) {
 		t.Fatalf("missing multi-port dstnat without to-ports:\n%s", res.Script)
 	}
 	if strings.Contains(res.Script, `dst-port=50000-51000 to-addresses=10.1.1.33 to-ports=`) {
@@ -78,8 +92,38 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	if strings.Contains(singleRes.Script, `/ip firewall nat remove`) {
 		t.Fatalf("single-rule preview without header should not emit remove snippet:\n%s", singleRes.Script)
 	}
-	if !strings.Contains(singleRes.Script, `comment="socks33 ssh"`) {
-		t.Fatalf("single-rule preview missing rule:\n%s", singleRes.Script)
+	if !strings.Contains(singleRes.Script, `comment="socks33 ssh pm-dnat"`) {
+		t.Fatalf("single-rule preview missing tagged rule:\n%s", singleRes.Script)
+	}
+
+	// Empty tags must never generate empty regex comment~"\$".
+	emptyTagCfg := parsed.PortMapping
+	emptyTagCfg.DynWanTag = ""
+	emptyTagCfg.HairpinTag = ""
+	emptyTagRes, err := GeneratePortMappingWithOptions(emptyTagCfg, true)
+	if err != nil {
+		t.Fatalf("GeneratePortMappingWithOptions empty tags failed: %v", err)
+	}
+	if strings.Contains(emptyTagRes.Script, `comment~"\$"`) {
+		t.Fatalf("empty tag must not emit match-all regex:\n%s", emptyTagRes.Script)
+	}
+	if !strings.Contains(emptyTagRes.Script, `/ip firewall nat remove [find chain=dstnat action=dst-nat dst-address-list="pub_ip"]`) {
+		t.Fatalf("expected dst-address-list fallback when dynWanTag is empty:\n%s", emptyTagRes.Script)
+	}
+	if !strings.Contains(emptyTagRes.Script, `hairpinTag 为空，已跳过回流规则自动清理`) {
+		t.Fatalf("expected hairpin skip notice when hairpinTag is empty:\n%s", emptyTagRes.Script)
+	}
+
+	// Regex metacharacters in custom tags must be escaped.
+	metaTagCfg := parsed.PortMapping
+	metaTagCfg.DynWanTag = "[pm:dnat]"
+	metaTagCfg.HairpinTag = "pm.hairpin+"
+	metaTagRes, err := GeneratePortMappingWithOptions(metaTagCfg, true)
+	if err != nil {
+		t.Fatalf("GeneratePortMappingWithOptions meta tags failed: %v", err)
+	}
+	if !strings.Contains(metaTagRes.Script, `comment~"\\[pm:dnat\\]\$"`) || !strings.Contains(metaTagRes.Script, `comment~"pm\\.hairpin\\+\$"`) {
+		t.Fatalf("expected escaped regex metacharacters in cleanup header:\n%s", metaTagRes.Script)
 	}
 }
 

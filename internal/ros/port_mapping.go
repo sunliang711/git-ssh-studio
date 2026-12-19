@@ -2,27 +2,64 @@ package ros
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
-const portMappingCleanupHeader = `use the forllowing to remove all rules(numbers: from index len-1 to 1 ) except masquerade srcnat(number 0)
+func appendCommentTag(comment, tag string) string {
+	if tag == "" {
+		return comment
+	}
+	if comment == "" {
+		return tag
+	}
+	return comment + " " + tag
+}
 
--------------------------------------------------------------------------------------------------------------------------------------------
-:local len [:len [/ip firewall nat find]];:put $len;for counter from=($len-1) to=1 step=-1 do={/ip firewall nat remove numbers=$counter}
--------------------------------------------------------------------------------------------------------------------------------------------
+func rosCommentSuffixRegex(tag string) (string, error) {
+	return QuoteROS(regexp.QuoteMeta(tag) + "$")
+}
 
-`
+func writePortMappingCleanupHeader(b *strings.Builder, addressList, dynWanTag, hairpinTag string) error {
+	b.WriteString("# 仅清理本工具生成的端口映射规则（不影响 WAN masquerade 及其他手工规则）\n")
+	if dynWanTag != "" {
+		re, err := rosCommentSuffixRegex(dynWanTag)
+		if err != nil {
+			return fmt.Errorf("dynWanTag 包含非法字符: %w", err)
+		}
+		fmt.Fprintf(b, "/ip firewall nat remove [find chain=dstnat action=dst-nat comment~%s]\n", re)
+	} else {
+		qAddrList, err := QuoteROS(addressList)
+		if err != nil {
+			return fmt.Errorf("addressList 包含非法字符: %w", err)
+		}
+		fmt.Fprintf(b, "/ip firewall nat remove [find chain=dstnat action=dst-nat dst-address-list=%s]\n", qAddrList)
+	}
+
+	if hairpinTag != "" {
+		re, err := rosCommentSuffixRegex(hairpinTag)
+		if err != nil {
+			return fmt.Errorf("hairpinTag 包含非法字符: %w", err)
+		}
+		fmt.Fprintf(b, "/ip firewall nat remove [find chain=srcnat action=masquerade comment~%s]\n", re)
+	} else {
+		b.WriteString("# hairpinTag 为空，已跳过回流规则自动清理（避免误删其他 masquerade 规则）\n")
+	}
+	b.WriteByte('\n')
+	return nil
+}
 
 // GeneratePortMapping produces the RouterOS NAT rules script equivalent to portMapping.sh.
 func GeneratePortMapping(cfg PortMappingConfig) (*PortMappingResult, error) {
 	return GeneratePortMappingWithOptions(cfg, true)
 }
 
-// GeneratePortMappingWithOptions produces NAT rules with an optional cleanup header.
+// GeneratePortMappingWithOptions produces NAT rules with an optional tag-based cleanup header.
 func GeneratePortMappingWithOptions(cfg PortMappingConfig, includeHeader bool) (*PortMappingResult, error) {
 	subnet := strings.TrimSpace(cfg.Subnet)
 	bridge := strings.TrimSpace(cfg.Bridge)
 	addressList := strings.TrimSpace(cfg.AddressList)
+	dynWanTag := strings.TrimSpace(cfg.DynWanTag)
 	hairpinTag := strings.TrimSpace(cfg.HairpinTag)
 
 	if subnet == "" {
@@ -37,7 +74,9 @@ func GeneratePortMappingWithOptions(cfg PortMappingConfig, includeHeader bool) (
 
 	var b strings.Builder
 	if includeHeader {
-		b.WriteString(portMappingCleanupHeader)
+		if err := writePortMappingCleanupHeader(&b, addressList, dynWanTag, hairpinTag); err != nil {
+			return nil, err
+		}
 	}
 
 	for i, m := range cfg.Mappings {
@@ -63,13 +102,13 @@ func GeneratePortMappingWithOptions(cfg PortMappingConfig, includeHeader bool) (
 			srcAddressArg = " src-address=" + srcAddress
 		}
 
-		hairpinComment := comment
-		if hairpinTag != "" {
-			if hairpinComment != "" {
-				hairpinComment = comment + " " + hairpinTag
-			} else {
-				hairpinComment = hairpinTag
-			}
+		qDnatComment, err := QuoteROS(appendCommentTag(comment, dynWanTag))
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 条映射 comment 包含非法换行符", i+1)
+		}
+		qHairpinComment, err := QuoteROS(appendCommentTag(comment, hairpinTag))
+		if err != nil {
+			return nil, fmt.Errorf("第 %d 条映射 comment 包含非法换行符", i+1)
 		}
 
 		b.WriteByte('#')
@@ -77,15 +116,15 @@ func GeneratePortMappingWithOptions(cfg PortMappingConfig, includeHeader bool) (
 		b.WriteByte('\n')
 
 		if strings.ContainsAny(toPorts, ",-") {
-			fmt.Fprintf(&b, "/ip firewall nat add chain=dstnat action=dst-nat protocol=%s dst-address-list=%s%s dst-port=%s to-addresses=%s comment=%q\n",
-				protocol, addressList, srcAddressArg, dstPort, toAddresses, comment)
-			fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade protocol=%s src-address=%s out-interface=%s dst-address=%s dst-port=%s comment=%q\n\n",
-				protocol, subnet, bridge, toAddresses, dstPort, hairpinComment)
+			fmt.Fprintf(&b, "/ip firewall nat add chain=dstnat action=dst-nat protocol=%s dst-address-list=%s%s dst-port=%s to-addresses=%s comment=%s\n",
+				protocol, addressList, srcAddressArg, dstPort, toAddresses, qDnatComment)
+			fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade protocol=%s src-address=%s out-interface=%s dst-address=%s dst-port=%s comment=%s\n\n",
+				protocol, subnet, bridge, toAddresses, dstPort, qHairpinComment)
 		} else {
-			fmt.Fprintf(&b, "/ip firewall nat add chain=dstnat action=dst-nat protocol=%s dst-address-list=%s%s dst-port=%s to-addresses=%s to-ports=%s comment=%q\n",
-				protocol, addressList, srcAddressArg, dstPort, toAddresses, toPorts, comment)
-			fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade protocol=%s src-address=%s out-interface=%s dst-address=%s dst-port=%s comment=%q\n\n",
-				protocol, subnet, bridge, toAddresses, toPorts, hairpinComment)
+			fmt.Fprintf(&b, "/ip firewall nat add chain=dstnat action=dst-nat protocol=%s dst-address-list=%s%s dst-port=%s to-addresses=%s to-ports=%s comment=%s\n",
+				protocol, addressList, srcAddressArg, dstPort, toAddresses, toPorts, qDnatComment)
+			fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade protocol=%s src-address=%s out-interface=%s dst-address=%s dst-port=%s comment=%s\n\n",
+				protocol, subnet, bridge, toAddresses, toPorts, qHairpinComment)
 		}
 	}
 
