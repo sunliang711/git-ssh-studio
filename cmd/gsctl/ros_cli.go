@@ -389,7 +389,7 @@ func printROSSetupHelp(w io.Writer, p *paths.Paths) {
 选项:
   -c, --config FILE            指定配置文件
   --subnet CIDR                内网网段 (默认 10.1.0.0/24)
-  --dns-server SERVERS         DNS 服务器 (默认 223.5.5.5,114.114.114.114)
+  --dns-server SERVERS         DNS 服务器 (默认 223.5.5.5,119.29.29.29)
   --wan-mode MODE              外网接入方式: pppoe 或 dhcp (默认 pppoe)
   --wan-port N                 WAN 物理口序号 (默认 1)
   --ssh-port PORT              SSH 端口 (默认 20000)

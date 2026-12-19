@@ -2,7 +2,7 @@ import type { ROSNetworkCalc, ROSSetupConfig, ROSSetupModule } from '../../types
 
 export const defaultSetupConfig: ROSSetupConfig = {
   subnet: '10.1.0.0/24',
-  dns_server: '223.5.5.5,114.114.114.114',
+  dns_server: '223.5.5.5,119.29.29.29',
   br_name: 'br-lan',
   pool_name: 'dhcpPool1',
   lease_time: '7d',

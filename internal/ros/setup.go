@@ -13,7 +13,7 @@ const defaultConfigTemplate = `# ros-setup config file
 
 # --- 基础 · 内网与 DHCP ---
 subnet=10.1.0.0/24
-dnsServer=223.5.5.5,114.114.114.114
+dnsServer=223.5.5.5,119.29.29.29
 brName=br-lan
 poolName=dhcpPool1
 leaseTime=7d
@@ -163,7 +163,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
-	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,114.114.114.114")
+	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,119.29.29.29")
 	cfg.BrName = def(cfg.BrName, "br-lan")
 	cfg.PoolName = def(cfg.PoolName, "dhcpPool1")
 	cfg.LeaseTime = def(cfg.LeaseTime, "7d")

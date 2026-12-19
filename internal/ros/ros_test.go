@@ -371,6 +371,9 @@ wwwLanOnly=true
 	if !strings.Contains(defaultRes.Script, `defconf: fasttrack`) {
 		t.Fatalf("FastTrack should be enabled by default:\n%s", defaultRes.Script)
 	}
+	if !strings.Contains(defaultRes.Script, `dns-server=223.5.5.5,119.29.29.29`) || !strings.Contains(defaultRes.Script, `/ip dns set servers=223.5.5.5,119.29.29.29 allow-remote-requests=yes`) {
+		t.Fatalf("default DNS should be 223.5.5.5,119.29.29.29:\n%s", defaultRes.Script)
+	}
 	noFTRes, err := GenerateSetup(SetupConfig{
 		WanMode:           WanModeDHCP,
 		AdminUserPassword: "secret",

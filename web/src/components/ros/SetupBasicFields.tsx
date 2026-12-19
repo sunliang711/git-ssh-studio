@@ -34,7 +34,7 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
           <input
             value={cfg.dns_server}
             onChange={(e) => onChange({ dns_server: e.target.value })}
-            placeholder="223.5.5.5,114.114.114.114"
+            placeholder="223.5.5.5,119.29.29.29"
             className={inputCls}
           />
           <p className="mt-1 text-[11px] text-slate-500">下发给 DHCP 客户端，同时设为路由器上游 DNS</p>
@@ -233,7 +233,7 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
             <input
               value={cfg.dns_server}
               onChange={(e) => onChange({ dns_server: e.target.value })}
-              placeholder="223.5.5.5,114.114.114.114"
+              placeholder="223.5.5.5,119.29.29.29"
               className={inputCls}
             />
           </div>
