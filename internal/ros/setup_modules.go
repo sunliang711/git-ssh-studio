@@ -727,6 +727,10 @@ func buildEmailBlock(cfg SetupConfig) (string, error) {
 		return "", fmt.Errorf("emailTLS 仅支持留空、starttls、yes 或 no: %q", cfg.EmailTLS)
 	}
 
+	qEmailFrom, err := QuoteROS(effectiveEmailFrom(cfg))
+	if err != nil {
+		return "", err
+	}
 	qEmailUser, err := QuoteROS(cfg.EmailUser)
 	if err != nil {
 		return "", err
@@ -742,7 +746,7 @@ func buildEmailBlock(cfg SetupConfig) (string, error) {
 
 	var parts []string
 	parts = append(parts,
-		"from="+qEmailUser,
+		"from="+qEmailFrom,
 		"user="+qEmailUser,
 		"password="+qEmailPass,
 		"server="+qEmailHost,

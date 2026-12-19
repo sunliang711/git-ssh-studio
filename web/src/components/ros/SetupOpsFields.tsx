@@ -22,7 +22,13 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <input
             value={cfg.backup_email_to || ''}
             onChange={(e) => onChange({ backup_email_to: e.target.value })}
-            placeholder={cfg.email_user ? `留空跟随 ${cfg.email_user}` : 'ops@example.com'}
+            placeholder={
+              cfg.email_from?.trim()
+                ? `留空跟随 ${cfg.email_from.trim()}`
+                : cfg.email_user
+                  ? `留空跟随 ${cfg.email_user}`
+                  : 'ops@example.com'
+            }
             className={inputCls}
           />
         </div>

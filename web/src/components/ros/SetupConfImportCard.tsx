@@ -57,7 +57,7 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
       { key: 'enableIPv6', desc: '开启 DHCPv6 PD + SLAAC + IPv6 防火墙' },
       { key: 'ipv6PoolName / ipv6PrefixLength / ipv6NDMTU', desc: '地址池（v6Pool）、前缀（64）、ND MTU' },
       { key: 'emailHost / emailPort / emailTLS', desc: 'SMTP 服务器、可选端口与 TLS（starttls/yes/no）' },
-      { key: 'emailUser / emailPassword', desc: '发件邮箱与授权码' },
+      { key: 'emailUser / emailFrom / emailPassword', desc: 'SMTP 登录账号、可选发件人地址 (from) 与授权码' },
     ],
   },
 ];

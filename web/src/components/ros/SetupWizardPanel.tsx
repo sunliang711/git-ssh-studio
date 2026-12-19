@@ -68,8 +68,8 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
         return '已开启 Email 通知，请补全 SMTP 服务器、发件邮箱和授权码';
       }
       if (cfg.enable_backup) {
-        if (!(cfg.backup_email_to || '').trim() && !cfg.email_user.trim()) {
-          return '已开启自动备份，请填写备份收件邮箱或发件邮箱';
+        if (!(cfg.backup_email_to || '').trim() && !(cfg.email_from || '').trim() && !cfg.email_user.trim()) {
+          return '已开启自动备份，请填写备份收件邮箱、发件人地址或发件邮箱';
         }
         if (cfg.backup_encrypt && !cfg.backup_password) {
           return '已开启 .backup 加密，请填写备份加密密码';

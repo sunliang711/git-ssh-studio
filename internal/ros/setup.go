@@ -98,6 +98,7 @@ emailHost=smtp.163.com
 # emailPort=
 # emailTLS=
 # emailUser=
+# emailFrom=
 # emailPassword=
 
 # --- 高级 · 自动备份 (可选) ---

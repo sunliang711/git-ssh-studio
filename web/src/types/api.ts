@@ -383,6 +383,7 @@ export interface ROSSetupConfig {
   email_port?: string;
   email_tls?: string;
   email_user: string;
+  email_from?: string;
   email_password: string;
 
   enable_backup?: boolean;

@@ -150,6 +150,7 @@ type SetupConfig struct {
 	EmailPort     string `json:"email_port,omitempty"`
 	EmailTLS      string `json:"email_tls,omitempty"`
 	EmailUser     string `json:"email_user"`
+	EmailFrom     string `json:"email_from,omitempty"`
 	EmailPassword string `json:"email_password"`
 
 	// 高级 · 自动备份 (Backup + Scheduler)

@@ -7,11 +7,18 @@ import (
 
 const cfDDNSScriptPolicy = "ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon"
 
+func effectiveEmailFrom(cfg SetupConfig) string {
+	if s := strings.TrimSpace(cfg.EmailFrom); s != "" {
+		return s
+	}
+	return strings.TrimSpace(cfg.EmailUser)
+}
+
 func effectiveBackupEmailTo(cfg SetupConfig) string {
 	if s := strings.TrimSpace(cfg.BackupEmailTo); s != "" {
 		return s
 	}
-	return strings.TrimSpace(cfg.EmailUser)
+	return effectiveEmailFrom(cfg)
 }
 
 func effectiveCFDDNSV4Interface(cfg SetupConfig) string {

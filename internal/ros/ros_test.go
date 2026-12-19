@@ -880,6 +880,42 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 		}
 	}
 
+	emailRes, err := GenerateSetupSnippet(SetupConfig{
+		EmailHost:     "smtp.resend.com",
+		EmailPort:     "465",
+		EmailTLS:      "yes",
+		EmailUser:     "resend",
+		EmailFrom:     "noreply@example.com",
+		EmailPassword: "re_secret_key",
+	}, SetupSnippetOptions{Module: ModuleEmail})
+	if err != nil {
+		t.Fatalf("GenerateSetupSnippet(email) with email_from failed: %v", err)
+	}
+	if !strings.Contains(emailRes.Script, `/tool e-mail set from="noreply@example.com" user="resend" password="re_secret_key" server="smtp.resend.com" port=465 tls=yes`) {
+		t.Fatalf("expected distinct from and user in email snippet:\n%s", emailRes.Script)
+	}
+
+	// Backup recipient falls back to emailFrom before emailUser.
+	if got := effectiveBackupEmailTo(SetupConfig{EmailUser: "resend", EmailFrom: "noreply@example.com"}); got != "noreply@example.com" {
+		t.Fatalf("effectiveBackupEmailTo = %q, want noreply@example.com", got)
+	}
+
+	// ParseConfig & RenderUpdatedSetupConfig round-trip emailFrom.
+	parsedEmail, err := ParseConfig("emailHost=smtp.resend.com\nemailUser=resend\nemailFrom=noreply@example.com\n", false)
+	if err != nil {
+		t.Fatalf("ParseConfig emailFrom failed: %v", err)
+	}
+	if parsedEmail.Setup.EmailFrom != "noreply@example.com" {
+		t.Fatalf("parsed EmailFrom = %q, want noreply@example.com", parsedEmail.Setup.EmailFrom)
+	}
+	renderedEmail := RenderUpdatedSetupConfig("", parsedEmail.Setup, true)
+	if !strings.Contains(renderedEmail, "emailFrom=noreply@example.com") {
+		t.Fatalf("expected emailFrom in rendered conf:\n%s", renderedEmail)
+	}
+	if got := MergeSetupConfig(SetupConfig{EmailFrom: "base@example.com"}, SetupConfig{}); got.EmailFrom != "base@example.com" {
+		t.Fatalf("MergeSetupConfig dropped EmailFrom: %q", got.EmailFrom)
+	}
+
 	// 2. Profile store CRUD + secret redaction by default.
 	tmp := t.TempDir()
 	p, err := paths.Discover(tmp)

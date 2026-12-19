@@ -410,13 +410,22 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="text-xs text-slate-300">发件邮箱账号 *</label>
+          <label className="text-xs text-slate-300">SMTP 登录账号 (user) *</label>
           <input
             value={cfg.email_user}
             onChange={(e) => onChange({ email_user: e.target.value })}
             placeholder="example@163.com"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-slate-300">发件人地址 (from，可选)</label>
+          <input
+            value={cfg.email_from || ''}
+            onChange={(e) => onChange({ email_from: e.target.value })}
+            placeholder={cfg.email_user?.trim() ? `留空跟随 ${cfg.email_user.trim()}` : '留空跟随 user'}
             className={inputCls}
           />
         </div>

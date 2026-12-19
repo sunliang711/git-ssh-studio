@@ -100,6 +100,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   email_port: '',
   email_tls: '',
   email_user: '',
+  email_from: '',
   email_password: '',
 
   enable_backup: false,
@@ -388,6 +389,11 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
   }
   lines.push(
     `emailUser=${cfg.email_user}`,
+  );
+  if (cfg.email_from?.trim()) {
+    lines.push(`emailFrom=${cfg.email_from.trim()}`);
+  }
+  lines.push(
     secretLine('emailPassword', cfg.email_password),
     '',
     '# --- 高级 · 自动备份 ---',

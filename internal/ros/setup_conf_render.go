@@ -106,6 +106,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"emailPort", cfg.EmailPort, cfg.EmailPort != ""},
 		{"emailTLS", cfg.EmailTLS, cfg.EmailTLS != ""},
 		{"emailUser", cfg.EmailUser, cfg.EmailUser != ""},
+		{"emailFrom", cfg.EmailFrom, cfg.EmailFrom != ""},
 		func() kv { k, v, ok := secretPair("emailPassword", cfg.EmailPassword); return kv{k, v, ok} }(),
 
 		{"enableBackup", boolStr(cfg.EnableBackup), true},

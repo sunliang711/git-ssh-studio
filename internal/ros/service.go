@@ -220,6 +220,7 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		EmailPort:               pickStr(over.EmailPort, base.EmailPort),
 		EmailTLS:                pickStr(over.EmailTLS, base.EmailTLS),
 		EmailUser:               pickStr(over.EmailUser, base.EmailUser),
+		EmailFrom:               pickStr(over.EmailFrom, base.EmailFrom),
 		EmailPassword:           pickStr(over.EmailPassword, base.EmailPassword),
 		EnableBackup:            over.EnableBackup || base.EnableBackup,
 		BackupEmailTo:           pickStr(over.BackupEmailTo, base.BackupEmailTo),
