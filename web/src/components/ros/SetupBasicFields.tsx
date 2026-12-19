@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
+import { ComboInput } from '../ComboInput';
 import { SearchableSelect } from '../SearchableSelect';
-import { Select } from '../Select';
+import { DNSServerPicker } from './DNSServerPicker';
 import { evaluatePasswordStrength, generateStrongPassword } from './passwordStrength';
 import { SUBNET_PRESETS, effectiveWanEthName } from './setupTypes';
 import { SubnetVisualizer } from './SubnetVisualizer';
@@ -20,64 +21,38 @@ const inputCls =
 export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
   const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
   const isPreset = SUBNET_PRESETS.some((p) => p.value === cfg.subnet);
-  const [customSubnetMode, setCustomSubnetMode] = useState(!isPreset);
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
-          <div className="mt-1 space-y-1.5">
-            <Select
-              mono
-              value={customSubnetMode || !isPreset ? '__custom__' : cfg.subnet}
-              onChange={(val) => {
-                if (val === '__custom__') {
-                  setCustomSubnetMode(true);
-                } else {
-                  setCustomSubnetMode(false);
-                  onChange({
-                    subnet: val,
-                    router_ip: '',
-                    dhcp_gateway: '',
-                    dhcp_pool_start: '',
-                    dhcp_pool_end: '',
-                  });
-                }
-              }}
-              options={[
-                ...SUBNET_PRESETS,
-                { value: '__custom__', label: '自定义网段...', description: '手动输入任意 IPv4 CIDR' },
-              ]}
-            />
-            {(customSubnetMode || !isPreset) && (
-              <input
-                value={cfg.subnet}
-                onChange={(e) =>
-                  onChange({
-                    subnet: e.target.value,
-                    router_ip: '',
-                    dhcp_gateway: '',
-                    dhcp_pool_start: '',
-                    dhcp_pool_end: '',
-                  })
-                }
-                placeholder="例如 10.20.30.0/24"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-              />
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
+            {!isPreset && cfg.subnet.trim() && (
+              <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+                自定义
+              </span>
             )}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">支持常用网段预设或手输任意 CIDR</p>
-        </div>
-        <div>
-          <label className="text-xs text-slate-300">DNS 服务器 (逗号分隔)</label>
-          <input
-            value={cfg.dns_server}
-            onChange={(e) => onChange({ dns_server: e.target.value })}
-            placeholder="223.5.5.5,119.29.29.29"
-            className={inputCls}
-          />
-          <p className="mt-1 text-[11px] text-slate-500">下发给 DHCP 客户端并设为上游 DNS</p>
+          <div className="mt-1">
+            <ComboInput
+              value={cfg.subnet}
+              onChange={(val) =>
+                onChange({
+                  subnet: val,
+                  router_ip: '',
+                  dhcp_gateway: '',
+                  dhcp_pool_start: '',
+                  dhcp_pool_end: '',
+                })
+              }
+              options={SUBNET_PRESETS.map((p) => ({ value: p.value, description: p.description }))}
+              placeholder="选择预设或直接输入 CIDR，如 10.1.0.0/22"
+              toggleTitle="展开常用网段预设"
+              showAllOnExactMatch
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">选预设后可直接修改，编辑即自动转为自定义网段</p>
         </div>
         <div>
           <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
@@ -89,6 +64,15 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
           />
           <p className="mt-1 text-[11px] text-slate-500">默认 10M（脚本自动换算为 10240KiB）</p>
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <label className="text-xs text-slate-300">DNS 服务器（可多选常见服务商或添加自定义）</label>
+        <DNSServerPicker
+          value={cfg.dns_server}
+          onChange={(val) => onChange({ dns_server: val })}
+        />
+        <p className="text-[11px] text-slate-500">顺序即下发给 DHCP 客户端及上游 DNS 的优先级</p>
       </div>
 
       <SubnetVisualizer cfg={cfg} onChange={onChange} />
@@ -238,32 +222,33 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
       )}
 
       {snippetMode && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="text-xs text-slate-300">目标路由器 WAN 物理口名</label>
-            <input
-              value={cfg.wan_eth_name || ''}
-              onChange={(e) => onChange({ wan_eth_name: e.target.value })}
-              placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
-              className={inputCls}
-            />
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs text-slate-300">目标路由器 WAN 物理口名</label>
+              <input
+                value={cfg.wan_eth_name || ''}
+                onChange={(e) => onChange({ wan_eth_name: e.target.value })}
+                placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
+              <input
+                value={cfg.dns_cache_size || '10M'}
+                onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+                placeholder="10M"
+                className={inputCls}
+              />
+            </div>
           </div>
-          <div>
+          <div className="space-y-1.5">
             <label className="text-xs text-slate-300">DNS 服务器</label>
-            <input
+            <DNSServerPicker
+              compact
               value={cfg.dns_server}
-              onChange={(e) => onChange({ dns_server: e.target.value })}
-              placeholder="223.5.5.5,119.29.29.29"
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
-            <input
-              value={cfg.dns_cache_size || '10M'}
-              onChange={(e) => onChange({ dns_cache_size: e.target.value })}
-              placeholder="10M"
-              className={inputCls}
+              onChange={(val) => onChange({ dns_server: val })}
             />
           </div>
         </div>

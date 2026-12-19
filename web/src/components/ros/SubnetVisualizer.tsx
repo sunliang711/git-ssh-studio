@@ -8,8 +8,21 @@ interface SubnetVisualizerProps {
   onChange: (patch: Partial<ROSSetupConfig>) => void;
 }
 
+interface Slash24Row {
+  rowStart: number;
+  rowEnd: number;
+  label: string;
+}
+
 const inputCls =
   'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
+
+function rowPrefixLabel(ipInt: number): string {
+  const a = (ipInt >>> 24) & 255;
+  const b = (ipInt >>> 16) & 255;
+  const c = (ipInt >>> 8) & 255;
+  return `${a}.${b}.${c}.x`;
+}
 
 export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChange }) => {
   const [showCustomGw, setShowCustomGw] = useState(Boolean(cfg.dhcp_gateway?.trim()));
@@ -58,16 +71,21 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
       rawEnd !== null && rawEnd >= hostMinInt && rawEnd <= hostMaxInt && rawEnd >= sInt
         ? rawEnd
         : parseIPv4ToUint32(eStr || '') ?? hostMaxInt;
+
     const netStr = uint32ToIPv4(netInt);
     const inputNetPrefix = cfg.subnet.trim().split('/')[0] || '';
     const nonCanonical = inputNetPrefix !== '' && inputNetPrefix !== netStr;
-    // Compute a safe suggested start/end (for placeholders & hints).
     let safeStart = hostMinInt;
     let safeEnd = hostMaxInt;
     if (routerInt === safeStart) safeStart++;
     else if (routerInt === safeEnd) safeEnd--;
     if (gwInt === safeStart) safeStart++;
     else if (gwInt === safeEnd) safeEnd--;
+
+    const block24Count = Math.max(1, Math.ceil(total / 256));
+    const isSingle = block24Count === 1;
+    const isMultiFull = block24Count >= 2 && block24Count <= 16; // /23 ~ /20
+
     return {
       hostMin: raw.calc.host_min,
       hostMax: raw.calc.host_max,
@@ -82,18 +100,49 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
       netInt,
       bcastInt,
       total,
+      block24Count,
+      isSingle,
+      isMultiFull,
+      canSlide: hostMaxInt - hostMinInt >= 2 && block24Count <= 16,
       routerInt,
       gwInt,
       sInt,
       eInt,
       ones: raw.calc.netmask_prefix,
-      canSlide: total <= 256 && hostMaxInt - hostMinInt >= 2,
     };
-  }, [cfg.subnet, cfg.router_ip, cfg.dhcp_gateway, preview.calc]);
+  }, [cfg.subnet, cfg.router_ip, cfg.dhcp_gateway, cfg.dhcp_pool_start, cfg.dhcp_pool_end, preview.calc]);
+
+  const rowsToRender = useMemo((): Array<Slash24Row | { gapCount: number }> => {
+    if (!baseBounds || baseBounds.isSingle) return [];
+    const { netInt, block24Count, routerInt, gwInt, sInt, eInt } = baseBounds;
+    if (baseBounds.isMultiFull) {
+      return Array.from({ length: block24Count }, (_, idx) => {
+        const rs = (netInt + idx * 256) >>> 0;
+        return { rowStart: rs, rowEnd: (rs + 255) >>> 0, label: rowPrefixLabel(rs) };
+      });
+    }
+    // Very large subnet (/19 or larger): render only key /24 rows with gap markers.
+    const keyIndices = new Set<number>([0, block24Count - 1]);
+    for (const ip of [routerInt, gwInt, sInt, eInt]) {
+      const idx = Math.floor((ip - netInt) / 256);
+      if (idx >= 0 && idx < block24Count) keyIndices.add(idx);
+    }
+    const sorted = Array.from(keyIndices).sort((a, b) => a - b);
+    const result: Array<Slash24Row | { gapCount: number }> = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const idx = sorted[i];
+      if (i > 0 && idx - sorted[i - 1] > 1) {
+        result.push({ gapCount: idx - sorted[i - 1] - 1 });
+      }
+      const rs = (netInt + idx * 256) >>> 0;
+      result.push({ rowStart: rs, rowEnd: (rs + 255) >>> 0, label: rowPrefixLabel(rs) });
+    }
+    return result;
+  }, [baseBounds]);
 
   const applyPoolPreset = (mode: 'full' | '100-199' | '100-max' | '10-199') => {
     if (!baseBounds) return;
-    const { hostMinInt, hostMaxInt, routerInt, gwInt } = baseBounds;
+    const { hostMinInt, hostMaxInt, routerInt, gwInt, netInt } = baseBounds;
     const avoid = new Set([routerInt, gwInt]);
     const pickSafe = (from: number, to: number): [number, number] | null => {
       let s = Math.max(hostMinInt, from);
@@ -101,36 +150,48 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
       while (s <= e && avoid.has(s)) s++;
       while (e >= s && avoid.has(e)) e--;
       if (s > e) return null;
-      // If router/gw sits strictly inside [s, e], nudge s past the conflict or e before it.
       if ((routerInt > s && routerInt < e) || (gwInt > s && gwInt < e)) {
         const blockers = [routerInt, gwInt].filter((b) => b > s && b < e).sort((a, b) => a - b);
         const firstBlock = blockers[0];
-        const leftLen = firstBlock - s;
-        const rightLen = e - firstBlock;
-        if (rightLen >= leftLen) {
-          return [firstBlock + 1, e];
-        }
+        if (e - firstBlock >= firstBlock - s) return [firstBlock + 1, e];
         return [s, firstBlock - 1];
       }
       return [s, e];
     };
 
-    const netBase = baseBounds.netInt;
     let range: [number, number] | null = null;
-    if (mode === 'full') {
-      range = pickSafe(hostMinInt, hostMaxInt);
-    } else if (mode === '100-199') {
-      range = pickSafe(netBase + 100, netBase + 199);
-    } else if (mode === '100-max') {
-      range = pickSafe(netBase + 100, hostMaxInt);
-    } else if (mode === '10-199') {
-      range = pickSafe(netBase + 10, netBase + 199);
-    }
+    if (mode === 'full') range = pickSafe(hostMinInt, hostMaxInt);
+    else if (mode === '100-199') range = pickSafe(netInt + 100, netInt + 199);
+    else if (mode === '100-max') range = pickSafe(netInt + 100, hostMaxInt);
+    else if (mode === '10-199') range = pickSafe(netInt + 10, netInt + 199);
     if (!range) return;
     onChange({
       dhcp_pool_start: uint32ToIPv4(range[0]),
       dhcp_pool_end: uint32ToIPv4(range[1]),
     });
+  };
+
+  const jumpRowEdge = (edge: 'start' | 'end', row: Slash24Row) => {
+    if (!baseBounds) return;
+    const { hostMinInt, hostMaxInt, routerInt, gwInt, sInt, eInt } = baseBounds;
+    const avoid = new Set([routerInt, gwInt]);
+    if (edge === 'start') {
+      let target = Math.max(hostMinInt, row.rowStart);
+      while (target <= row.rowEnd && avoid.has(target)) target++;
+      if (target > hostMaxInt) return;
+      const nextEnd = Math.max(eInt, target);
+      if (target <= routerInt && routerInt <= nextEnd) return;
+      if (target <= gwInt && gwInt <= nextEnd) return;
+      onChange({ dhcp_pool_start: uint32ToIPv4(target), dhcp_pool_end: uint32ToIPv4(nextEnd) });
+    } else {
+      let target = Math.min(hostMaxInt, row.rowEnd);
+      while (target >= row.rowStart && avoid.has(target)) target--;
+      if (target < hostMinInt) return;
+      const nextStart = Math.min(sInt, target);
+      if (nextStart <= routerInt && routerInt <= target) return;
+      if (nextStart <= gwInt && gwInt <= target) return;
+      onChange({ dhcp_pool_start: uint32ToIPv4(nextStart), dhcp_pool_end: uint32ToIPv4(target) });
+    }
   };
 
   const handleSliderChange = (edge: 'start' | 'end', nextOffset: number) => {
@@ -156,11 +217,15 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
     return Math.max(0, Math.min(100, ((val - baseBounds.netInt) / (baseBounds.total - 1)) * 100));
   };
 
-  const activeRouterMode = !cfg.router_ip?.trim() || cfg.router_ip.trim() === baseBounds?.hostMin
-    ? 'first'
-    : cfg.router_ip.trim() === baseBounds?.hostMax
-      ? 'last'
-      : 'custom';
+  const rowPct = (val: number, rowStart: number) =>
+    Math.max(0, Math.min(100, ((val - rowStart) / 255) * 100));
+
+  const activeRouterMode =
+    !cfg.router_ip?.trim() || cfg.router_ip.trim() === baseBounds?.hostMin
+      ? 'first'
+      : cfg.router_ip.trim() === baseBounds?.hostMax
+        ? 'last'
+        : 'custom';
 
   const dhcpCount = baseBounds ? Math.max(0, baseBounds.eInt - baseBounds.sInt + 1) : 0;
 
@@ -191,40 +256,135 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
         </div>
       )}
 
-      {/* Visual bar & dual range slider */}
+      {baseBounds?.nonCanonical && (
+        <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+          提示：你输入的 <code className="font-mono">{cfg.subnet.trim()}</code> 对应规范网段为{' '}
+          <code className="font-mono">{baseBounds.dhcpNetwork}</code>（可用{' '}
+          <code className="font-mono">{baseBounds.hostMin}–{baseBounds.hostMax}</code>，共{' '}
+          {baseBounds.usableCount} 个地址）。
+        </div>
+      )}
+
+      {/* Visual bar(s) + global dual range slider */}
       {baseBounds && (
         <div className="space-y-2 pt-1">
-          <div className="relative h-6 w-full overflow-hidden rounded-md border border-slate-700 bg-slate-900">
-            {/* DHCP highlight span */}
-            <div
-              className="absolute top-0 bottom-0 bg-sky-500/35 border-x border-sky-400/80 transition-all duration-100"
-              style={{
-                left: `${pct(baseBounds.sInt)}%`,
-                width: `${Math.max(1.5, pct(baseBounds.eInt) - pct(baseBounds.sInt))}%`,
-              }}
-              title={`DHCP 动态池: ${uint32ToIPv4(baseBounds.sInt)} - ${uint32ToIPv4(baseBounds.eInt)}`}
-            />
-            {/* Router IP marker */}
-            <div
-              className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
-              style={{ left: `${pct(baseBounds.routerInt)}%` }}
-              title={`路由器管理 IP: ${uint32ToIPv4(baseBounds.routerInt)}`}
-            />
-            {/* Separate Gateway marker if different */}
-            {baseBounds.gwInt !== baseBounds.routerInt && (
+          {baseBounds.isSingle ? (
+            <div className="relative h-6 w-full overflow-hidden rounded-md border border-slate-700 bg-slate-900">
               <div
-                className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
-                style={{ left: `${pct(baseBounds.gwInt)}%` }}
-                title={`独立默认网关: ${uint32ToIPv4(baseBounds.gwInt)}`}
+                className="absolute top-0 bottom-0 border-x border-sky-400/80 bg-sky-500/35 transition-all duration-100"
+                style={{
+                  left: `${pct(baseBounds.sInt)}%`,
+                  width: `${Math.max(1.5, pct(baseBounds.eInt) - pct(baseBounds.sInt))}%`,
+                }}
+                title={`DHCP 动态池: ${uint32ToIPv4(baseBounds.sInt)} - ${uint32ToIPv4(baseBounds.eInt)}`}
               />
-            )}
-          </div>
-
-          {baseBounds.canSlide ? (
-            <div className="relative h-5">
-              <div className="absolute top-2 left-0 right-0 h-1 rounded-full bg-slate-800" />
               <div
-                className="absolute top-2 h-1 rounded-full bg-sky-500"
+                className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"
+                style={{ left: `${pct(baseBounds.routerInt)}%` }}
+                title={`路由器管理 IP: ${uint32ToIPv4(baseBounds.routerInt)}`}
+              />
+              {baseBounds.gwInt !== baseBounds.routerInt && (
+                <div
+                  className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]"
+                  style={{ left: `${pct(baseBounds.gwInt)}%` }}
+                  title={`独立默认网关: ${uint32ToIPv4(baseBounds.gwInt)}`}
+                />
+              )}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>
+                  按 /24 分段视图（共 {baseBounds.block24Count} 段，点击行右侧按钮可快速把起止跳到该段）
+                </span>
+                {!baseBounds.isMultiFull && (
+                  <span className="text-slate-500">已折叠中间未涉及段</span>
+                )}
+              </div>
+              <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                {rowsToRender.map((item, idx) => {
+                  if ('gapCount' in item) {
+                    return (
+                      <div
+                        key={`gap-${idx}`}
+                        className="py-0.5 text-center font-mono text-[10px] text-slate-500"
+                      >
+                        … 省略 {item.gapCount} 个 /24 网段 …
+                      </div>
+                    );
+                  }
+                  const hasDHCP = baseBounds.eInt >= item.rowStart && baseBounds.sInt <= item.rowEnd;
+                  const segS = Math.max(baseBounds.sInt, item.rowStart);
+                  const segE = Math.min(baseBounds.eInt, item.rowEnd);
+                  const hasRouter =
+                    baseBounds.routerInt >= item.rowStart && baseBounds.routerInt <= item.rowEnd;
+                  const hasGw =
+                    baseBounds.gwInt !== baseBounds.routerInt &&
+                    baseBounds.gwInt >= item.rowStart &&
+                    baseBounds.gwInt <= item.rowEnd;
+                  return (
+                    <div
+                      key={item.label}
+                      className="grid grid-cols-[92px_1fr_auto] items-center gap-2"
+                    >
+                      <span className="font-mono text-[11px] text-slate-400">{item.label}</span>
+                      <div className="relative h-5 overflow-hidden rounded border border-slate-700 bg-slate-900">
+                        {hasDHCP && (
+                          <div
+                            className="absolute top-0 bottom-0 border-x border-sky-400/70 bg-sky-500/35"
+                            style={{
+                              left: `${rowPct(segS, item.rowStart)}%`,
+                              width: `${Math.max(1.2, rowPct(segE, item.rowStart) - rowPct(segS, item.rowStart))}%`,
+                            }}
+                            title={`${uint32ToIPv4(segS)} - ${uint32ToIPv4(segE)}`}
+                          />
+                        )}
+                        {hasRouter && (
+                          <div
+                            className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-emerald-400"
+                            style={{ left: `${rowPct(baseBounds.routerInt, item.rowStart)}%` }}
+                            title={`管理 IP: ${uint32ToIPv4(baseBounds.routerInt)}`}
+                          />
+                        )}
+                        {hasGw && (
+                          <div
+                            className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 bg-amber-400"
+                            style={{ left: `${rowPct(baseBounds.gwInt, item.rowStart)}%` }}
+                            title={`独立网关: ${uint32ToIPv4(baseBounds.gwInt)}`}
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => jumpRowEdge('start', item)}
+                          className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400 hover:border-sky-500/60 hover:text-sky-200"
+                          title={`将 DHCP 起始 IP 设为 ${item.label} 的起始可用地址`}
+                        >
+                          起
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => jumpRowEdge('end', item)}
+                          className="rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400 hover:border-sky-500/60 hover:text-sky-200"
+                          title={`将 DHCP 结束 IP 设为 ${item.label} 的末尾可用地址`}
+                        >
+                          止
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Global dual range slider (enabled up to /20, i.e., 16 x /24) */}
+          {baseBounds.canSlide ? (
+            <div className="relative h-5 pt-0.5">
+              <div className="absolute top-2.5 left-0 right-0 h-1 rounded-full bg-slate-800" />
+              <div
+                className="absolute top-2.5 h-1 rounded-full bg-sky-500"
                 style={{
                   left: `${pct(baseBounds.sInt)}%`,
                   width: `${Math.max(0, pct(baseBounds.eInt) - pct(baseBounds.sInt))}%`,
@@ -256,22 +416,8 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               />
             </div>
           ) : (
-            <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-300">
-              当前网段较大（<code className="text-sky-300">/{baseBounds.ones}</code>，可用{' '}
-              <code className="text-slate-100">{baseBounds.hostMin}–{baseBounds.hostMax}</code>，共{' '}
-              {baseBounds.usableCount} 个主机地址），滑块已隐藏。请直接在下方输入起止 IP（示例：
-              <code className="text-sky-300">
-                {uint32ToIPv4((baseBounds.netInt + 100) >>> 0)}
-              </code>{' '}
-              ~{' '}
-              <code className="text-sky-300">{baseBounds.safeEndStr}</code>
-              ，或留空使用最大范围）。
-              {baseBounds.nonCanonical && (
-                <span className="mt-1 block text-amber-300">
-                  提示：你输入的 <code className="font-mono">{cfg.subnet.trim()}</code> 对应规范网段为{' '}
-                  <code className="font-mono">{baseBounds.dhcpNetwork}</code>。
-                </span>
-              )}
+            <div className="text-[11px] text-slate-500">
+              当前网段超过 16 个 /24（/{baseBounds.ones}），请直接用下方输入框或每行的「起 / 止」按钮调整。
             </div>
           )}
 
@@ -313,7 +459,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               >
                 .100–末尾
               </button>
-              {baseBounds.canSlide && (
+              {baseBounds.isSingle && (
                 <>
                   <button
                     type="button"
@@ -345,7 +491,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
         </div>
       )}
 
-      {/* Router IP switcher + DHCP inputs */}
+      {/* DHCP inputs */}
       <div className="grid gap-3 pt-1 sm:grid-cols-3">
         <div>
           <label className="text-xs text-slate-300">DHCP 起始 IP（可选）</label>
