@@ -72,7 +72,7 @@ const Toast: React.FC<{ banner: Banner; onClose: () => void }> = ({ banner, onCl
   const ok = banner.tone === 'ok';
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex justify-center px-4 sm:justify-end sm:pr-6">
+    <div className="pointer-events-none fixed inset-x-0 top-14 z-[60] flex justify-center px-4 sm:justify-end sm:pr-6">
       <div
         key={banner.id}
         role={ok ? 'status' : 'alert'}
@@ -201,38 +201,42 @@ export const Layout: React.FC<LayoutProps> = ({
           })}
         </nav>
 
-        <div className="space-y-2 border-t border-slate-800/80 p-2 lg:p-4">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isLight ? '切换到暗色主题' : '切换到亮色主题'}
-            title={isLight ? '切换到暗色主题' : '切换到亮色主题'}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800"
-          >
-            {isLight ? <Moon className="h-3.5 w-3.5 shrink-0" /> : <Sun className="h-3.5 w-3.5 shrink-0" />}
-            <span className="hidden lg:inline">{isLight ? '切换到暗色主题' : '切换到亮色主题'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            title="刷新本机配置状态"
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-600 hover:bg-slate-800 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
-            <span className="hidden lg:inline">{refreshing ? '正在刷新...' : '刷新本机配置状态'}</span>
-          </button>
-          <p className="mt-0.5 hidden text-[11px] leading-relaxed text-slate-500 lg:block">
+        <div className="hidden border-t border-slate-800/80 p-4 lg:block">
+          <p className="text-[11px] leading-relaxed text-slate-500">
             只读写配置与公钥，不读取任何私钥或 .git-credentials 明文。
           </p>
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
-        <div key={activeTab} className="page-enter mx-auto max-w-6xl space-y-6">
-          {children}
-        </div>
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center justify-end gap-1.5 border-b border-slate-800/70 bg-slate-950/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isLight ? '切换到暗色主题' : '切换到亮色主题'}
+            title={isLight ? '切换到暗色主题' : '切换到亮色主题'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100"
+          >
+            {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-label={refreshing ? '正在刷新本机配置状态' : '刷新本机配置状态'}
+            title="刷新本机配置状态"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </header>
+
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+          <div key={activeTab} className="page-enter mx-auto max-w-6xl space-y-6">
+            {children}
+          </div>
+        </main>
+      </div>
 
       {banner && <Toast banner={banner} onClose={onClearBanner} />}
     </div>
