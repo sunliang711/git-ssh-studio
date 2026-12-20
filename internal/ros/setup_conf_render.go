@@ -38,6 +38,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"subnet", cfg.Subnet, true},
 		{"routerIP", cfg.RouterIP, cfg.RouterIP != ""},
 		{"dhcpGateway", cfg.DHCPGateway, cfg.DHCPGateway != ""},
+		{"dhcpDNS", cfg.DHCPDNS, cfg.DHCPDNS != ""},
 		{"dnsServer", cfg.DNSServer, true},
 		{"dnsCacheSize", cfg.DNSCacheSize, true},
 		{"brName", cfg.BrName, true},

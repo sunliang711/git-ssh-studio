@@ -21,6 +21,7 @@ scriptFilename=setup.rsc
 subnet=10.1.0.0/24
 # routerIP=
 # dhcpGateway=
+# dhcpDNS=
 dnsServer=223.5.5.5,119.29.29.29
 dnsCacheSize=10M
 brName=br-lan
@@ -253,6 +254,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
 	cfg.RouterIP = strings.TrimSpace(cfg.RouterIP)
 	cfg.DHCPGateway = strings.TrimSpace(cfg.DHCPGateway)
+	cfg.DHCPDNS = strings.TrimSpace(cfg.DHCPDNS)
 	cfg.DNSServer = def(cfg.DNSServer, "223.5.5.5,119.29.29.29")
 	cfg.DNSCacheSize = def(cfg.DNSCacheSize, "10M")
 	cfg.BrName = def(cfg.BrName, "br-lan")
@@ -399,6 +401,46 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.CFDDNSSyncInterval = def(cfg.CFDDNSSyncInterval, "1d")
 	cfg.LanRouteOptionName = def(cfg.LanRouteOptionName, "opt121-lan-routes")
 	return cfg
+}
+
+func routerIPFromCalc(netCalc NetworkCalc) string {
+	ip, _, _ := strings.Cut(strings.TrimSpace(netCalc.AdminIP), "/")
+	return ip
+}
+
+func normalizeIPList(label, raw string) (string, error) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	var out []string
+	seen := make(map[string]bool)
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(p)
+		if err != nil || !addr.Is4() {
+			return "", fmt.Errorf("无效的 %s IPv4 地址: %q", label, p)
+		}
+		s := addr.String()
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return "", fmt.Errorf("%s 不能为空", label)
+	}
+	return strings.Join(out, ","), nil
+}
+
+// effectiveDHCPDNS resolves the DNS server list pushed to DHCPv4 clients, defaulting to the router's own IP.
+func effectiveDHCPDNS(cfg SetupConfig, netCalc NetworkCalc) (string, error) {
+	if strings.TrimSpace(cfg.DHCPDNS) == "" {
+		return routerIPFromCalc(netCalc), nil
+	}
+	return normalizeIPList("dhcpDNS", cfg.DHCPDNS)
 }
 
 func effectiveWanEthName(cfg SetupConfig) string {
@@ -724,6 +766,6 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		ScriptFilename: scriptFilename,
 		Network:        netCalc,
 		Script:         b.String(),
-		Warnings:       buildSetupWarnings(cfg, emitEmail),
+		Warnings:       buildSetupWarnings(cfg, &netCalc, emitEmail),
 	}, nil
 }

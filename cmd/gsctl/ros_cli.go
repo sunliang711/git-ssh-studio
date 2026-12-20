@@ -107,7 +107,8 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 	fs.StringVar(&overrides.WinboxPort, "winbox-port", "", "Winbox port")
 	fs.StringVar(&overrides.AdminUser, "admin-user", "", "admin username")
 	fs.StringVar(&overrides.AdminUserPassword, "admin-user-password", "", "admin password")
-	fs.StringVar(&overrides.DNSServer, "dns-server", "", "DNS servers")
+	fs.StringVar(&overrides.DHCPDNS, "dhcp-dns", "", "DHCPv4 client DNS servers (default: router IP)")
+	fs.StringVar(&overrides.DNSServer, "dns-server", "", "Router upstream DNS servers")
 	fs.StringVar(&overrides.DNSCacheSize, "dns-cache-size", "", "DNS cache size (default 10M -> 10240KiB)")
 	fs.StringVar(&overrides.BrName, "br-name", "", "bridge name")
 	fs.StringVar(&overrides.PoolName, "pool-name", "", "DHCP pool name")
@@ -146,6 +147,7 @@ func runROSSetup(args []string, p *paths.Paths, stdout, stderr io.Writer, stdin 
 
 	envCfg := ros.SetupConfig{
 		Subnet:            os.Getenv("subnet"),
+		DHCPDNS:           os.Getenv("dhcpDNS"),
 		DNSServer:         os.Getenv("dnsServer"),
 		DNSCacheSize:      os.Getenv("dnsCacheSize"),
 		DHCPPoolStart:     os.Getenv("dhcpPoolStart"),

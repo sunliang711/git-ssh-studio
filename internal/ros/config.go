@@ -143,7 +143,7 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 func isSetupKey(key string) bool {
 	switch key {
 	case "targetROSVersion", "startupDelaySec", "selfDeleteScript", "scriptFilename",
-		"subnet", "routerIP", "dhcpGateway", "pppoeUser", "pppoePassword", "emailUser", "emailFrom", "emailPassword", "emailHost",
+		"subnet", "routerIP", "dhcpGateway", "dhcpDNS", "pppoeUser", "pppoePassword", "emailUser", "emailFrom", "emailPassword", "emailHost",
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs", "macServerLanOnly", "neighborDiscoveryLanOnly",
@@ -209,6 +209,8 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.RouterIP = val
 	case "dhcpGateway":
 		cfg.DHCPGateway = val
+	case "dhcpDNS":
+		cfg.DHCPDNS = val
 	case "pppoeUser":
 		cfg.PPPoEUser = val
 	case "pppoePassword":

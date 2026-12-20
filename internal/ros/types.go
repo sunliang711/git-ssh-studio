@@ -91,6 +91,7 @@ type SetupConfig struct {
 	Subnet        string `json:"subnet"`
 	RouterIP      string `json:"router_ip,omitempty"`
 	DHCPGateway   string `json:"dhcp_gateway,omitempty"`
+	DHCPDNS       string `json:"dhcp_dns,omitempty"`
 	DNSServer     string `json:"dns_server"`
 	DNSCacheSize  string `json:"dns_cache_size,omitempty"`
 	BrName        string `json:"br_name"`

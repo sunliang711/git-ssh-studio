@@ -581,10 +581,14 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 		fmt.Fprintf(&b, "/ip address remove [find interface=%s address=%q]\n", qBrName, netCalc.AdminIP)
 	}
 
+	dhcpDNS, err := effectiveDHCPDNS(cfg, netCalc)
+	if err != nil {
+		return "", err
+	}
 	fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
 	fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
 	fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s\n", qPoolName, qBrName, cfg.LeaseTime)
-	fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, cfg.DNSServer, netCalc.Gateway)
+	fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway)
 	if includeBridge {
 		lanList, err := buildInterfaceListsBlock(cfg, true, false)
 		if err != nil {
@@ -1146,7 +1150,7 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 		b.WriteString(`/ipv6 address remove [find comment="v6"]` + "\n")
 	}
 
-	fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix`+"\n",
+	fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no`+"\n",
 		qV6Iface, qPoolName, cfg.IPv6PrefixLength)
 	fmt.Fprintf(&b, `/ipv6 address add comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes`+"\n",
 		qPoolName, qBrName)

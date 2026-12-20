@@ -174,6 +174,7 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		Subnet:                  pickStr(over.Subnet, base.Subnet),
 		RouterIP:                pickStr(over.RouterIP, base.RouterIP),
 		DHCPGateway:             pickStr(over.DHCPGateway, base.DHCPGateway),
+		DHCPDNS:                 pickStr(over.DHCPDNS, base.DHCPDNS),
 		DNSServer:               pickStr(over.DNSServer, base.DNSServer),
 		DNSCacheSize:            pickStr(over.DNSCacheSize, base.DNSCacheSize),
 		BrName:                  pickStr(over.BrName, base.BrName),

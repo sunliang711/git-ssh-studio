@@ -6,7 +6,12 @@ import { SearchableSelect } from '../SearchableSelect';
 import { DNSServerPicker } from './DNSServerPicker';
 import { evaluatePasswordStrength, generateStrongPassword } from './passwordStrength';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
-import { SUBNET_PRESETS, effectiveWanEthName, trimConfigField } from './setupTypes';
+import {
+  SUBNET_PRESETS,
+  effectiveWanEthName,
+  previewIPv4Network,
+  trimConfigField,
+} from './setupTypes';
 import { SubnetVisualizer } from './SubnetVisualizer';
 import { getTimeZoneOptions } from './timezones';
 
@@ -22,6 +27,14 @@ const inputCls =
 export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
   const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
   const isPreset = SUBNET_PRESETS.some((p) => p.value === cfg.subnet);
+  const netPreview = previewIPv4Network(
+    cfg.subnet,
+    cfg.router_ip,
+    cfg.dhcp_gateway,
+    cfg.dhcp_pool_start,
+    cfg.dhcp_pool_end,
+  );
+  const routerIP = netPreview.calc?.admin_ip.split('/')[0] || '10.1.0.1';
 
   return (
     <div className="space-y-4">
@@ -68,13 +81,62 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
         </div>
       </div>
 
+      {!snippetMode && (
+        <div className="space-y-1.5">
+          <label className="text-xs text-slate-300">
+            路由器上游 DNS（<code className="text-slate-200">/ip dns</code>，可多选常见服务商或添加自定义）
+          </label>
+          <DNSServerPicker
+            value={cfg.dns_server}
+            onChange={(val) => onChange({ dns_server: val })}
+          />
+          <p className="text-[11px] text-slate-500">
+            RouterOS 本机 DNS 缓存（{cfg.dns_cache_size || '10M'}）向上游解析时使用；已自动关闭 WAN 与 DHCPv6 的{' '}
+            <code className="text-slate-300">use-peer-dns</code>，避免混入运营商动态 DNS。
+          </p>
+        </div>
+      )}
+
       <div className="space-y-1.5">
-        <label className="text-xs text-slate-300">DNS 服务器（可多选常见服务商或添加自定义）</label>
-        <DNSServerPicker
-          value={cfg.dns_server}
-          onChange={(val) => onChange({ dns_server: val })}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-xs text-slate-300">
+            DHCPv4 下发给终端的 DNS（留空默认跟随路由器 IP）
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => onChange({ dhcp_dns: '' })}
+              className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                !(cfg.dhcp_dns || '').trim()
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              跟随路由器 {routerIP}（推荐）
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ dhcp_dns: cfg.dns_server })}
+              className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                (cfg.dhcp_dns || '').trim() === cfg.dns_server.trim()
+                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              直连上游 DNS
+            </button>
+          </div>
+        </div>
+        <input
+          value={cfg.dhcp_dns || ''}
+          onChange={(e) => onChange({ dhcp_dns: e.target.value })}
+          onBlur={() => trimConfigField(cfg, 'dhcp_dns', onChange)}
+          placeholder={`留空默认下发路由器 IP (${routerIP})，多条用英文逗号分隔`}
+          className={inputCls}
         />
-        <p className="text-[11px] text-slate-500">顺序即下发给 DHCP 客户端及上游 DNS 的优先级</p>
+        <p className="text-[11px] text-slate-500">
+          留空时全网终端统一走路由器 {routerIP}（与 IPv6 ND 通告一致），可享 {cfg.dns_cache_size || '10M'} 缓存与内网静态域名；旁路由接管 DNS 时可填写旁路由 IP。
+        </p>
       </div>
 
       <SubnetVisualizer cfg={cfg} onChange={onChange} />

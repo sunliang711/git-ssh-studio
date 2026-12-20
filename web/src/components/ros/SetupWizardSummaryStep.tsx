@@ -165,7 +165,11 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
                 : `PPPoE (${cfg.pppoe_name} @ ${effectiveWanEthName(cfg)}, 账号 ${cfg.pppoe_user || '未填'})`}
             </div>
             <div>
-              <span className="text-slate-500">DNS / 缓存: </span>
+              <span className="text-slate-500">DHCP 下发 DNS: </span>
+              {cfg.dhcp_dns?.trim() || `${netCalc ? netCalc.admin_ip.split('/')[0] : '路由器 IP'} (路由器缓存)`}
+            </div>
+            <div>
+              <span className="text-slate-500">路由器上游 DNS / 缓存: </span>
               {cfg.dns_server} ({cfg.dns_cache_size || '10M'})
             </div>
             <div>

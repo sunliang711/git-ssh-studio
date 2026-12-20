@@ -362,6 +362,7 @@ export interface ROSSetupConfig {
   subnet: string;
   router_ip?: string;
   dhcp_gateway?: string;
+  dhcp_dns?: string;
   dns_server: string;
   dns_cache_size?: string;
   br_name: string;

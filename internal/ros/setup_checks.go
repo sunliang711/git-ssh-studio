@@ -150,7 +150,7 @@ func checkAdminPasswordWarning(adminUser, pwd string) string {
 	return fmt.Sprintf("管理员密码强度偏弱：%s（仅提醒，不阻止生成）。", strings.Join(issues, "、"))
 }
 
-func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
+func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) []string {
 	var warnings []string
 	ver := normalizeTargetROSVersion(cfg.TargetROSVersion)
 
@@ -224,6 +224,16 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 	}
 	if cfg.EnableLanRoutes && len(cfg.LanRoutes) == 0 && len(cfg.StaticRoutes) == 0 {
 		warnings = append(warnings, "已开启「跨网段旁路路由与静态路由」，但未添加任何路由条目，已跳过生成。")
+	}
+	if netCalc != nil {
+		if routerIP := routerIPFromCalc(*netCalc); routerIP != "" {
+			for _, part := range strings.Split(cfg.DNSServer, ",") {
+				if strings.TrimSpace(part) == routerIP {
+					warnings = append(warnings, fmt.Sprintf("路由器上游 DNS 包含本机管理 IP (%s)，可能导致 DNS 递归死循环；终端缓存 DNS 请将「DHCP 下发 DNS」留空，上游 DNS 请填写公网或上级 DNS。", routerIP))
+					break
+				}
+			}
+		}
 	}
 	if !BoolOr(cfg.SelfDeleteScript, true) {
 		scriptName, err := validateScriptFilename(cfg.ScriptFilename)

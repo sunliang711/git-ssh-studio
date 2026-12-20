@@ -300,7 +300,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		`/tool e-mail set from="bot@163.com" user="bot@163.com" password="authcode" server="smtp.163.com" port=465 tls=yes`,
 		`/ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related`,
 		`/ipv6 settings set disable-ipv6=no forward=yes`,
-		`/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface="ether2.wan" pool-name="v6Pool" pool-prefix-length=64 request=prefix`,
+		`/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface="ether2.wan" pool-name="v6Pool" pool-prefix-length=64 request=prefix use-peer-dns=no`,
 		`/ipv6 address add comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
 		`/ipv6 nd set [ find default=yes ] interface="br-lan" advertise-dns=yes`,
 		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related`,
@@ -421,8 +421,8 @@ wwwLanOnly=true
 	if !strings.Contains(defaultRes.Script, `defconf: fasttrack`) {
 		t.Fatalf("FastTrack should be enabled by default:\n%s", defaultRes.Script)
 	}
-	if !strings.Contains(defaultRes.Script, `dns-server=223.5.5.5,119.29.29.29`) || !strings.Contains(defaultRes.Script, `/ip dns set servers=223.5.5.5,119.29.29.29 allow-remote-requests=yes`) {
-		t.Fatalf("default DNS should be 223.5.5.5,119.29.29.29:\n%s", defaultRes.Script)
+	if !strings.Contains(defaultRes.Script, `/ip dhcp-server network add address=10.1.0.0/24 dns-server=10.1.0.1 gateway=10.1.0.1`) || !strings.Contains(defaultRes.Script, `/ip dns set servers=223.5.5.5,119.29.29.29 allow-remote-requests=yes`) {
+		t.Fatalf("default DHCP DNS should follow router IP (10.1.0.1) while upstream DNS remains 223.5.5.5,119.29.29.29:\n%s", defaultRes.Script)
 	}
 	if !strings.Contains(defaultRes.Script, `lease-time=1d`) {
 		t.Fatalf("default DHCP lease-time should be 1d:\n%s", defaultRes.Script)
@@ -1001,6 +1001,9 @@ func TestRouterIPGatewayPasswordWarningAndDefaults(t *testing.T) {
 	if !strings.Contains(res.Script, `topics=info,!fetch`) || !strings.Contains(res.Script, `udp-timeout=10s`) {
 		t.Fatalf("expected logging & conntrack enabled by default:\n%s", res.Script)
 	}
+	if !strings.Contains(res.Script, `/ip dhcp-server network add address=10.1.0.0/24 dns-server=10.1.0.254 gateway=10.1.0.2`) {
+		t.Fatalf("expected default DHCP DNS to follow custom RouterIP (10.1.0.254):\n%s", res.Script)
+	}
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "管理员密码强度偏弱") {
 		t.Fatalf("expected weak password warning, got: %+v", res.Warnings)
 	}
@@ -1036,6 +1039,46 @@ func TestRouterIPGatewayPasswordWarningAndDefaults(t *testing.T) {
 		if _, err := GenerateSetupSnippet(bad, SetupSnippetOptions{Module: ModuleLanDHCP}); err == nil {
 			t.Fatalf("expected overlap error for %+v", bad)
 		}
+	}
+
+	// 4. Explicit dhcpDNS override, invalid dhcpDNS error, self-loop upstream warning, and .conf round-trip.
+	customDNSRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		DHCPDNS:           "10.1.1.2, 223.5.5.5",
+		DNSServer:         "10.1.1.1,223.5.5.5",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup with custom dhcpDNS failed: %v", err)
+	}
+	if !strings.Contains(customDNSRes.Script, `/ip dhcp-server network add address=10.1.1.0/24 dns-server=10.1.1.2,223.5.5.5 gateway=10.1.1.1`) {
+		t.Fatalf("expected custom dhcpDNS in dhcp-server network:\n%s", customDNSRes.Script)
+	}
+	if !strings.Contains(strings.Join(customDNSRes.Warnings, "\n"), "DNS 递归死循环") {
+		t.Fatalf("expected upstream DNS self-loop warning, got: %+v", customDNSRes.Warnings)
+	}
+	if _, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		DHCPDNS:           "not-an-ip",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+	}); err == nil {
+		t.Fatal("expected error for invalid dhcpDNS")
+	}
+	renderedConf := RenderUpdatedSetupConfig("", SetupConfig{
+		DHCPDNS:   "10.1.1.2",
+		DNSServer: "223.5.5.5,119.29.29.29",
+	}, true)
+	parsedConf, err := ParseConfig(renderedConf, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v\n%s", err, renderedConf)
+	}
+	if parsedConf.Setup.DHCPDNS != "10.1.1.2" {
+		t.Fatalf("expected dhcpDNS=10.1.1.2 after round-trip, got %q", parsedConf.Setup.DHCPDNS)
+	}
+	if merged := MergeSetupConfig(SetupConfig{}, parsedConf.Setup); merged.DHCPDNS != "10.1.1.2" {
+		t.Fatalf("expected merged dhcpDNS=10.1.1.2, got %q", merged.DHCPDNS)
 	}
 }
 
