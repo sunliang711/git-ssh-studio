@@ -4,8 +4,11 @@ import type { ROSNetworkCalc, ROSSetupConfig } from '../../types/api';
 import { Select } from '../Select';
 import {
   effectiveIPv6Interface,
+  effectiveScriptFilename,
   effectiveWanEthName,
   renderSetupConf,
+  trimConfigField,
+  validateScriptFilenameInput,
 } from './setupTypes';
 
 interface SetupWizardSummaryStepProps {
@@ -48,6 +51,8 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
 }) => {
   const wanMode = cfg.wan_mode || 'pppoe';
   const targetVer = cfg.target_ros_version || '7.25';
+  const scriptFilename = effectiveScriptFilename(cfg);
+  const scriptFilenameErr = validateScriptFilenameInput(cfg.script_filename);
   const enabledAdvancedTags: string[] = [];
   if (cfg.enable_services !== false) {
     enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
@@ -104,7 +109,7 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-100">第 5 步 · 汇总核对与生成 setup.rsc</h2>
+          <h2 className="text-base font-semibold text-slate-100">第 5 步 · 汇总核对与生成 {scriptFilename}</h2>
           <p className="mt-1 text-xs text-slate-400">
             核对基础参数与已勾选的高级模块，一键生成重置初始化脚本或导出 .conf 备用。
           </p>
@@ -126,7 +131,7 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {generating ? '生成中...' : '生成 setup.rsc'}
+            {generating ? '生成中...' : `生成 ${scriptFilename}`}
           </button>
         </div>
       </div>
@@ -206,7 +211,7 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-3 text-xs">
         <div className="font-semibold text-slate-200">部署与版本策略</div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="text-[11px] text-slate-400">目标 RouterOS 版本</label>
             <div className="mt-1">
@@ -237,6 +242,21 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
             />
           </div>
+          <div>
+            <label className="text-[11px] text-slate-400">脚本文件名（.rsc）</label>
+            <input
+              value={cfg.script_filename ?? 'setup.rsc'}
+              onChange={(e) => onChange({ script_filename: e.target.value })}
+              onBlur={() => trimConfigField(cfg, 'script_filename', onChange)}
+              placeholder="setup.rsc"
+              className={`mt-1 w-full rounded-lg border bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:outline-none ${
+                scriptFilenameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-sky-500'
+              }`}
+            />
+            {scriptFilenameErr && (
+              <p className="mt-1 text-[11px] text-rose-400">{scriptFilenameErr}</p>
+            )}
+          </div>
           <div className="flex items-end pb-1">
             <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
               <input
@@ -245,9 +265,13 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
                 onChange={(e) => onChange({ self_delete_script: e.target.checked })}
                 className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
               />
-              执行完自动删除 setup.rsc
+              执行完自动删除 {scriptFilename}
             </label>
           </div>
+        </div>
+        <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+          <strong className="font-medium text-amber-200">请勿在下载或上传后手动改名：</strong>
+          下载名、一次性投放、引导命令 <code className="text-amber-100">run-after-reset={scriptFilename}</code> 和脚本结尾自删命令都绑定此文件名。若自己改成别的名字，会导致：① 脚本结尾删不掉它，含明文密码与 Token 的文件会残留在路由器闪存；② 照抄引导命令执行重置时会因找不到脚本而卡在空配置状态（无 IP/账号，只能本地接网线用 MAC Winbox 救砖）。
         </div>
         <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-900/60 p-2.5">
           <div className="text-[11px] font-medium text-slate-300">各版本生成差异对比</div>

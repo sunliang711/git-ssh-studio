@@ -239,11 +239,8 @@ func (m *DropManager) closeLocked(reason string) {
 }
 
 func sanitizeDropFilename(raw string) string {
-	name := strings.TrimSpace(raw)
-	if name == "" {
-		return "setup.rsc"
-	}
-	if strings.ContainsAny(name, `/\ `) || !strings.HasSuffix(name, ".rsc") {
+	name, err := validateScriptFilename(raw)
+	if err != nil {
 		return "setup.rsc"
 	}
 	return name

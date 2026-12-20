@@ -15,6 +15,7 @@ const defaultConfigTemplate = `# ros-setup config file
 targetROSVersion=7.25
 startupDelaySec=10
 selfDeleteScript=true
+scriptFilename=setup.rsc
 
 # --- 基础 · 内网与 DHCP ---
 subnet=10.1.0.0/24
@@ -247,6 +248,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	if cfg.SelfDeleteScript == nil {
 		cfg.SelfDeleteScript = BoolPtr(true)
 	}
+	cfg.ScriptFilename = def(cfg.ScriptFilename, "setup.rsc")
 
 	cfg.Subnet = def(cfg.Subnet, "10.1.0.0/24")
 	cfg.RouterIP = strings.TrimSpace(cfg.RouterIP)
@@ -507,6 +509,11 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	if delaySec < 0 || delaySec > 300 {
 		return nil, fmt.Errorf("startupDelaySec 必须在 0-300 秒之间: %d", delaySec)
 	}
+	scriptFilename, err := validateScriptFilename(cfg.ScriptFilename)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ScriptFilename = scriptFilename
 
 	emitEmail, err := shouldEmitEmail(cfg)
 	if err != nil {
@@ -702,16 +709,21 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(wrapOptionalStep("ssh", sshBlock))
 	}
 
-	// 16. 收尾清理含敏感凭据的 setup.rsc 文件
+	// 16. 收尾清理含敏感凭据的初始化脚本文件
 	if BoolOr(cfg.SelfDeleteScript, true) {
+		qScriptName, err := QuoteROS(scriptFilename)
+		if err != nil {
+			return nil, err
+		}
 		b.WriteString("\n# === 16. 清理含凭据的临时脚本 ===\n")
-		b.WriteString(":do { /file remove [find name=\"setup.rsc\"] } on-error={}\n")
+		fmt.Fprintf(&b, ":do { /file remove [find name=%s] } on-error={}\n", qScriptName)
 	}
 	b.WriteString(":log info \"ros-setup: initialization finished\"\n")
 
 	return &SetupResult{
-		Network:  netCalc,
-		Script:   b.String(),
-		Warnings: buildSetupWarnings(cfg, emitEmail),
+		ScriptFilename: scriptFilename,
+		Network:        netCalc,
+		Script:         b.String(),
+		Warnings:       buildSetupWarnings(cfg, emitEmail),
 	}, nil
 }

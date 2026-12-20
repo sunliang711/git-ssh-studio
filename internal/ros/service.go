@@ -170,6 +170,7 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		TargetROSVersion:        pickStr(over.TargetROSVersion, base.TargetROSVersion),
 		StartupDelaySec:         pickIntPtr(over.StartupDelaySec, base.StartupDelaySec),
 		SelfDeleteScript:        pickBoolPtr(over.SelfDeleteScript, base.SelfDeleteScript),
+		ScriptFilename:          pickStr(over.ScriptFilename, base.ScriptFilename),
 		Subnet:                  pickStr(over.Subnet, base.Subnet),
 		RouterIP:                pickStr(over.RouterIP, base.RouterIP),
 		DHCPGateway:             pickStr(over.DHCPGateway, base.DHCPGateway),

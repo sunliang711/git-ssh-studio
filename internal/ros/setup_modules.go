@@ -222,6 +222,9 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if !BoolOr(cfg.WinboxLanOnly, false) {
 			warnings = append(warnings, fmt.Sprintf("Winbox 管理端口 (%s) 当前允许公网访问。", cfg.WinboxPort))
 		}
+		if cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) && BoolOr(cfg.IPv6DropNonLAN, true) {
+			warnings = append(warnings, "当前配置已开启 IPv6 入站拦截；若调整了允许公网访问的管理端口，请同步重新生成「IPv6」模块片段以更新 IPv6 input 放行规则。")
+		}
 		return &SetupSnippetResult{
 			Module:   ModuleServices,
 			Title:    "常见管理服务端口",
@@ -294,6 +297,18 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}
 		if !BoolOr(cfg.IPv6DropNonLAN, true) {
 			warnings = append(warnings, "已关闭「拦截非 LAN 入站 IPv6」，公网可直接访问路由器及内网 IPv6 设备。")
+		} else if BoolOr(cfg.IPv6EnableFirewall, true) && BoolOr(cfg.EnableServices, true) {
+			if rules, rErr := collectServiceRules(cfg); rErr == nil {
+				var v6PublicPorts []string
+				for _, r := range rules {
+					if !r.lanOnly {
+						v6PublicPorts = append(v6PublicPorts, r.port)
+					}
+				}
+				if len(v6PublicPorts) > 0 {
+					warnings = append(warnings, fmt.Sprintf("已按管理端口策略在 IPv6 input 链放行公网访问端口 (%s)，且不挂接防爆破规则。", strings.Join(v6PublicPorts, ",")))
+				}
+			}
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleIPv6,
@@ -794,7 +809,7 @@ func validateMgmtGuardConfig(cfg SetupConfig) (maxAttempts int, window, banDurat
 	return maxAttempts, window, banDuration, nil
 }
 
-func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, error) {
+func collectServiceRules(cfg SetupConfig) ([]svcRuleSpec, error) {
 	for _, p := range []struct {
 		name string
 		val  string
@@ -804,7 +819,7 @@ func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, erro
 		{"winboxPort", cfg.WinboxPort},
 	} {
 		if err := validatePort(p.name, p.val); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 
@@ -817,7 +832,7 @@ func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, erro
 		for _, svc := range cfg.ExtraServices {
 			name := strings.ToLower(strings.TrimSpace(svc.Name))
 			if !isAllowedLegacyService(name) {
-				return nil, nil, fmt.Errorf("不支持的额外服务名: %q", svc.Name)
+				return nil, fmt.Errorf("不支持的额外服务名: %q", svc.Name)
 			}
 			if !svc.Enabled {
 				continue
@@ -826,12 +841,20 @@ func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, erro
 			if port == "" {
 				port = defaultLegacyServicePort(name)
 			} else if err := validatePort(name+"Port", port); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			if port != "" {
 				rules = append(rules, svcRuleSpec{name, port, BoolOr(svc.LanOnly, true)})
 			}
 		}
+	}
+	return rules, nil
+}
+
+func collectServiceRulesAndGuard(cfg SetupConfig) ([]svcRuleSpec, []string, error) {
+	rules, err := collectServiceRules(cfg)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if !BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
@@ -1132,6 +1155,7 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 		if cleanupExisting {
 			b.WriteString(`/ipv6 firewall address-list remove [find list=bad_ipv6]` + "\n")
 			b.WriteString(`/ipv6 firewall filter remove [find comment~"^defconf:"]` + "\n")
+			b.WriteString(`/ipv6 firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n")
 		}
 		for _, item := range badIPv6Entries {
 			fmt.Fprintf(&b, `/ipv6 firewall address-list add address=%s comment=%q list=bad_ipv6`+"\n", item.address, item.comment)
@@ -1142,6 +1166,19 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 		b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop invalid" connection-state=invalid` + "\n")
 		b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept ICMPv6" protocol=icmpv6` + "\n")
 		b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept DHCPv6-Client prefix delegation." dst-port=546 protocol=udp src-address=fe80::/16` + "\n")
+		if BoolOr(cfg.IPv6DropNonLAN, true) && BoolOr(cfg.EnableServices, true) {
+			rules, err := collectServiceRules(cfg)
+			if err != nil {
+				return "", err
+			}
+			for _, r := range rules {
+				if r.lanOnly {
+					continue
+				}
+				fmt.Fprintf(&b, `/ipv6 firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s protocol=tcp`+"\n",
+					r.name, r.port)
+			}
+		}
 		if BoolOr(cfg.IPv6DropNonLAN, true) {
 			b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"` + "\n")
 		}

@@ -489,7 +489,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <div>
             <div className="font-medium text-slate-200">拦截来自非 LAN 口的主动入站 IPv6 流量（推荐）</div>
             <div className="mt-0.5 text-[11px] text-slate-400">
-              在 input 与 forward 链末尾添加 <code className="text-slate-300">action=drop in-interface-list=!&quot;LAN&quot;</code>，防止内网设备直接裸露公网 IPv6。
+              在 input 与 forward 链末尾添加 <code className="text-slate-300">action=drop in-interface-list=!&quot;LAN&quot;</code>，防止内网设备直接裸露公网 IPv6；若管理端口未勾选「仅限 LAN」，将在 drop 前自动放行对应 TCP 端口（不挂防爆破规则）。
             </div>
           </div>
         </label>

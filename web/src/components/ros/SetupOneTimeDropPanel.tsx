@@ -7,15 +7,18 @@ import { StatusBadge } from '../StatusBadge';
 
 interface SetupOneTimeDropPanelProps {
   script: string;
+  filename?: string;
   onCopy: (text: string, label: string) => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
 export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   script,
+  filename,
   onCopy,
   onNotify,
 }) => {
+  const targetFilename = (filename || '').trim() || 'setup.rsc';
   const [status, setStatus] = useState<ROSOneTimeDropStatus>({ active: false, status: 'idle' });
   const [selectedIP, setSelectedIP] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,21 +32,21 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
         const next = await api.getROSDrop();
         setStatus(next);
         if (!next.active && next.status === 'fetched') {
-          onNotify('ok', 'setup.rsc 已被路由器拉取，一次性临时链接已自动销毁');
+          onNotify('ok', `${next.filename || targetFilename} 已被路由器拉取，一次性临时链接已自动销毁`);
         }
       } catch {
         // Ignore transient poll errors
       }
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [status.active, onNotify]);
+  }, [status.active, onNotify, targetFilename]);
 
   const handleStart = async () => {
     setBusy(true);
     try {
       const next = await api.startROSDrop({
         script,
-        filename: 'setup.rsc',
+        filename: targetFilename,
         ttl_seconds: 600,
       });
       setStatus(next);
@@ -237,7 +240,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
             </div>
 
             <p className="text-slate-500">
-              拉取后执行 <code className="text-slate-400">reset-configuration</code> 会自动清空上述临时配置。若仍超时，请检查 macOS 防火墙 / AP 隔离，或直接通过 Winbox MAC 连接把 <code className="text-slate-400">setup.rsc</code> 拖进 Files 上传。
+              拉取后执行 <code className="text-slate-400">reset-configuration</code> 会自动清空上述临时配置。若仍超时，请检查 macOS 防火墙 / AP 隔离，或直接通过 Winbox MAC 连接把 <code className="text-slate-400">{targetFilename}</code> 拖进 Files 上传。
             </p>
           </div>
         )}

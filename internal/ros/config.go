@@ -142,7 +142,7 @@ func applyConfigKey(res *ParsedConfig, key, val string, strictSetupOnly bool) er
 
 func isSetupKey(key string) bool {
 	switch key {
-	case "targetROSVersion", "startupDelaySec", "selfDeleteScript",
+	case "targetROSVersion", "startupDelaySec", "selfDeleteScript", "scriptFilename",
 		"subnet", "routerIP", "dhcpGateway", "pppoeUser", "pppoePassword", "emailUser", "emailFrom", "emailPassword", "emailHost",
 		"emailPort", "emailTLS", "enableEmail",
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
@@ -201,6 +201,8 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 			return err
 		}
 		cfg.SelfDeleteScript = BoolPtr(b)
+	case "scriptFilename":
+		cfg.ScriptFilename = strings.TrimSpace(val)
 	case "subnet":
 		cfg.Subnet = val
 	case "routerIP":

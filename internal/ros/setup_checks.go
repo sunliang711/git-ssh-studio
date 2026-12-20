@@ -77,6 +77,23 @@ func wrapOptionalStep(label, body string) string {
 	return b.String()
 }
 
+func validateScriptFilename(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "setup.rsc", nil
+	}
+	if len(name) > 64 {
+		return "", fmt.Errorf("脚本文件名长度不能超过 64 个字符: %q", raw)
+	}
+	if strings.HasPrefix(name, ".") || strings.Contains(name, "..") || strings.ContainsAny(name, `/\ `+"\t\r\n\"'$") {
+		return "", fmt.Errorf("脚本文件名只能是单层文件名，不能包含路径、空格或特殊符号: %q", raw)
+	}
+	if !strings.HasSuffix(name, ".rsc") || name == ".rsc" {
+		return "", fmt.Errorf("脚本文件名必须以 .rsc 结尾且不能为空名称: %q", raw)
+	}
+	return name, nil
+}
+
 func checkLeadingTrailingWhitespaceWarning(label, val string) string {
 	if val == "" || strings.TrimSpace(val) == val {
 		return ""
@@ -209,7 +226,11 @@ func buildSetupWarnings(cfg SetupConfig, emitEmail bool) []string {
 		warnings = append(warnings, "已开启「跨网段旁路路由与静态路由」，但未添加任何路由条目，已跳过生成。")
 	}
 	if !BoolOr(cfg.SelfDeleteScript, true) {
-		warnings = append(warnings, "已关闭脚本收尾自清理；setup.rsc 含明文密码，请在初始化验证完成后手动执行 /file remove [find name=\"setup.rsc\"]。")
+		scriptName, err := validateScriptFilename(cfg.ScriptFilename)
+		if err != nil {
+			scriptName = "setup.rsc"
+		}
+		warnings = append(warnings, fmt.Sprintf("已关闭脚本收尾自清理；%s 含明文密码，请在初始化验证完成后手动执行 /file remove [find name=%q]。", scriptName, scriptName))
 	}
 	return warnings
 }

@@ -33,6 +33,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"targetROSVersion", cfg.TargetROSVersion, true},
 		{"startupDelaySec", strconv.Itoa(IntOr(cfg.StartupDelaySec, 10)), true},
 		{"selfDeleteScript", boolStr(BoolOr(cfg.SelfDeleteScript, true)), true},
+		{"scriptFilename", cfg.ScriptFilename, true},
 
 		{"subnet", cfg.Subnet, true},
 		{"routerIP", cfg.RouterIP, cfg.RouterIP != ""},

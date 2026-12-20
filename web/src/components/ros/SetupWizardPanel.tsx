@@ -11,7 +11,11 @@ import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBas
 import { SetupWizardAdvancedStep } from './SetupWizardAdvancedStep';
 import { SetupWizardOutputCard } from './SetupWizardOutputCard';
 import { SetupWizardSummaryStep } from './SetupWizardSummaryStep';
-import { previewIPv4Network } from './setupTypes';
+import {
+  effectiveScriptFilename,
+  previewIPv4Network,
+  validateScriptFilenameInput,
+} from './setupTypes';
 
 interface SetupWizardPanelProps {
   cfg: ROSSetupConfig;
@@ -99,6 +103,10 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
         }
       }
     }
+    if (targetStep === 4) {
+      const fnErr = validateScriptFilenameInput(cfg.script_filename);
+      if (fnErr) return fnErr;
+    }
     return null;
   };
 
@@ -125,7 +133,7 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   };
 
   const handleRunGenerate = async () => {
-    for (const s of [0, 1, 2, 3]) {
+    for (const s of [0, 1, 2, 3, 4]) {
       const err = validateStep(s);
       if (err) {
         setStep(s);
@@ -274,7 +282,7 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5" />
-                {generating ? '生成中...' : '重新生成 setup.rsc'}
+                {generating ? '生成中...' : `重新生成 ${effectiveScriptFilename(cfg)}`}
               </button>
             )}
           </div>

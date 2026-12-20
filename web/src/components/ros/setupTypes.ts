@@ -27,6 +27,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   target_ros_version: '7.25',
   startup_delay_sec: 10,
   self_delete_script: true,
+  script_filename: 'setup.rsc',
 
   subnet: '10.1.0.0/24',
   router_ip: '',
@@ -171,6 +172,26 @@ export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null):
   return merged;
 }
 
+export function effectiveScriptFilename(cfg: ROSSetupConfig): string {
+  const name = (cfg.script_filename || '').trim();
+  return name || 'setup.rsc';
+}
+
+export function validateScriptFilenameInput(raw?: string): string | null {
+  const name = (raw || '').trim();
+  if (!name) return null;
+  if (name.length > 64) {
+    return '脚本文件名长度不能超过 64 个字符';
+  }
+  if (name.startsWith('.') || name.includes('..') || /[/\\\s"'$]/.test(name)) {
+    return '脚本文件名只能是单层文件名，不能包含路径、空格或特殊符号';
+  }
+  if (!name.endsWith('.rsc') || name === '.rsc') {
+    return '脚本文件名必须以 .rsc 结尾且不能为空名称';
+  }
+  return null;
+}
+
 export function effectiveWanEthName(cfg: ROSSetupConfig): string {
   const explicit = (cfg.wan_eth_name || '').trim();
   if (explicit) return explicit;
@@ -311,6 +332,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `targetROSVersion=${cfg.target_ros_version || '7.25'}`,
     `startupDelaySec=${cfg.startup_delay_sec ?? 10}`,
     `selfDeleteScript=${cfg.self_delete_script !== false}`,
+    `scriptFilename=${effectiveScriptFilename(cfg)}`,
     '',
     '# --- 基础 · 内网与 DHCP ---',
     `subnet=${cfg.subnet}`,

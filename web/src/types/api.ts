@@ -357,6 +357,7 @@ export interface ROSSetupConfig {
   target_ros_version?: string;
   startup_delay_sec?: number;
   self_delete_script?: boolean;
+  script_filename?: string;
 
   subnet: string;
   router_ip?: string;
@@ -526,6 +527,7 @@ export interface ROSPortMappingResult {
 export interface ROSSetupResult {
   config_path?: string;
   display_path?: string;
+  script_filename?: string;
   network: ROSNetworkCalc;
   script: string;
   warnings?: string[];

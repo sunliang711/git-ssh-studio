@@ -1473,3 +1473,139 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 		t.Fatalf("unexpected merged guard config: %+v", merged)
 	}
 }
+
+func TestScriptFilenameAndIPv6ManagementPorts(t *testing.T) {
+	// 1. Custom scriptFilename links ScriptFilename result, self-delete, .conf round-trip, and MergeSetupConfig.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.2.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		ScriptFilename:    "setup-nj-new.rsc",
+		EnableIPv6:        true,
+		SSHPort:           "20000",
+		WWWPort:           "8000",
+		WinboxPort:        "8291",
+		SSHLanOnly:        BoolPtr(false),
+		WWWLanOnly:        BoolPtr(true),
+		WinboxLanOnly:     BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	if res.ScriptFilename != "setup-nj-new.rsc" {
+		t.Fatalf("res.ScriptFilename = %q, want setup-nj-new.rsc", res.ScriptFilename)
+	}
+	if !strings.Contains(res.Script, `:do { /file remove [find name="setup-nj-new.rsc"] } on-error={}`) {
+		t.Fatalf("expected custom self-delete filename in script:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `/file remove [find name="setup.rsc"]`) {
+		t.Fatalf("did not expect hardcoded setup.rsc in self-delete:\n%s", res.Script)
+	}
+
+	// 2. IPv6 input chain allows public SSH/Winbox before drop !LAN, excludes LAN-only WWW, and adds zero brute-force rules.
+	sshV6Rule := `/ipv6 firewall filter add action=accept chain=input comment="allow ssh port" dst-port=20000 protocol=tcp`
+	winboxV6Rule := `/ipv6 firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 protocol=tcp`
+	dropV6Input := `/ipv6 firewall filter add action=drop chain=input comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"`
+	sshIdx := strings.Index(res.Script, sshV6Rule)
+	winboxIdx := strings.Index(res.Script, winboxV6Rule)
+	dropIdx := strings.Index(res.Script, dropV6Input)
+	if sshIdx < 0 || winboxIdx < 0 || dropIdx < 0 {
+		t.Fatalf("missing IPv6 input management rules or drop rule:\n%s", res.Script)
+	}
+	if sshIdx > dropIdx || winboxIdx > dropIdx {
+		t.Fatalf("IPv6 management accept rules must precede drop !LAN (ssh=%d, winbox=%d, drop=%d)", sshIdx, winboxIdx, dropIdx)
+	}
+	if strings.Contains(res.Script, `/ipv6 firewall filter add action=accept chain=input comment="allow www port"`) {
+		t.Fatalf("LAN-only www must not be opened on IPv6 input:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `/ipv6 firewall filter add action=add-src-to-address-list`) {
+		t.Fatalf("IPv6 management ports must not attach brute-force rules:\n%s", res.Script)
+	}
+
+	// 3. When all ports are LAN-only or services disabled, no IPv6 management accept rules are emitted.
+	lanV6Res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.2.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableIPv6:        true,
+		SSHLanOnly:        BoolPtr(true),
+		WWWLanOnly:        BoolPtr(true),
+		WinboxLanOnly:     BoolPtr(true),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(all LAN v6) failed: %v", err)
+	}
+	if strings.Contains(lanV6Res.Script, `/ipv6 firewall filter add action=accept chain=input comment="allow `) {
+		t.Fatalf("did not expect IPv6 allow port rules when all ports LAN-only:\n%s", lanV6Res.Script)
+	}
+
+	// 4. SelfDeleteScript=false warning references custom filename.
+	noDelRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.2.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		ScriptFilename:    "custom-nj.rsc",
+		SelfDeleteScript:  BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(no self-delete) failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(noDelRes.Warnings, "\n"), `name="custom-nj.rsc"`) {
+		t.Fatalf("expected custom filename in self-delete warning, got: %+v", noDelRes.Warnings)
+	}
+
+	// 5. Invalid scriptFilename values are rejected.
+	for _, bad := range []string{"../setup.rsc", "sub/setup.rsc", "my setup.rsc", "setup.txt", ".rsc", `bad"name.rsc`} {
+		if _, err := GenerateSetup(SetupConfig{
+			Subnet:            "10.1.2.0/24",
+			WanMode:           WanModeDHCP,
+			AdminUserPassword: "Str0ng!Pass#2026",
+			ScriptFilename:    bad,
+		}); err == nil {
+			t.Fatalf("expected validation error for scriptFilename=%q", bad)
+		}
+	}
+
+	// 6. ModuleIPv6 snippet cleanup & warnings + ModuleServices IPv6 reminder.
+	v6Snip, err := GenerateSetupSnippet(SetupConfig{
+		SSHPort:       "20022",
+		SSHLanOnly:    BoolPtr(false),
+		WinboxLanOnly: BoolPtr(true),
+		WWWLanOnly:    BoolPtr(true),
+	}, SetupSnippetOptions{Module: ModuleIPv6, CleanupExisting: true})
+	if err != nil {
+		t.Fatalf("ModuleIPv6 snippet failed: %v", err)
+	}
+	if !strings.Contains(v6Snip.Script, `/ipv6 firewall filter remove [find chain=input comment~"^allow `) {
+		t.Fatalf("ModuleIPv6 cleanup should remove old allow port rules:\n%s", v6Snip.Script)
+	}
+	if !strings.Contains(v6Snip.Script, `dst-port=20022 protocol=tcp`) {
+		t.Fatalf("ModuleIPv6 snippet missing public SSH port 20022:\n%s", v6Snip.Script)
+	}
+	if !strings.Contains(strings.Join(v6Snip.Warnings, "\n"), "20022") {
+		t.Fatalf("expected IPv6 snippet warning mentioning 20022, got: %+v", v6Snip.Warnings)
+	}
+
+	svcSnip, err := GenerateSetupSnippet(SetupConfig{
+		EnableIPv6: true,
+	}, SetupSnippetOptions{Module: ModuleServices})
+	if err != nil {
+		t.Fatalf("ModuleServices snippet failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(svcSnip.Warnings, "\n"), "IPv6") {
+		t.Fatalf("expected ModuleServices warning reminding IPv6 sync, got: %+v", svcSnip.Warnings)
+	}
+
+	// 7. .conf round-trip and MergeSetupConfig for scriptFilename.
+	rendered := RenderUpdatedSetupConfig("", SetupConfig{ScriptFilename: "setup-nj.rsc"}, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v", err)
+	}
+	if parsed.Setup.ScriptFilename != "setup-nj.rsc" {
+		t.Fatalf("parsed ScriptFilename = %q, want setup-nj.rsc", parsed.Setup.ScriptFilename)
+	}
+	if got := MergeSetupConfig(SetupConfig{ScriptFilename: "base.rsc"}, SetupConfig{}); got.ScriptFilename != "base.rsc" {
+		t.Fatalf("MergeSetupConfig dropped ScriptFilename: %q", got.ScriptFilename)
+	}
+}

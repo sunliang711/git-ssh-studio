@@ -85,6 +85,7 @@ type SetupConfig struct {
 	TargetROSVersion string `json:"target_ros_version,omitempty"` // "7.18" | "7.22" | "7.25" (default)
 	StartupDelaySec  *int   `json:"startup_delay_sec,omitempty"`  // default 10, 0 disables
 	SelfDeleteScript *bool  `json:"self_delete_script,omitempty"` // default true
+	ScriptFilename   string `json:"script_filename,omitempty"`    // default "setup.rsc"
 
 	// 基础 · 内网与 DHCP
 	Subnet        string `json:"subnet"`
@@ -278,13 +279,14 @@ type PortMappingResult struct {
 	Script      string `json:"script"`
 }
 
-// SetupResult returns the calculated network details and generated setup.rsc script.
+// SetupResult returns the calculated network details and generated setup script.
 type SetupResult struct {
-	ConfigPath  string      `json:"config_path,omitempty"`
-	DisplayPath string      `json:"display_path,omitempty"`
-	Network     NetworkCalc `json:"network"`
-	Script      string      `json:"script"`
-	Warnings    []string    `json:"warnings,omitempty"`
+	ConfigPath     string      `json:"config_path,omitempty"`
+	DisplayPath    string      `json:"display_path,omitempty"`
+	ScriptFilename string      `json:"script_filename,omitempty"`
+	Network        NetworkCalc `json:"network"`
+	Script         string      `json:"script"`
+	Warnings       []string    `json:"warnings,omitempty"`
 }
 
 // SetupProfile stores a named ros-setup configuration preset on disk.
