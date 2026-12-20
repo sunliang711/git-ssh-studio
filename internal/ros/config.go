@@ -152,7 +152,7 @@ func isSetupKey(key string) bool {
 		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
 		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
 		"wanMode", "pppoeName", "enableModemAccess", "modemInterfaceIP",
-		"enableSSHConfig", "sshPublicKey", "sshKeyComment", "sshHostKeyType", "sshKnownHostsValidation",
+		"enableSSHConfig", "sshStrongCrypto", "sshPublicKey", "sshKeyComment", "sshHostKeyType", "sshKnownHostsValidation",
 		"enableFirewall", "lanListName", "enableDDNS", "enableUPnPDrop",
 		"enableUPnP", "upnpAllowDisableExt", "upnpWhitelist",
 		"enableLogFilter", "logFilterTopics", "enableConntrackTuning", "conntrackUDPTimeout",
@@ -164,7 +164,7 @@ func isSetupKey(key string) bool {
 		"enableCFDDNS", "cfDdnsZoneId", "cfDdnsToken", "cfDdnsDomain",
 		"cfDdnsRecordV4", "cfDdnsRecordV6", "cfDdnsEmailTo", "cfDdnsTitle",
 		"cfDdnsTTL", "cfDdnsProxied", "cfDdnsV4Interface", "cfDdnsV6Interface",
-		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsSyncPubIP", "cfDdnsV4PubList", "cfDdnsFastInterval", "cfDdnsSyncInterval",
+		"cfDdnsV4CacheList", "cfDdnsV6CacheList", "cfDdnsSyncPubIP", "cfDdnsV4PubList", "cfDdnsFastInterval", "cfDdnsSyncInterval", "cfDdnsPppOnUp",
 		"enableLanRoutes", "lanRouteOptionName", "lanRoutes", "staticRoutes":
 		return true
 	default:
@@ -351,6 +351,12 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.SSHKeyComment = val
 	case "sshHostKeyType":
 		cfg.SSHHostKeyType = val
+	case "sshStrongCrypto":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.SSHStrongCrypto = BoolPtr(b)
 	case "sshKnownHostsValidation":
 		b, err := parseConfigBool(key, val)
 		if err != nil {
@@ -567,6 +573,12 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.CFDDNSFastInterval = val
 	case "cfDdnsSyncInterval":
 		cfg.CFDDNSSyncInterval = val
+	case "cfDdnsPppOnUp":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.CFDDNSPPPOnUp = BoolPtr(b)
 	case "enableLanRoutes":
 		b, err := parseConfigBool(key, val)
 		if err != nil {

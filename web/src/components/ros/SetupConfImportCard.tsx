@@ -43,7 +43,7 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
     items: [
       { key: 'sshPort / wwwPort / winboxPort', desc: '管理端口（默认 20000 / 8000 / 8291）' },
       { key: 'sshLanOnly / wwwLanOnly / winboxLanOnly', desc: '端口是否仅限内网 LAN 访问' },
-      { key: 'enableSSHConfig / sshPublicKey / sshHostKeyType', desc: 'SSH 公钥导入、host-key-type 与 known-hosts 校验' },
+      { key: 'enableSSHConfig / sshStrongCrypto / sshPublicKey / sshHostKeyType', desc: 'SSH 公钥导入、strong-crypto、host-key-type 与 known-hosts 校验' },
       { key: 'enableUPnP / upnpWhitelist', desc: '开启 UPnP 及 upnplist 白名单（IP|备注 逗号分隔）' },
       { key: 'enableLogFilter / logFilterTopics', desc: '日志降噪（默认 info,!fetch）' },
       { key: 'enableConntrackTuning / conntrackUDPTimeout', desc: '连接跟踪 UDP 超时（默认 10s）' },

@@ -71,6 +71,7 @@ enableSSHConfig=false
 # sshPublicKey=
 # sshKeyComment=
 sshHostKeyType=rsa
+sshStrongCrypto=true
 # sshKnownHostsValidation=false
 
 # --- 高级 · 基础防火墙与 DDNS ---
@@ -139,6 +140,7 @@ cfDdnsSyncPubIP=true
 cfDdnsV4PubList=pub_ip
 cfDdnsFastInterval=2m
 cfDdnsSyncInterval=1d
+cfDdnsPppOnUp=true
 
 # --- 高级 · 跨网段旁路路由与静态路由 (可选) ---
 enableLanRoutes=false
@@ -322,6 +324,9 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.SSHPublicKey = strings.TrimSpace(cfg.SSHPublicKey)
 	cfg.SSHKeyComment = strings.TrimSpace(cfg.SSHKeyComment)
 	cfg.SSHHostKeyType = strings.TrimSpace(cfg.SSHHostKeyType)
+	if cfg.SSHStrongCrypto == nil {
+		cfg.SSHStrongCrypto = BoolPtr(true)
+	}
 
 	if cfg.EnableFirewall == nil {
 		cfg.EnableFirewall = BoolPtr(true)
@@ -399,6 +404,9 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	cfg.CFDDNSV4PubList = def(cfg.CFDDNSV4PubList, "pub_ip")
 	cfg.CFDDNSFastInterval = def(cfg.CFDDNSFastInterval, "2m")
 	cfg.CFDDNSSyncInterval = def(cfg.CFDDNSSyncInterval, "1d")
+	if cfg.CFDDNSPPPOnUp == nil {
+		cfg.CFDDNSPPPOnUp = BoolPtr(true)
+	}
 	cfg.LanRouteOptionName = def(cfg.LanRouteOptionName, "opt121-lan-routes")
 	return cfg
 }
@@ -743,7 +751,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 
 	// 15. SSH 公钥与 SSH 参数 (可选，位于管理员账号创建之后)
 	if cfg.EnableSSHConfig {
-		sshBlock, err := buildSSHBlock(cfg, false)
+		sshBlock, err := buildSSHBlock(cfg, false, !BoolOr(cfg.EnableServices, true))
 		if err != nil {
 			return nil, err
 		}

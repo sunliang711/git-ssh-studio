@@ -140,6 +140,7 @@ type SetupConfig struct {
 
 	// 高级 · SSH 公钥与 SSH 参数
 	EnableSSHConfig         bool   `json:"enable_ssh_config,omitempty"`
+	SSHStrongCrypto         *bool  `json:"ssh_strong_crypto,omitempty"`
 	SSHPublicKey            string `json:"ssh_public_key,omitempty"`
 	SSHKeyComment           string `json:"ssh_key_comment,omitempty"`
 	SSHHostKeyType          string `json:"ssh_host_key_type,omitempty"`
@@ -212,6 +213,7 @@ type SetupConfig struct {
 	CFDDNSV4PubList    string `json:"cf_ddns_v4_pub_list,omitempty"`
 	CFDDNSFastInterval string `json:"cf_ddns_fast_interval,omitempty"`
 	CFDDNSSyncInterval string `json:"cf_ddns_sync_interval,omitempty"`
+	CFDDNSPPPOnUp      *bool  `json:"cf_ddns_ppp_on_up,omitempty"`
 
 	// 高级 · 跨网段旁路路由 (Option 121 + 静态路由 + Raw Notrack) 与自定义静态路由
 	EnableLanRoutes    bool                `json:"enable_lan_routes,omitempty"`

@@ -221,6 +221,21 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             </div>
           </div>
         </label>
+
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs sm:col-span-2">
+          <input
+            type="checkbox"
+            checked={cfg.ssh_strong_crypto !== false}
+            onChange={(e) => onChange({ ssh_strong_crypto: e.target.checked })}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+          />
+          <div>
+            <div className="font-medium text-slate-200">SSH 强加密套件 (strong-crypto=yes，推荐)</div>
+            <div className="text-[11px] text-slate-400">
+              基础核心默认开启 <code className="text-slate-300">/ip ssh set strong-crypto=yes</code>，禁用弱密码/弱哈希算法；仅极老旧 SSH 客户端需要关闭
+            </div>
+          </div>
+        </label>
       </div>
 
       <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">

@@ -75,6 +75,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   mgmt_guard_ban_duration: '1h',
 
   enable_ssh_config: false,
+  ssh_strong_crypto: true,
   ssh_public_key: '',
   ssh_key_comment: '',
   ssh_host_key_type: 'rsa',
@@ -139,6 +140,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   cf_ddns_v4_pub_list: 'pub_ip',
   cf_ddns_fast_interval: '2m',
   cf_ddns_sync_interval: '1d',
+  cf_ddns_ppp_on_up: true,
 
   enable_lan_routes: false,
   lan_route_option_name: 'opt121-lan-routes',
@@ -395,6 +397,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     '',
     '# --- 高级 · SSH 公钥与参数 ---',
     `enableSSHConfig=${Boolean(cfg.enable_ssh_config)}`,
+    `sshStrongCrypto=${cfg.ssh_strong_crypto !== false}`,
     ...(cfg.ssh_public_key?.trim() ? [`sshPublicKey=${cfg.ssh_public_key.trim()}`] : []),
     ...(cfg.ssh_key_comment?.trim() ? [`sshKeyComment=${cfg.ssh_key_comment.trim()}`] : []),
     ...(cfg.ssh_host_key_type?.trim() ? [`sshHostKeyType=${cfg.ssh_host_key_type.trim()}`] : []),
@@ -487,6 +490,7 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `cfDdnsV4PubList=${cfg.cf_ddns_v4_pub_list || 'pub_ip'}`,
     `cfDdnsFastInterval=${cfg.cf_ddns_fast_interval || '2m'}`,
     `cfDdnsSyncInterval=${cfg.cf_ddns_sync_interval || '1d'}`,
+    `cfDdnsPppOnUp=${cfg.cf_ddns_ppp_on_up !== false}`,
     '',
     '# --- 高级 · 跨网段旁路路由与静态路由 ---',
     `enableLanRoutes=${Boolean(cfg.enable_lan_routes)}`,

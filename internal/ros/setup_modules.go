@@ -382,7 +382,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleSSH:
-		script, err := buildSSHBlock(cfg, opts.CleanupExisting)
+		script, err := buildSSHBlock(cfg, opts.CleanupExisting, true)
 		if err != nil {
 			return nil, err
 		}
@@ -451,8 +451,11 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			fastDesc = fmt.Sprintf("包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API），并按需同步公网 IPv4 到 %s。", v4Pub)
 		}
 		warnings := []string{
-			"凭据已通过 cf-ddns-env 脚本与 init-ddns-cf-vars 开机任务注入全局变量，与业务逻辑分离。",
+			"凭据已通过 cf-ddns-env 脚本管理，业务逻辑合并为 ddns-cf-core（并保留 ddns-cf-fast / ddns-cf-sync 两个短触发脚本），缺失环境变量时会自动加载。",
 			fastDesc,
+		}
+		if cfg.WanMode == WanModePPPoE && BoolOr(cfg.CFDDNSPPPOnUp, true) {
+			warnings = append(warnings, fmt.Sprintf("PPPoE 模式下已挂载专用 profile (pppoe-cf-ddns) 的 on-up 触发器，重拨后延时 5 秒自动执行 ddns-cf-fast；首次切换 %s 的 profile 可能会触发一次重拨。", cfg.PPPoEName))
 		}
 		if BoolOr(cfg.CFDDNSSyncPubIP, true) && BoolOr(cfg.CFDDNSRecordV4, true) {
 			v4Pub := strings.TrimSpace(cfg.CFDDNSV4PubList)
@@ -534,28 +537,27 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 
 	var b strings.Builder
 	if includePortRename {
-		fmt.Fprintf(&b, `  :global renameEthernetPort do={
-    # 设置wan口使用几号口
-    :local wanPort %d
-    :local targetWan ("ether" . $wanPort)
+		fmt.Fprintf(&b, `{
+  # 设置wan口使用几号口
+  :local wanPort %d
+  :local targetWan ("ether" . $wanPort)
 
-    :foreach i in=[/interface ethernet find] do={
-      :local curName [/interface ethernet get $i name]
-      :local defName [/interface ethernet get $i default-name]
-      :if ($curName ~ "[.](wan|lan)\$") do={
-        :log info "Skip already renamed interface $curName"
+  :foreach i in=[/interface ethernet find] do={
+    :local curName [/interface ethernet get $i name]
+    :local defName [/interface ethernet get $i default-name]
+    :if ($curName ~ "[.](wan|lan)\$") do={
+      :log info "Skip already renamed interface $curName"
+    } else={
+      :if ($defName = $targetWan) do={
+        /interface ethernet set $i name="$defName.wan"
+        :log info "Set $defName to WAN"
       } else={
-        :if ($defName = $targetWan) do={
-          /interface ethernet set $i name="$defName.wan"
-          :log info "Set $defName to WAN"
-        } else={
-          /interface ethernet set $i name="$defName.lan"
-          :log info "Set $defName to LAN"
-        }
+        /interface ethernet set $i name="$defName.lan"
+        :log info "Set $defName to LAN"
       }
     }
   }
-  $renameEthernetPort
+}
 `, cfg.WanPort)
 	}
 
@@ -669,8 +671,13 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 			fmt.Fprintf(&b, `/interface list member remove [find list="WAN" interface=%s]`+"\n", qPPPoEName)
 			fmt.Fprintf(&b, "/interface pppoe-client remove [find name=%s]\n", qPPPoEName)
 		}
-		fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s\n",
-			qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName)
+		profileArg := ""
+		if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSPPPOnUp, true) {
+			b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" } }` + "\n")
+			profileArg = ` profile="pppoe-cf-ddns"`
+		}
+		fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s\n",
+			qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg)
 		wanList, err := buildInterfaceListsBlock(cfg, false, true)
 		if err != nil {
 			return "", err
@@ -748,6 +755,11 @@ func buildServicesConfigBlock(cfg SetupConfig) (string, error) {
 	fmt.Fprintf(&b, "/ip service set ssh port=%s\n", cfg.SSHPort)
 	fmt.Fprintf(&b, "/ip service set www port=%s\n", cfg.WWWPort)
 	fmt.Fprintf(&b, "/ip service set winbox port=%s\n", cfg.WinboxPort)
+	if BoolOr(cfg.SSHStrongCrypto, true) {
+		b.WriteString("/ip ssh set strong-crypto=yes\n")
+	} else {
+		b.WriteString("/ip ssh set strong-crypto=no\n")
+	}
 	return b.String(), nil
 }
 
@@ -1051,7 +1063,7 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 protocol=udp src-address-list=!upnplist` + "\n")
 	}
 	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow lan traffic" in-interface-list="LAN"` + "\n")
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" protocol=icmp` + "\n")
+	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp` + "\n")
 
 	if BoolOr(cfg.EnableServices, true) {
 		// Full IPv4 firewall already accepts all LAN traffic above, so skip redundant LAN-only port rules.
@@ -1152,7 +1164,7 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 
 	fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no`+"\n",
 		qV6Iface, qPoolName, cfg.IPv6PrefixLength)
-	fmt.Fprintf(&b, `/ipv6 address add comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes`+"\n",
+	fmt.Fprintf(&b, `/ipv6 address add address=::1 comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes`+"\n",
 		qPoolName, qBrName)
 
 	advDNS := "yes"

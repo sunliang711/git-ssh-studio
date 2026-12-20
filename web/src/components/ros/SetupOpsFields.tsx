@@ -219,6 +219,17 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
           同步公网 IPv4 列表（供端口映射使用）
         </label>
+        {(cfg.wan_mode || 'pppoe') === 'pppoe' && (
+          <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={cfg.cf_ddns_ppp_on_up !== false}
+              onChange={(e) => onChange({ cf_ddns_ppp_on_up: e.target.checked })}
+              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            PPPoE 重拨 on-up 秒级更新（专用 profile，延时 5s 等 IPv6）
+          </label>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

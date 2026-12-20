@@ -59,6 +59,16 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </div>
       </div>
 
+      <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+        <input
+          type="checkbox"
+          checked={cfg.ssh_strong_crypto !== false}
+          onChange={(e) => onChange({ ssh_strong_crypto: e.target.checked })}
+          className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+        />
+        开启 SSH 强加密套件 (strong-crypto=yes)
+      </label>
+
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="sm:col-span-2">
           <label className="text-xs text-slate-300">管理员 SSH 公钥（可选，单行 OpenSSH 格式）</label>

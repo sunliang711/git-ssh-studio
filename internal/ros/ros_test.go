@@ -63,9 +63,13 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=udp dst-address-list=pub_ip dst-port=51820 to-addresses=10.1.1.33 to-ports=51820 comment="wireguard pm-dnat"`) {
 		t.Fatalf("missing wireguard dstnat:\n%s", res.Script)
 	}
-	// Single port with distinct toPorts and tagged hairpin comment
-	if !strings.Contains(res.Script, `/ip firewall nat add chain=srcnat action=masquerade protocol=tcp src-address=10.1.1.0/24 out-interface=br-lan dst-address=10.1.1.33 dst-port=22 comment="socks33 ssh pm-hairpin"`) {
-		t.Fatalf("missing socks33 srcnat:\n%s", res.Script)
+	// Multiple intra-subnet mappings share a single generic Hairpin NAT rule
+	genericHairpin := `/ip firewall nat add chain=srcnat action=masquerade src-address=10.1.1.0/24 dst-address=10.1.1.0/24 out-interface=br-lan comment="pm-hairpin"`
+	if strings.Count(res.Script, genericHairpin) != 1 {
+		t.Fatalf("expected exactly 1 generic hairpin rule, got %d:\n%s", strings.Count(res.Script, genericHairpin), res.Script)
+	}
+	if strings.Contains(res.Script, `comment="socks33 ssh pm-hairpin"`) {
+		t.Fatalf("intra-subnet mapping should not emit per-mapping hairpin rule:\n%s", res.Script)
 	}
 	// Multi-port omits to-ports and uses dst-port
 	if !strings.Contains(res.Script, `/ip firewall nat add chain=dstnat action=dst-nat protocol=tcp dst-address-list=pub_ip dst-port=50000-51000 to-addresses=10.1.1.33 comment="frps tcp pm-dnat"`) {
@@ -80,6 +84,18 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	}
 	if strings.Contains(res.Script, `chain=srcnat action=masquerade protocol=tcp src-address=47.92.194.5`) {
 		t.Fatalf("src-address should not replace subnet on srcnat:\n%s", res.Script)
+	}
+	// Cross-subnet mapping target emits a dedicated hairpin rule
+	crossCfg := parsed.PortMapping
+	crossCfg.Mappings = []PortMapping{{
+		Protocol: "tcp", DstPort: "8443", ToAddresses: "10.2.1.10", ToPorts: "443", Comment: "remote-subnet",
+	}}
+	crossRes, err := GeneratePortMappingWithOptions(crossCfg, false)
+	if err != nil {
+		t.Fatalf("cross-subnet GeneratePortMappingWithOptions failed: %v", err)
+	}
+	if !strings.Contains(crossRes.Script, `/ip firewall nat add chain=srcnat action=masquerade protocol=tcp src-address=10.1.1.0/24 out-interface=br-lan dst-address=10.2.1.10 dst-port=443 comment="remote-subnet pm-hairpin"`) {
+		t.Fatalf("expected dedicated hairpin rule for cross-subnet target:\n%s", crossRes.Script)
 	}
 
 	// Single-rule preview without cleanup header.
@@ -182,8 +198,17 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `/ip service disable [find name="reverse-proxy"]`) {
 		t.Fatalf("expected reverse-proxy disable rule:\n%s", res.Script)
 	}
+	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp`) {
+		t.Fatalf("expected rate-limited allow icmp rule:\n%s", res.Script)
+	}
+	if !strings.Contains(res.Script, `/ip ssh set strong-crypto=yes`) {
+		t.Fatalf("expected strong-crypto=yes in core services:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `:global renameEthernetPort`) {
+		t.Fatalf("renameEthernetPort must not leave a :global variable in environment:\n%s", res.Script)
+	}
 	if !strings.Contains(res.Script, `if ($curName ~ "[.](wan|lan)\$")`) || !strings.Contains(res.Script, `:local defName [/interface ethernet get $i default-name]`) {
-		t.Fatalf("expected idempotent renameEthernetPort using default-name:\n%s", res.Script)
+		t.Fatalf("expected idempotent port rename using default-name:\n%s", res.Script)
 	}
 	ftIdx := strings.Index(res.Script, `comment="defconf: fasttrack"`)
 	fwdInvIdx := strings.Index(res.Script, `chain=forward comment="defconf: drop invalid"`)
@@ -301,7 +326,7 @@ func TestGenerateSetupDHCPFastTrackAndIPv6(t *testing.T) {
 		`/ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related`,
 		`/ipv6 settings set disable-ipv6=no forward=yes`,
 		`/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface="ether2.wan" pool-name="v6Pool" pool-prefix-length=64 request=prefix use-peer-dns=no`,
-		`/ipv6 address add comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
+		`/ipv6 address add address=::1 comment="v6" from-pool="v6Pool" interface="br-lan" advertise=yes no-dad=yes`,
 		`/ipv6 nd set [ find default=yes ] interface="br-lan" advertise-dns=yes`,
 		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related`,
 		`in-interface-list=!"LAN"`,
@@ -630,12 +655,13 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 	for _, want := range []string{
 		`name="cf-ddns-env"`,
 		`name="init-ddns-cf-vars"`,
-		`name="ddns-cf4-fast"`,
-		`name="ddns-cf4-sync"`,
-		`name="ddns-cf6-fast"`,
-		`name="ddns-cf6-sync"`,
+		`name="ddns-cf-core"`,
+		`name="ddns-cf-fast"`,
+		`name="ddns-cf-sync"`,
 		`name="ddns-cf-fast" interval=2m`,
 		`name="ddns-cf-sync" interval=1d`,
+		`/ppp profile add name="pppoe-cf-ddns"`,
+		`from-pool=\$ipv6Pool`,
 		`<YOUR_ZONE_ID>`,
 		`<YOUR_CF_API_TOKEN>`,
 	} {
@@ -643,8 +669,61 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 			t.Fatalf("cf_ddns snippet missing %q:\n%s", want, cfRes.Script)
 		}
 	}
+	for _, forbidden := range []string{
+		`add name="ddns-cf4-fast"`,
+		`add name="ddns-cf4-sync"`,
+		`add name="ddns-cf6-fast"`,
+		`add name="ddns-cf6-sync"`,
+		`$message`,
+	} {
+		if strings.Contains(cfRes.Script, forbidden) {
+			t.Fatalf("cf_ddns snippet must not contain %q:\n%s", forbidden, cfRes.Script)
+		}
+	}
 	if len(cfRes.Warnings) < 3 {
 		t.Fatalf("expected placeholder credential warning, got: %+v", cfRes.Warnings)
+	}
+
+	// 4.1 CF DDNS in DHCP mode or with cfDdnsPppOnUp=false must not touch PPP profile.
+	cfNoPPP, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:       WanModePPPoE,
+		PPPoEName:     "pppoe-out1",
+		CFDDNSDomain:  "home.example.com",
+		CFDDNSPPPOnUp: BoolPtr(false),
+	}, SetupSnippetOptions{Module: ModuleCFDDNS})
+	if err != nil {
+		t.Fatalf("cf_ddns no-ppp snippet failed: %v", err)
+	}
+	if strings.Contains(cfNoPPP.Script, `pppoe-cf-ddns`) {
+		t.Fatalf("did not expect pppoe-cf-ddns profile when cfDdnsPppOnUp=false:\n%s", cfNoPPP.Script)
+	}
+
+	// 4.2 Full setup with PPPoE + CF DDNS binds pppoe-out1 directly to pppoe-cf-ddns, and SSH snippet supports strong-crypto.
+	fullCFSetup, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModePPPoE,
+		PPPoEUser:         "u",
+		PPPoEPassword:     "p",
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableCFDDNS:      true,
+		CFDDNSDomain:      "home.example.com",
+		SSHStrongCrypto:   BoolPtr(false),
+	})
+	if err != nil {
+		t.Fatalf("full setup with CF DDNS failed: %v", err)
+	}
+	if !strings.Contains(fullCFSetup.Script, `profile="pppoe-cf-ddns"`) {
+		t.Fatalf("expected pppoe-client bound to pppoe-cf-ddns in full setup:\n%s", fullCFSetup.Script)
+	}
+	if !strings.Contains(fullCFSetup.Script, `/ip ssh set strong-crypto=no`) {
+		t.Fatalf("expected strong-crypto=no when disabled:\n%s", fullCFSetup.Script)
+	}
+	sshSnip, err := GenerateSetupSnippet(SetupConfig{}, SetupSnippetOptions{Module: ModuleSSH})
+	if err != nil {
+		t.Fatalf("ModuleSSH snippet failed: %v", err)
+	}
+	if !strings.Contains(sshSnip.Script, `strong-crypto=yes`) {
+		t.Fatalf("expected strong-crypto=yes in ModuleSSH snippet:\n%s", sshSnip.Script)
 	}
 
 	// 5. ParseConfig accepts new keys in strict mode.

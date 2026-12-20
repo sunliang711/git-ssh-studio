@@ -158,8 +158,15 @@ func buildTimeNTPBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	return b.String(), nil
 }
 
-func buildSSHParamsBlock(cfg SetupConfig) (string, error) {
+func buildSSHParamsBlock(cfg SetupConfig, includeStrongCrypto bool) (string, error) {
 	var parts []string
+	if includeStrongCrypto {
+		if BoolOr(cfg.SSHStrongCrypto, true) {
+			parts = append(parts, "strong-crypto=yes")
+		} else {
+			parts = append(parts, "strong-crypto=no")
+		}
+	}
 	hostKeyType := strings.ToLower(strings.TrimSpace(cfg.SSHHostKeyType))
 	if hostKeyType != "" {
 		if hostKeyType != "rsa" && hostKeyType != "ed25519" {
@@ -221,8 +228,8 @@ func buildSSHKeyBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	return b.String(), nil
 }
 
-func buildSSHBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
-	params, err := buildSSHParamsBlock(cfg)
+func buildSSHBlock(cfg SetupConfig, cleanupExisting, includeStrongCrypto bool) (string, error) {
+	params, err := buildSSHParamsBlock(cfg, includeStrongCrypto)
 	if err != nil {
 		return "", err
 	}

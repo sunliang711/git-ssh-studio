@@ -81,6 +81,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"mgmtGuardBanDuration", cfg.MgmtGuardBanDuration, true},
 
 		{"enableSSHConfig", boolStr(cfg.EnableSSHConfig), true},
+		{"sshStrongCrypto", boolStr(BoolOr(cfg.SSHStrongCrypto, true)), true},
 		{"sshPublicKey", strings.TrimSpace(cfg.SSHPublicKey), strings.TrimSpace(cfg.SSHPublicKey) != ""},
 		{"sshKeyComment", strings.TrimSpace(cfg.SSHKeyComment), strings.TrimSpace(cfg.SSHKeyComment) != ""},
 		{"sshHostKeyType", strings.TrimSpace(cfg.SSHHostKeyType), strings.TrimSpace(cfg.SSHHostKeyType) != ""},
@@ -145,6 +146,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"cfDdnsV4PubList", cfg.CFDDNSV4PubList, true},
 		{"cfDdnsFastInterval", cfg.CFDDNSFastInterval, true},
 		{"cfDdnsSyncInterval", cfg.CFDDNSSyncInterval, true},
+		{"cfDdnsPppOnUp", boolStr(BoolOr(cfg.CFDDNSPPPOnUp, true)), true},
 
 		{"enableLanRoutes", boolStr(cfg.EnableLanRoutes), true},
 		{"lanRouteOptionName", cfg.LanRouteOptionName, true},

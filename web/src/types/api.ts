@@ -406,6 +406,7 @@ export interface ROSSetupConfig {
   extra_services?: ROSExtraServiceConfig[];
 
   enable_ssh_config?: boolean;
+  ssh_strong_crypto?: boolean;
   ssh_public_key?: string;
   ssh_key_comment?: string;
   ssh_host_key_type?: string;
@@ -470,6 +471,7 @@ export interface ROSSetupConfig {
   cf_ddns_v4_pub_list?: string;
   cf_ddns_fast_interval?: string;
   cf_ddns_sync_interval?: string;
+  cf_ddns_ppp_on_up?: boolean;
 
   enable_lan_routes?: boolean;
   lan_route_option_name?: string;
