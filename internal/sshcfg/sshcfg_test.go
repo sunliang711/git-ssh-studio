@@ -1,12 +1,14 @@
 package sshcfg
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -369,5 +371,79 @@ Host local-conflict-dup
 	}
 	if len(scanAfter.Conflicts) != 0 {
 		t.Fatalf("expected 0 conflicts after cleanup, got %+v", scanAfter.Conflicts)
+	}
+}
+
+func TestCleanKnownHostInFileConcurrent(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	keyPath := filepath.Join(t.TempDir(), "host_key")
+	if out, err := exec.Command("ssh-keygen", "-t", "ed25519", "-N", "", "-f", keyPath).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen failed: %v\n%s", err, string(out))
+	}
+	pubBytes, err := os.ReadFile(keyPath + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := strings.TrimSpace(string(pubBytes))
+
+	type target struct {
+		host string
+		port string
+	}
+	targets := []target{
+		{host: "10.0.0.1", port: "22"},
+		{host: "10.0.0.2", port: "22"},
+		{host: "njros.rustez.cc", port: "20000"},
+		{host: "10.0.0.4", port: "2222"},
+		{host: "10.0.0.5", port: "22"},
+		{host: "10.0.0.6", port: "20000"},
+	}
+
+	var lines []string
+	for _, tgt := range targets {
+		lines = append(lines, fmt.Sprintf("%s %s", formatKnownHostTarget(tgt.host, tgt.port), pub))
+	}
+	khPath := filepath.Join(sshDir, "known_hosts")
+	if err := os.WriteFile(khPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := paths.Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Reader{Paths: p}
+	ed := &Editor{
+		Paths:  p,
+		SafeFS: &safefs.Manager{BackupDir: p.BackupDir, IsSensitivePath: p.IsSensitivePath},
+		Reader: r,
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, len(targets))
+	for _, tgt := range targets {
+		wg.Add(1)
+		go func(tgt target) {
+			defer wg.Done()
+			if _, err := ed.CleanKnownHostInFile(tgt.host, tgt.port, khPath); err != nil {
+				errs <- fmt.Errorf("%s:%s: %w", tgt.host, tgt.port, err)
+			}
+		}(tgt)
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Fatal(err)
+	}
+	for _, tgt := range targets {
+		if r.HasKnownHost(tgt.host, tgt.port) {
+			t.Fatalf("expected %s:%s to be removed from known_hosts", tgt.host, tgt.port)
+		}
 	}
 }

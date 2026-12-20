@@ -322,6 +322,11 @@ func (e *Editor) CleanKnownHost(host, port string) (string, error) {
 	return e.CleanKnownHostInFile(host, port, "")
 }
 
+// knownHostsCleanMu serializes ssh-keygen -R calls because OpenSSH backs up the
+// target via link(known_hosts, known_hosts.old), which races with "File exists"
+// when multiple cleanups run concurrently on the same file.
+var knownHostsCleanMu sync.Mutex
+
 // CleanKnownHostInFile removes a host entry from the specified known_hosts file (or ~/.ssh/known_hosts when empty).
 func (e *Editor) CleanKnownHostInFile(host, port, file string) (string, error) {
 	host = strings.TrimSpace(host)
@@ -337,6 +342,8 @@ func (e *Editor) CleanKnownHostInFile(host, port, file string) (string, error) {
 		return "", err
 	}
 	target := formatKnownHostTarget(host, port)
+	knownHostsCleanMu.Lock()
+	defer knownHostsCleanMu.Unlock()
 	cmd := exec.Command("ssh-keygen", "-f", kh, "-R", target)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -322,20 +322,17 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
     setCleaningKey('__all__');
     try {
       const snapshot = [...conflicts];
-      const results = await Promise.allSettled(
-        snapshot.map((c) => api.cleanKnownHost(c.host, c.port, c.known_host_file)),
-      );
       const succeededKeys = new Set<string>();
       const failedMsgs: string[] = [];
-      results.forEach((r, idx) => {
-        const item = snapshot[idx];
-        if (r.status === 'fulfilled') {
+      for (const item of snapshot) {
+        try {
+          await api.cleanKnownHost(item.host, item.port, item.known_host_file);
           succeededKeys.add(conflictKey(item));
           clearProbeConflicts(item.aliases);
-        } else {
-          failedMsgs.push(`${item.target}: ${(r.reason as Error)?.message || '清理失败'}`);
+        } catch (err) {
+          failedMsgs.push(`${item.target}: ${(err as Error)?.message || '清理失败'}`);
         }
-      });
+      }
       if (succeededKeys.size > 0) {
         setConflicts((prev) => prev.filter((c) => !succeededKeys.has(conflictKey(c))));
       }
