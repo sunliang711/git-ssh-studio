@@ -187,7 +187,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			b.WriteString("# 先清理旧的管理端口放行与防爆破规则\n")
 			b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n\n")
 		}
-		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero)
+		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero, false)
 		if err != nil {
 			return nil, err
 		}
@@ -907,10 +907,19 @@ func buildBruteForceStageLines(cfg SetupConfig, guardPorts []string, extraArg st
 	return lines, nil
 }
 
-func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, error) {
+func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero, skipLanOnly bool) (string, error) {
 	rules, guardPorts, err := collectServiceRulesAndGuard(cfg)
 	if err != nil {
 		return "", err
+	}
+	if skipLanOnly {
+		filtered := rules[:0]
+		for _, r := range rules {
+			if !r.lanOnly {
+				filtered = append(filtered, r)
+			}
+		}
+		rules = filtered
 	}
 	guardEnabled := len(guardPorts) > 0
 
@@ -1041,7 +1050,8 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" protocol=icmp` + "\n")
 
 	if BoolOr(cfg.EnableServices, true) {
-		svcRules, err := buildServicesFirewallRules(cfg, false)
+		// Full IPv4 firewall already accepts all LAN traffic above, so skip redundant LAN-only port rules.
+		svcRules, err := buildServicesFirewallRules(cfg, false, true)
 		if err != nil {
 			return "", err
 		}

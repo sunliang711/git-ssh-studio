@@ -170,8 +170,11 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535`) {
 		t.Fatalf("expected pppoe MSS clamp rule using WAN interface-list:\n%s", res.Script)
 	}
-	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow www port from lan" dst-port=8000 in-interface-list="LAN" protocol=tcp`) {
-		t.Fatalf("expected www (8000) to be LAN-only by default:\n%s", res.Script)
+	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow lan traffic" in-interface-list="LAN"`) {
+		t.Fatalf("expected allow lan traffic rule:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `allow www port`) {
+		t.Fatalf("expected LAN-only www (8000) rule skipped when allow lan traffic is present:\n%s", res.Script)
 	}
 	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 protocol=tcp`) {
 		t.Fatalf("expected winbox (8291) to allow WAN access by default:\n%s", res.Script)
@@ -509,6 +512,9 @@ wwwLanOnly=true
 		if !strings.Contains(fwClean.Script, want) {
 			t.Fatalf("firewall cleanup snippet missing %q:\n%s", want, fwClean.Script)
 		}
+	}
+	if strings.Contains(fwClean.Script, `port from lan`) {
+		t.Fatalf("firewall snippet should skip redundant LAN-only port rules:\n%s", fwClean.Script)
 	}
 }
 
@@ -1428,8 +1434,11 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	if strings.Contains(lanRes.Script, `mgmt bruteforce`) {
 		t.Fatalf("did not expect brute-force rules when all ports LAN-only:\n%s", lanRes.Script)
 	}
+	if strings.Contains(lanRes.Script, `port from lan`) {
+		t.Fatalf("did not expect redundant LAN-only port rules in full setup:\n%s", lanRes.Script)
+	}
 
-	// 4. ModuleServices snippet with PlaceBeforeZero and CleanupExisting.
+	// 4. ModuleServices snippet with PlaceBeforeZero and CleanupExisting keeps LAN-only rules for unknown router firewalls.
 	snip, err := GenerateSetupSnippet(SetupConfig{
 		WinboxPort: "28291",
 	}, SetupSnippetOptions{
@@ -1444,6 +1453,7 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 		`comment~"^(mgmt bruteforce|allow `,
 		`dst-port=20000,28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
 		`comment="allow ssh port" dst-port=20000 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+		`comment="allow www port from lan" dst-port=8000 in-interface-list="LAN" protocol=tcp place-before=($inFirst->0)`,
 		`comment="allow winbox port" dst-port=28291 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 	} {
 		if !strings.Contains(snip.Script, want) {
