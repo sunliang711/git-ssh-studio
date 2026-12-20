@@ -136,7 +136,95 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	return res, nil
 }
 
-// ScanKnownHostConflicts probes configured SSH hosts concurrently to find known_hosts fingerprint conflicts.
+const maxKnownHostScanWorkers = 32
+
+type knownHostScanTarget struct {
+	primaryAlias  string
+	aliases       []string
+	connectHost   string
+	hostKeyTarget string
+	port          string
+	hasProxy      bool
+	khArgs        []string
+}
+
+type knownHostProbeOutcome struct {
+	conflict         *KnownHostConflict
+	unreachableAlias string
+}
+
+func runWorkerPool(total, maxWorkers int, fn func(idx int)) {
+	if total <= 0 {
+		return
+	}
+	workers := total
+	if workers > maxWorkers {
+		workers = maxWorkers
+	}
+	jobs := make(chan int, total)
+	for i := 0; i < total; i++ {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				fn(idx)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func (r *Reader) probeKnownHostTarget(t knownHostScanTarget, defaultKH string) knownHostProbeOutcome {
+	if !t.hasProxy {
+		conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort(t.connectHost, t.port), 2*time.Second)
+		if dialErr != nil {
+			return knownHostProbeOutcome{unreachableAlias: t.primaryAlias}
+		}
+		_ = conn.Close()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	args := []string{
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=3",
+		"-o", "NumberOfPasswordPrompts=0",
+		"-o", "StrictHostKeyChecking=yes",
+	}
+	if !t.hasProxy {
+		args = append(args,
+			"-o", "PreferredAuthentications=none",
+			"-o", "IdentityAgent=none",
+		)
+	}
+	args = append(args, t.khArgs...)
+	args = append(args, t.primaryAlias, "true")
+
+	cmd := sshCmdWithConfigContext(ctx, r.Paths.HomeDir, r.Paths.SSHConfig, args...)
+	out, _ := cmd.CombinedOutput()
+	txt := strings.TrimSpace(string(out))
+
+	if conflict, ok := parseKnownHostConflict(txt, t.hostKeyTarget, t.port, defaultKH); ok {
+		conflict.Aliases = append([]string(nil), t.aliases...)
+		conflict.DisplayFile = r.Paths.CollapseHome(conflict.KnownHostFile)
+		conflict.Detail = formatConflictDetail(conflict)
+		return knownHostProbeOutcome{conflict: &conflict}
+	}
+
+	if ctx.Err() == context.DeadlineExceeded || isUnreachableSSHOutput(txt) {
+		return knownHostProbeOutcome{unreachableAlias: t.primaryAlias}
+	}
+	return knownHostProbeOutcome{}
+}
+
+// ScanKnownHostConflicts resolves and probes configured SSH hosts concurrently to find known_hosts fingerprint conflicts.
 func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 	start := time.Now()
 	ov, err := r.Overview()
@@ -144,22 +232,8 @@ func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 		return nil, err
 	}
 
-	type scanTarget struct {
-		primaryAlias  string
-		aliases       []string
-		connectHost   string
-		hostKeyTarget string
-		port          string
-		hasProxy      bool
-		khArgs        []string
-	}
-
 	seenAlias := make(map[string]bool)
-	targetIndex := make(map[string]int)
-	var targets []scanTarget
-	scannedHosts := 0
-	skipped := 0
-
+	var aliases []string
 	for _, h := range ov.Hosts {
 		if h.Kind != "host" || h.PrimaryAlias == "" || h.PrimaryAlias == "*" || strings.ContainsAny(h.PrimaryAlias, "*?") {
 			continue
@@ -168,21 +242,45 @@ func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 			continue
 		}
 		seenAlias[h.PrimaryAlias] = true
-		scannedHosts++
+		aliases = append(aliases, h.PrimaryAlias)
+	}
 
-		resolved, resErr := r.ResolveHost(h.PrimaryAlias)
-		if resErr != nil {
-			skipped++
+	res := &KnownHostScanResult{
+		ScannedHosts: len(aliases),
+		Conflicts:    []KnownHostConflict{},
+	}
+	if len(aliases) == 0 {
+		res.DurationMs = time.Since(start).Milliseconds()
+		return res, nil
+	}
+
+	type resolvedEntry struct {
+		res *ResolveResult
+		err error
+	}
+	resolvedList := make([]resolvedEntry, len(aliases))
+	runWorkerPool(len(aliases), maxKnownHostScanWorkers, func(idx int) {
+		resolved, resErr := r.ResolveHost(aliases[idx])
+		resolvedList[idx] = resolvedEntry{res: resolved, err: resErr}
+	})
+
+	targetIndex := make(map[string]int)
+	var targets []knownHostScanTarget
+	for idx, alias := range aliases {
+		entry := resolvedList[idx]
+		if entry.err != nil {
+			res.Skipped++
 			continue
 		}
+		resolved := entry.res
 		ukhf := strings.TrimSpace(resolved.Effective["userknownhostsfile"])
 		if strings.EqualFold(ukhf, "/dev/null") || strings.EqualFold(ukhf, "none") {
-			skipped++
+			res.Skipped++
 			continue
 		}
 		connectHost := resolved.HostName
 		if connectHost == "" {
-			connectHost = h.PrimaryAlias
+			connectHost = alias
 		}
 		hostKeyTarget := resolved.Effective["hostkeyalias"]
 		if hostKeyTarget == "" {
@@ -197,14 +295,14 @@ func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 		hasProxy := hasSSHProxy(resolved)
 
 		dedupKey := strings.Join([]string{connectHost, port, hostKeyTarget, proxyJump, proxyCmd, ukhf}, "\x00")
-		if idx, exists := targetIndex[dedupKey]; exists {
-			targets[idx].aliases = append(targets[idx].aliases, h.PrimaryAlias)
+		if existingIdx, exists := targetIndex[dedupKey]; exists {
+			targets[existingIdx].aliases = append(targets[existingIdx].aliases, alias)
 			continue
 		}
 		targetIndex[dedupKey] = len(targets)
-		targets = append(targets, scanTarget{
-			primaryAlias:  h.PrimaryAlias,
-			aliases:       []string{h.PrimaryAlias},
+		targets = append(targets, knownHostScanTarget{
+			primaryAlias:  alias,
+			aliases:       []string{alias},
 			connectHost:   connectHost,
 			hostKeyTarget: hostKeyTarget,
 			port:          port,
@@ -213,89 +311,27 @@ func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 		})
 	}
 
-	res := &KnownHostScanResult{
-		ScannedHosts:   scannedHosts,
-		CheckedTargets: len(targets),
-		Skipped:        skipped,
-		Conflicts:      []KnownHostConflict{},
-	}
+	res.CheckedTargets = len(targets)
 	if len(targets) == 0 {
 		res.DurationMs = time.Since(start).Milliseconds()
 		return res, nil
 	}
 
 	defaultKH := filepath.Join(r.Paths.SSHDir, "known_hosts")
-	workerCount := len(targets)
-	if workerCount > 8 {
-		workerCount = 8
+	outcomes := make([]knownHostProbeOutcome, len(targets))
+	runWorkerPool(len(targets), maxKnownHostScanWorkers, func(idx int) {
+		outcomes[idx] = r.probeKnownHostTarget(targets[idx], defaultKH)
+	})
+
+	for _, out := range outcomes {
+		if out.conflict != nil {
+			res.Conflicts = append(res.Conflicts, *out.conflict)
+		}
+		if out.unreachableAlias != "" {
+			res.Unreachable++
+			res.UnreachableAliases = append(res.UnreachableAliases, out.unreachableAlias)
+		}
 	}
-
-	jobs := make(chan scanTarget, len(targets))
-	for _, t := range targets {
-		jobs <- t
-	}
-	close(jobs)
-
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for i := 0; i < workerCount; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for t := range jobs {
-				if !t.hasProxy {
-					conn, dialErr := net.DialTimeout("tcp", net.JoinHostPort(t.connectHost, t.port), 2*time.Second)
-					if dialErr != nil {
-						mu.Lock()
-						res.Unreachable++
-						res.UnreachableAliases = append(res.UnreachableAliases, t.primaryAlias)
-						mu.Unlock()
-						continue
-					}
-					_ = conn.Close()
-				}
-
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				args := []string{
-					"-o", "BatchMode=yes",
-					"-o", "ConnectTimeout=3",
-					"-o", "NumberOfPasswordPrompts=0",
-					"-o", "StrictHostKeyChecking=yes",
-				}
-				if !t.hasProxy {
-					args = append(args,
-						"-o", "PreferredAuthentications=none",
-						"-o", "IdentityAgent=none",
-					)
-				}
-				args = append(args, t.khArgs...)
-				args = append(args, t.primaryAlias, "true")
-
-				cmd := sshCmdWithConfigContext(ctx, r.Paths.HomeDir, r.Paths.SSHConfig, args...)
-				out, _ := cmd.CombinedOutput()
-				cancel()
-				txt := strings.TrimSpace(string(out))
-
-				if conflict, ok := parseKnownHostConflict(txt, t.hostKeyTarget, t.port, defaultKH); ok {
-					conflict.Aliases = append([]string(nil), t.aliases...)
-					conflict.DisplayFile = r.Paths.CollapseHome(conflict.KnownHostFile)
-					conflict.Detail = formatConflictDetail(conflict)
-					mu.Lock()
-					res.Conflicts = append(res.Conflicts, conflict)
-					mu.Unlock()
-					continue
-				}
-
-				if ctx.Err() == context.DeadlineExceeded || isUnreachableSSHOutput(txt) {
-					mu.Lock()
-					res.Unreachable++
-					res.UnreachableAliases = append(res.UnreachableAliases, t.primaryAlias)
-					mu.Unlock()
-				}
-			}
-		}()
-	}
-	wg.Wait()
 
 	sort.Slice(res.Conflicts, func(i, j int) bool {
 		if res.Conflicts[i].Target != res.Conflicts[j].Target {

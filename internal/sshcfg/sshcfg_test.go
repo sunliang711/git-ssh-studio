@@ -447,3 +447,60 @@ func TestCleanKnownHostInFileConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestScanKnownHostConflictsManyTargets(t *testing.T) {
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	const totalTargets = 12
+	ports := make([]string, totalTargets)
+	for i := 0; i < totalTargets; i++ {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ports[i] = strings.Split(ln.Addr().String(), ":")[1]
+		_ = ln.Close()
+	}
+
+	localCfgPath := filepath.Join(sshDir, "config.local")
+	var sb strings.Builder
+	for i, port := range ports {
+		fmt.Fprintf(&sb, "Host box-%02d\n    HostName 127.0.0.1\n    Port %s\n    User nobody\n\n", i, port)
+	}
+	// Duplicate target sharing ports[0] to verify deterministic deduplication after parallel ResolveHost.
+	fmt.Fprintf(&sb, "Host box-dup\n    HostName 127.0.0.1\n    Port %s\n    User nobody\n\n", ports[0])
+
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include "+localCfgPath+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localCfgPath, []byte(sb.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := paths.Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Reader{Paths: p}
+
+	res, err := r.ScanKnownHostConflicts()
+	if err != nil {
+		t.Fatalf("ScanKnownHostConflicts failed: %v", err)
+	}
+	if res.ScannedHosts != totalTargets+1 {
+		t.Fatalf("expected ScannedHosts=%d, got %d", totalTargets+1, res.ScannedHosts)
+	}
+	if res.CheckedTargets != totalTargets {
+		t.Fatalf("expected CheckedTargets=%d, got %d", totalTargets, res.CheckedTargets)
+	}
+	if res.Unreachable != totalTargets {
+		t.Fatalf("expected Unreachable=%d, got %d", totalTargets, res.Unreachable)
+	}
+	if slices.Contains(res.UnreachableAliases, "box-dup") {
+		t.Fatalf("expected box-00 to remain primaryAlias over box-dup, got %v", res.UnreachableAliases)
+	}
+}
