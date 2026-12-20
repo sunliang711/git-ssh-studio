@@ -286,8 +286,8 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" } }` + "\n")
-		fmt.Fprintf(&b, "/ppp profile set [find name=\"pppoe-cf-ddns\"] on-up=%s\n", qOnUpSrc)
+		b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes } }` + "\n")
+		fmt.Fprintf(&b, "/ppp profile set [find name=\"pppoe-cf-ddns\"] change-tcp-mss=yes on-up=%s\n", qOnUpSrc)
 		fmt.Fprintf(&b, `{ :local p [/interface pppoe-client find name=%s]; :if ([:len $p] > 0 && [/interface pppoe-client get ($p->0) profile] != "pppoe-cf-ddns") do={ /interface pppoe-client set ($p->0) profile="pppoe-cf-ddns" } }`+"\n", qPPPoEName)
 	}
 	return b.String(), nil

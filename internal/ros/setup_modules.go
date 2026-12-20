@@ -282,7 +282,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleIPv6:
-		listsBlock, err := buildInterfaceListsBlock(cfg, true, false)
+		listsBlock, err := buildInterfaceListsBlock(cfg, true, cfg.WanMode == WanModePPPoE)
 		if err != nil {
 			return nil, err
 		}
@@ -673,7 +673,7 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		}
 		profileArg := ""
 		if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSPPPOnUp, true) {
-			b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" } }` + "\n")
+			b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes } }` + "\n")
 			profileArg = ` profile="pppoe-cf-ddns"`
 		}
 		fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s\n",
@@ -1059,8 +1059,8 @@ func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExistin
 	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop invalid" connection-state=invalid` + "\n")
 	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")
 	if BoolOr(cfg.EnableUPnPDrop, true) {
-		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
-		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 protocol=udp src-address-list=!upnplist` + "\n")
+		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 in-interface-list="LAN" protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
+		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 in-interface-list="LAN" protocol=udp src-address-list=!upnplist` + "\n")
 	}
 	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow lan traffic" in-interface-list="LAN"` + "\n")
 	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp` + "\n")
@@ -1160,6 +1160,7 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 	if cleanupExisting {
 		b.WriteString(`/ipv6 dhcp-client remove [find comment="dhcpv6Client"]` + "\n")
 		b.WriteString(`/ipv6 address remove [find comment="v6"]` + "\n")
+		b.WriteString(`/ipv6 firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
 	}
 
 	fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no`+"\n",
@@ -1175,6 +1176,9 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s mtu=%d\n", qBrName, advDNS, mtu)
 	} else {
 		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s\n", qBrName, advDNS)
+	}
+	if cfg.WanMode == WanModePPPoE {
+		b.WriteString(`/ipv6 firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1433-65535` + "\n")
 	}
 
 	if BoolOr(cfg.IPv6EnableFirewall, true) {

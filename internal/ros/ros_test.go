@@ -198,6 +198,10 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `/ip service disable [find name="reverse-proxy"]`) {
 		t.Fatalf("expected reverse-proxy disable rule:\n%s", res.Script)
 	}
+	if !strings.Contains(res.Script, `/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 in-interface-list="LAN" protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist`) ||
+		!strings.Contains(res.Script, `/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 in-interface-list="LAN" protocol=udp src-address-list=!upnplist`) {
+		t.Fatalf("expected reject upnp rules restricted to LAN interface-list:\n%s", res.Script)
+	}
 	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp`) {
 		t.Fatalf("expected rate-limited allow icmp rule:\n%s", res.Script)
 	}
@@ -371,6 +375,11 @@ func TestGenerateSetupSnippets(t *testing.T) {
 	}
 	if !strings.Contains(v6Res.Script, `/ipv6 firewall filter remove [find comment~"^defconf:"]`) {
 		t.Fatalf("IPv6 snippet with cleanup_existing should remove existing rules:\n%s", v6Res.Script)
+	}
+	if !strings.Contains(v6Res.Script, `/ipv6 firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]`) ||
+		!strings.Contains(v6Res.Script, `/ipv6 firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1433-65535`) ||
+		!strings.Contains(v6Res.Script, `/interface list find name="WAN"`) {
+		t.Fatalf("IPv6 PPPoE snippet should ensure WAN interface-list and IPv6 mangle MSS clamp rule:\n%s", v6Res.Script)
 	}
 
 	// 2. Services snippet must add firewall accept rules BEFORE changing /ip service ports.
@@ -660,7 +669,8 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		`name="ddns-cf-sync"`,
 		`name="ddns-cf-fast" interval=2m`,
 		`name="ddns-cf-sync" interval=1d`,
-		`/ppp profile add name="pppoe-cf-ddns"`,
+		`/ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes`,
+		`/ppp profile set [find name="pppoe-cf-ddns"] change-tcp-mss=yes`,
 		`from-pool=\$ipv6Pool`,
 		`<YOUR_ZONE_ID>`,
 		`<YOUR_CF_API_TOKEN>`,
