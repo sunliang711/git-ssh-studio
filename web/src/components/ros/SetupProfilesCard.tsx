@@ -53,6 +53,11 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [profileName, setProfileName] = useSessionState('ros.profile.name', '');
   const [savePassword, setSavePassword] = useSessionState('ros.profile.password', '');
   const [baseline, setBaseline] = useSessionState<ProfileBaseline | null>('ros.profile.baseline', null);
+  // Passwords of profiles unlocked in this session, by name. Kept in memory only.
+  const [knownPasswords, setKnownPasswords] = useSessionState<Record<string, string>>(
+    'ros.profile.knownPasswords',
+    {},
+  );
   const [showSavePassword, setShowSavePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -68,6 +73,9 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setBaseline(null);
   };
 
+  const rememberPassword = (name: string, password: string) =>
+    setKnownPasswords(({ [name]: _previous, ...rest }) => (password ? { ...rest, [name]: password } : rest));
+
   const applyProfilesResponse = (res: ROSProfilesResponse, currentName = selectedName) => {
     const { profiles: list, ...info } = res;
     const nextProfiles = list || [];
@@ -81,6 +89,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setProfileName(name);
     // Keep the password in memory so re-saving this profile stays encrypted by default.
     setSavePassword(password);
+    rememberPassword(name, password);
     setBaseline({ name, password, config: cloneSetupConfig(loadedCfg) });
     setDiffOpen(false);
   };
@@ -147,7 +156,14 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     }
   };
 
-  const handleSelectProfile = (name: string) => {
+  const unlockAndLoad = async (name: string, password: string) => {
+    const { profile } = await api.unlockROSProfile({ name, password });
+    const normalized = normalizeSetupConfig(profile.setup ?? defaultSetupConfig);
+    markLoaded(profile.name, normalized, password);
+    onLoadProfile(normalized, profile.name);
+  };
+
+  const handleSelectProfile = async (name: string) => {
     const hit = profiles.find((p) => p.name === name);
     if (!hit) return;
     const unsaved = hasBaseline ? isDirty : cfgEdited;
@@ -158,7 +174,21 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       if (!window.confirm(`${what}，加载「${name}」会覆盖它们。确定继续吗？`)) return;
     }
     if (hit.encrypted) {
-      setPendingUnlock(hit);
+      const known = knownPasswords[name];
+      if (!known) {
+        setPendingUnlock(hit);
+        return;
+      }
+      setBusy(true);
+      try {
+        await unlockAndLoad(name, known);
+      } catch {
+        // The profile was re-encrypted elsewhere: ask for the current password.
+        rememberPassword(name, '');
+        setPendingUnlock(hit);
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     const normalized = normalizeSetupConfig(hit.setup ?? defaultSetupConfig);
@@ -168,11 +198,8 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
 
   const handleUnlock = async (password: string) => {
     if (!pendingUnlock) return;
-    const { profile } = await api.unlockROSProfile({ name: pendingUnlock.name, password });
-    const normalized = normalizeSetupConfig(profile.setup ?? defaultSetupConfig);
-    markLoaded(profile.name, normalized, password);
+    await unlockAndLoad(pendingUnlock.name, password);
     setPendingUnlock(null);
-    onLoadProfile(normalized, profile.name);
   };
 
   const handleRename = async (name: string, newName: string, password: string) => {
@@ -187,6 +214,8 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         setBaseline(baseline && { ...baseline, name: newName });
       }
       if (targetName === name) setProfileName(newName);
+      rememberPassword(name, '');
+      rememberPassword(newName, password);
       onNotify('ok', `已将档案「${name}」重命名为「${newName}」`);
     } finally {
       setBusy(false);
@@ -199,6 +228,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setBusy(true);
     try {
       applyProfilesResponse(await api.deleteROSProfile(name));
+      rememberPassword(name, '');
       onNotify('ok', `已删除档案「${name}」`);
     } catch (err) {
       onNotify('error', (err as Error).message);
@@ -249,9 +279,9 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
           <Select
             size="sm"
             value={selectedName}
-            onChange={handleSelectProfile}
+            onChange={(name) => void handleSelectProfile(name)}
             placeholder={profiles.length > 0 ? '选择已存档案...' : '暂无已存档案'}
-            disabled={profiles.length === 0}
+            disabled={busy || profiles.length === 0}
             options={profiles.map((p) => ({
               value: p.name,
               label: p.encrypted ? `🔒 ${p.name}` : p.name,
@@ -332,7 +362,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
             <ProfileList
               profiles={profiles}
               currentName={hasBaseline ? selectedName : ''}
-              currentPassword={baseline?.password ?? ''}
+              knownPasswords={knownPasswords}
               busy={busy}
               onRename={handleRename}
               onDelete={(name) => void handleDelete(name)}

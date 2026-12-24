@@ -7,8 +7,8 @@ interface ProfileListProps {
   profiles: ROSSetupProfile[];
   /** 当前已加载的档案名，空字符串表示没有。 */
   currentName: string;
-  /** 当前已加载档案的密码；改它的名字时不必再问一遍。 */
-  currentPassword: string;
+  /** 本次会话里已解锁档案的密码；改它们的名字时不必再问一遍。 */
+  knownPasswords: Record<string, string>;
   busy: boolean;
   /** 失败时抛出错误，由改名表单就地展示。 */
   onRename: (name: string, newName: string, password: string) => Promise<void>;
@@ -28,7 +28,7 @@ export function describeProfile(p: ROSSetupProfile): string {
 export const ProfileList: React.FC<ProfileListProps> = ({
   profiles,
   currentName,
-  currentPassword,
+  knownPasswords,
   busy,
   onRename,
   onDelete,
@@ -46,7 +46,7 @@ export const ProfileList: React.FC<ProfileListProps> = ({
             <ProfileRenameForm
               profile={p}
               takenNames={profiles.map((other) => other.name)}
-              knownPassword={p.name === currentName ? currentPassword : ''}
+              knownPassword={knownPasswords[p.name] ?? ''}
               onSubmit={async (newName, password) => {
                 await onRename(p.name, newName, password);
                 setRenaming('');
