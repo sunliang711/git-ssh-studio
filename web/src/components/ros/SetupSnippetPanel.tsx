@@ -7,19 +7,16 @@ import type {
   ROSSetupSnippetOptions,
   ROSSetupSnippetResult,
 } from '../../types/api';
+import { SecurityFirewallFields } from './SecurityFirewallFields';
 import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
 import {
   EmailFields,
-  FastTrackFields,
-  FirewallFields,
   IPv6Fields,
-  ServicesFields,
 } from './SetupAdvancedFields';
 import {
   ConntrackFields,
   LoggingFields,
   SSHConfigFields,
-  UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import { LanRoutesFields } from './SetupRoutesFields';
@@ -41,10 +38,8 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
   onDownload,
   onNotify,
 }) => {
-  const [activeMod, setActiveMod] = useState<ROSSetupModule>('ipv6');
+  const [activeMod, setActiveMod] = useState<ROSSetupModule>('firewall');
   const [cleanupExisting, setCleanupExisting] = useState(false);
-  const [placeBeforeZero, setPlaceBeforeZero] = useState(true);
-  const [includeIPv6FT, setIncludeIPv6FT] = useState(true);
   const [includeBridge, setIncludeBridge] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [snippet, setSnippet] = useState<ROSSetupSnippetResult | null>(null);
@@ -59,8 +54,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
       const options: ROSSetupSnippetOptions = {
         module: activeMod,
         cleanup_existing: cleanupExisting,
-        place_before_zero: placeBeforeZero,
-        include_ipv6_ft: includeIPv6FT,
         include_bridge: includeBridge,
       };
       const res = await api.generateROSSetupSnippet({ setup: cfg, options });
@@ -138,12 +131,9 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
           {activeMod === 'wan' && <WanFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'time_ntp' && <TimeNTPFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'admin' && <AdminFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'services' && <ServicesFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'ssh' && <SSHConfigFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'firewall' && <FirewallFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'fasttrack' && <FastTrackFields cfg={cfg} />}
+          {activeMod === 'firewall' && <SecurityFirewallFields cfg={cfg} onChange={onChange} snippetMode />}
           {activeMod === 'ipv6' && <IPv6Fields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'upnp' && <UPnPFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'logging' && <LoggingFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'conntrack' && <ConntrackFields cfg={cfg} onChange={onChange} />}
           {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
@@ -165,30 +155,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               </label>
             )}
 
-            {(activeMod === 'services' || activeMod === 'fasttrack') && (
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={placeBeforeZero}
-                  onChange={(e) => setPlaceBeforeZero(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-                />
-                将防火墙规则安全置顶插入（防止被末尾 drop 规则挡住）
-              </label>
-            )}
-
-            {activeMod === 'fasttrack' && (
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={includeIPv6FT}
-                  onChange={(e) => setIncludeIPv6FT(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-                />
-                同时生成 IPv6 FastTrack（defconf: fasttrack6，需 ROS 7.18+）
-              </label>
-            )}
-
             {activeMod === 'ipv6' && (
               <label className="flex cursor-pointer items-center gap-2 text-slate-300">
                 <input
@@ -205,10 +171,7 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               activeMod === 'wan' ||
               activeMod === 'time_ntp' ||
               activeMod === 'ssh' ||
-              activeMod === 'firewall' ||
-              activeMod === 'fasttrack' ||
               activeMod === 'ipv6' ||
-              activeMod === 'upnp' ||
               activeMod === 'backup' ||
               activeMod === 'cf_ddns' ||
               activeMod === 'lan_routes') && (
@@ -223,9 +186,9 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               </label>
             )}
 
-            {activeMod === 'services' && (
+            {activeMod === 'firewall' && (
               <span className="text-[11px] text-slate-400">
-                已默认内置首步清理旧的管理端口放行、防爆破规则与 <code className="text-slate-300">mgmt_whitelist</code>，随后生成与全量脚本一致的外网规则。
+                已默认内置首步清理（仅删本工具管理的服务、防火墙、FastTrack 与地址列表旧规则），随后按与全量脚本一致的标准顺序整块重建；用户手工添加的其他规则不会被删除。
               </span>
             )}
 

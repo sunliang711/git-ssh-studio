@@ -247,21 +247,44 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		fwScript, err := buildIPv4FirewallBlock(cfg, netCalc, opts.CleanupExisting)
+		secBlock, err := buildSecurityAndFirewallBlock(cfg, netCalc, securityFirewallOpts{
+			includeUPnP:        true,
+			includeIPv6Sync:    true,
+			includeL2Hardening: true,
+		})
 		if err != nil {
 			return nil, err
 		}
-		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, opts.CleanupExisting)
-		if err != nil {
-			return nil, err
-		}
+		var b strings.Builder
+		b.WriteString("# 0. 确保 LAN / WAN 接口列表已存在\n")
+		b.WriteString(listsBlock + "\n")
+		b.WriteString("# 1. 清理本工具管理的旧规则与列表，并整块重建服务、防火墙、FastTrack 与联动规则\n")
+		b.WriteString(secBlock)
+
 		warnings := []string{
-			"该片段末尾包含「拦截其他所有 input 流量」及「拦截非 DSTNAT 的外网入站 forward 流量」规则，粘贴前请确认当前管理连接源 IP 在 LAN 接口列表或已放行端口内。",
+			"已按「清理旧规则 → UPnP/白名单 → IPv4 input/forward 与 FastTrack → /ip service 端口」与全量脚本完全一致的顺序整块生成。",
+			"清理仅匹配本工具规则的 comment 与地址列表（lan/mgmt_whitelist/upnplist），不会删除您手工添加的其它防火墙规则；若有手工规则请确保排在 drop other traffic 之前。",
+		}
+		if wl, wlErr := parseMgmtWhitelist(cfg.MgmtWhitelist); wlErr == nil && wl.hasEntries() {
+			if wl.hasV4() {
+				warnings = append(warnings, "已配置公网管理白名单 (mgmt_whitelist)：非 LAN 管理端口仅放行白名单来源，并跳过全网防爆破。")
+			} else {
+				warnings = append(warnings, "已填写公网管理白名单，但其中未包含 IPv4 地址或域名；IPv4 公网管理端口已保持关闭（仅限内网 LAN 访问）。")
+			}
+			if cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) && BoolOr(cfg.IPv6DropNonLAN, true) && !wl.hasV6() {
+				warnings = append(warnings, "已配置公网管理白名单，但其中未包含 IPv6 地址或域名；IPv6 公网管理端口已保持关闭（仅限内网 LAN 访问）。")
+			}
+		} else if _, guardPorts, _, gErr := collectServiceRulesAndGuard(cfg); gErr == nil && len(guardPorts) > 0 {
+			warnings = append(warnings, fmt.Sprintf("已为公网非 Web 管理端口 (%s) 启用阶梯防爆破：%s 内第 %d 次新建连接起加入 blacklist 封禁 %s。",
+				strings.Join(guardPorts, ","), cfg.MgmtGuardWindow, cfg.MgmtGuardMaxAttempts, cfg.MgmtGuardBanDuration))
+		}
+		if cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) {
+			warnings = append(warnings, "已同步重建 IPv6 防火墙 filter 规则（含服务放行/白名单及按版本门控的 fasttrack6）。")
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleFirewall,
-			Title:    "IPv4 基础防火墙与 DDNS",
-			Script:   strings.TrimSpace(listsBlock+"\n"+fwScript+"\n"+fwdGuard) + "\n",
+			Title:    "服务、防火墙与加速（整块重建）",
+			Script:   strings.TrimSpace(b.String()) + "\n",
 			Warnings: warnings,
 			Network:  &netCalc,
 		}, nil
@@ -1086,42 +1109,108 @@ func buildEmailBlock(cfg SetupConfig) (string, error) {
 	return "/tool e-mail set " + strings.Join(parts, " ") + "\n", nil
 }
 
-func buildIPv4FirewallBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting bool) (string, error) {
+type securityFirewallOpts struct {
+	includeUPnP        bool
+	includeIPv6Sync    bool
+	includeL2Hardening bool
+}
+
+func buildCloudDDNSBlock() string {
+	return "/ip cloud set ddns-enabled=yes ddns-update-interval=2m update-time=yes\n"
+}
+
+func buildSecurityAndFirewallBlock(cfg SetupConfig, netCalc NetworkCalc, opts securityFirewallOpts) (string, error) {
+	enableFW := BoolOr(cfg.EnableFirewall, true)
+	enableFT := BoolOr(cfg.EnableFastTrack, true)
+	enableSvcs := BoolOr(cfg.EnableServices, true)
+
 	qLanList, err := QuoteROS(cfg.LanListName)
 	if err != nil {
 		return "", err
 	}
 
 	var b strings.Builder
-	if BoolOr(cfg.EnableDDNS, true) {
-		b.WriteString("/ip cloud set ddns-enabled=yes ddns-update-interval=2m update-time=yes\n")
-	}
-	if cleanupExisting {
+
+	// 1. Always clean existing managed firewall rules & address lists first so full setup
+	// and standalone snippet share one idempotent whole-block path.
+	if enableFW {
 		fmt.Fprintf(&b, "/ip firewall address-list remove [find list=%s]\n", qLanList)
 		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
+	} else if enableSvcs {
+		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
+		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n")
+	}
+	if enableFW || enableFT {
+		b.WriteString(`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]` + "\n")
 	}
 
-	fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="established related" connection-state=established,related` + "\n")
-	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop invalid" connection-state=invalid` + "\n")
-	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")
-	if BoolOr(cfg.EnableUPnPDrop, true) {
-		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 in-interface-list="LAN" protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
-		b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 in-interface-list="LAN" protocol=udp src-address-list=!upnplist` + "\n")
-	}
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow lan traffic" in-interface-list="LAN"` + "\n")
-	b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp` + "\n")
-
-	if BoolOr(cfg.EnableServices, true) {
-		// Full IPv4 firewall already accepts all LAN traffic above, so skip redundant LAN-only port rules.
-		svcRules, err := buildServicesFirewallRules(cfg, false)
+	// 2. Sync UPnP & upnplist before input chain references !upnplist.
+	if opts.includeUPnP && cfg.EnableUPnP {
+		upnpBlock, err := buildUPnPBlock(cfg, true)
 		if err != nil {
 			return "", err
 		}
-		b.WriteString(svcRules)
+		b.WriteString(upnpBlock)
 	}
-	b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop other traffic"` + "\n")
+
+	// 3. IPv4 input chain (accepts LAN traffic first, then WAN service rules & drop tail).
+	if enableFW {
+		fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)
+		b.WriteString(`/ip firewall filter add action=accept chain=input comment="established related" connection-state=established,related` + "\n")
+		b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop invalid" connection-state=invalid` + "\n")
+		b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")
+		if BoolOr(cfg.EnableUPnPDrop, true) {
+			b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=2828 in-interface-list="LAN" protocol=tcp reject-with=icmp-network-unreachable src-address-list=!upnplist` + "\n")
+			b.WriteString(`/ip firewall filter add action=reject chain=input comment="reject upnp" dst-port=1900 in-interface-list="LAN" protocol=udp src-address-list=!upnplist` + "\n")
+		}
+		b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow lan traffic" in-interface-list="LAN"` + "\n")
+		b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp` + "\n")
+
+		if enableSvcs {
+			svcRules, err := buildServicesFirewallRules(cfg, false)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(svcRules)
+		}
+		b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop other traffic"` + "\n")
+	}
+
+	// 4. IPv4 forward chain: FastTrack precedes forward drop guards.
+	if enableFT {
+		b.WriteString(buildIPv4FastTrackBlock(false, false))
+	}
+	if enableFW {
+		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, false)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(fwdGuard)
+	}
+
+	// 5. Apply /ip service ports & L2 hardening after firewall accept rules are in place.
+	if enableSvcs {
+		svcBlock, err := buildServicesConfigBlock(cfg)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(svcBlock)
+		if opts.includeL2Hardening {
+			b.WriteString(buildL2AccessHardeningBlock(cfg))
+		}
+	}
+
+	// 6. Optionally sync IPv6 firewall filter chain in the unified snippet.
+	if opts.includeIPv6Sync && cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) {
+		includeFT6 := enableFT && rosVersionAtLeast(cfg.TargetROSVersion, ROSVersion718)
+		v6FW, err := buildIPv6FirewallFilterBlock(cfg, includeFT6, true)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(v6FW)
+	}
+
 	return b.String(), nil
 }
 
@@ -1180,6 +1269,84 @@ func buildIPv6FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 	return b.String()
 }
 
+func buildIPv6FirewallFilterBlock(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (string, error) {
+	var b strings.Builder
+	if cleanupExisting {
+		b.WriteString(`/ipv6 firewall address-list remove [find list=bad_ipv6]` + "\n")
+		b.WriteString(`/ipv6 firewall address-list remove [find list=mgmt_whitelist]` + "\n")
+		b.WriteString(`/ipv6 firewall filter remove [find comment~"^defconf:"]` + "\n")
+		b.WriteString(`/ipv6 firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n")
+	}
+	for _, item := range badIPv6Entries {
+		fmt.Fprintf(&b, `/ipv6 firewall address-list add address=%s comment=%q list=bad_ipv6`+"\n", item.address, item.comment)
+	}
+
+	// input chain
+	b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop invalid" connection-state=invalid` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept ICMPv6" protocol=icmpv6` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept DHCPv6-Client prefix delegation." dst-port=546 protocol=udp src-address=fe80::/16` + "\n")
+	if BoolOr(cfg.IPv6DropNonLAN, true) && BoolOr(cfg.EnableServices, true) {
+		rules, err := collectServiceRules(cfg)
+		if err != nil {
+			return "", err
+		}
+		wl, err := parseMgmtWhitelist(cfg.MgmtWhitelist)
+		if err != nil {
+			return "", err
+		}
+		if wl.hasEntries() {
+			if wl.hasV6() {
+				hasPublic := false
+				for _, r := range rules {
+					if !r.lanOnly {
+						hasPublic = true
+						break
+					}
+				}
+				if hasPublic {
+					if err := appendAddressListEntries(&b, "/ipv6 firewall address-list", "mgmt_whitelist", wl.v6Entries, ""); err != nil {
+						return "", err
+					}
+					for _, r := range rules {
+						if r.lanOnly {
+							continue
+						}
+						fmt.Fprintf(&b, `/ipv6 firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist`+"\n",
+							r.name, r.port)
+					}
+				}
+			}
+		} else {
+			for _, r := range rules {
+				if r.lanOnly {
+					continue
+				}
+				fmt.Fprintf(&b, `/ipv6 firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s protocol=tcp`+"\n",
+					r.name, r.port)
+			}
+		}
+	}
+	if BoolOr(cfg.IPv6DropNonLAN, true) {
+		b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"` + "\n")
+	}
+
+	// forward chain
+	if includeFastTrack6 {
+		b.WriteString(`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related` + "\n")
+	}
+	b.WriteString(`/ipv6 firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop invalid" connection-state=invalid` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop packets with bad src ipv6" src-address-list=bad_ipv6` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop packets with bad dst ipv6" dst-address-list=bad_ipv6` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: rfc4890 drop hop-limit=1" hop-limit=equal:1 protocol=icmpv6` + "\n")
+	b.WriteString(`/ipv6 firewall filter add action=accept chain=forward comment="defconf: accept ICMPv6" protocol=icmpv6` + "\n")
+	if BoolOr(cfg.IPv6DropNonLAN, true) {
+		b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"` + "\n")
+	}
+	return b.String(), nil
+}
+
 func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (string, error) {
 	if cfg.IPv6PrefixLength < 48 || cfg.IPv6PrefixLength > 64 {
 		return "", fmt.Errorf("ipv6PrefixLength 建议在 48-64 之间（常见 64）: %d", cfg.IPv6PrefixLength)
@@ -1230,79 +1397,11 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 	}
 
 	if BoolOr(cfg.IPv6EnableFirewall, true) {
-		if cleanupExisting {
-			b.WriteString(`/ipv6 firewall address-list remove [find list=bad_ipv6]` + "\n")
-			b.WriteString(`/ipv6 firewall address-list remove [find list=mgmt_whitelist]` + "\n")
-			b.WriteString(`/ipv6 firewall filter remove [find comment~"^defconf:"]` + "\n")
-			b.WriteString(`/ipv6 firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n")
+		v6FW, err := buildIPv6FirewallFilterBlock(cfg, includeFastTrack6, true)
+		if err != nil {
+			return "", err
 		}
-		for _, item := range badIPv6Entries {
-			fmt.Fprintf(&b, `/ipv6 firewall address-list add address=%s comment=%q list=bad_ipv6`+"\n", item.address, item.comment)
-		}
-
-		// input chain
-		b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop invalid" connection-state=invalid` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept ICMPv6" protocol=icmpv6` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=accept chain=input comment="defconf: accept DHCPv6-Client prefix delegation." dst-port=546 protocol=udp src-address=fe80::/16` + "\n")
-		if BoolOr(cfg.IPv6DropNonLAN, true) && BoolOr(cfg.EnableServices, true) {
-			rules, err := collectServiceRules(cfg)
-			if err != nil {
-				return "", err
-			}
-			wl, err := parseMgmtWhitelist(cfg.MgmtWhitelist)
-			if err != nil {
-				return "", err
-			}
-			if wl.hasEntries() {
-				if wl.hasV6() {
-					hasPublic := false
-					for _, r := range rules {
-						if !r.lanOnly {
-							hasPublic = true
-							break
-						}
-					}
-					if hasPublic {
-						if err := appendAddressListEntries(&b, "/ipv6 firewall address-list", "mgmt_whitelist", wl.v6Entries, ""); err != nil {
-							return "", err
-						}
-						for _, r := range rules {
-							if r.lanOnly {
-								continue
-							}
-							fmt.Fprintf(&b, `/ipv6 firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist`+"\n",
-								r.name, r.port)
-						}
-					}
-				}
-			} else {
-				for _, r := range rules {
-					if r.lanOnly {
-						continue
-					}
-					fmt.Fprintf(&b, `/ipv6 firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s protocol=tcp`+"\n",
-						r.name, r.port)
-				}
-			}
-		}
-		if BoolOr(cfg.IPv6DropNonLAN, true) {
-			b.WriteString(`/ipv6 firewall filter add action=drop chain=input comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"` + "\n")
-		}
-
-		// forward chain
-		if includeFastTrack6 {
-			b.WriteString(`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related` + "\n")
-		}
-		b.WriteString(`/ipv6 firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop invalid" connection-state=invalid` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop packets with bad src ipv6" src-address-list=bad_ipv6` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop packets with bad dst ipv6" dst-address-list=bad_ipv6` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: rfc4890 drop hop-limit=1" hop-limit=equal:1 protocol=icmpv6` + "\n")
-		b.WriteString(`/ipv6 firewall filter add action=accept chain=forward comment="defconf: accept ICMPv6" protocol=icmpv6` + "\n")
-		if BoolOr(cfg.IPv6DropNonLAN, true) {
-			b.WriteString(`/ipv6 firewall filter add action=drop chain=forward comment="defconf: drop everything else not coming from LAN" in-interface-list=!"LAN"` + "\n")
-		}
+		b.WriteString(v6FW)
 	}
 
 	return b.String(), nil

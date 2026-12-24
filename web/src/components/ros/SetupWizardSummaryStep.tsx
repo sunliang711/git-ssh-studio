@@ -78,7 +78,10 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
     enabledAdvancedTags.push(`SSH 配置${cfg.ssh_public_key?.trim() ? ' + 公钥' : ''}`);
   }
   if (cfg.enable_firewall !== false) {
-    enabledAdvancedTags.push(`IPv4 基础防火墙${cfg.enable_ddns !== false ? ' + DDNS' : ''}`);
+    enabledAdvancedTags.push('IPv4 基础防火墙');
+  }
+  if (cfg.enable_ddns !== false) {
+    enabledAdvancedTags.push('IP Cloud DDNS');
   }
   if (cfg.enable_fasttrack !== false) {
     enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);

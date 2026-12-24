@@ -2,18 +2,15 @@ import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
 import { StatusBadge } from '../StatusBadge';
+import { SecurityFirewallFields } from './SecurityFirewallFields';
 import {
   EmailFields,
-  FastTrackFields,
-  FirewallFields,
   IPv6Fields,
-  ServicesFields,
 } from './SetupAdvancedFields';
 import {
   ConntrackFields,
   LoggingFields,
   SSHConfigFields,
-  UPnPFields,
 } from './SetupExtraFields';
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import { LanRoutesFields } from './SetupRoutesFields';
@@ -87,43 +84,52 @@ export const SetupWizardAdvancedStep: React.FC<SetupWizardAdvancedStepProps> = (
   cfg,
   onChange,
   onNotify,
-}) => (
+}) => {
+  const activeSecurityParts: string[] = [];
+  if (cfg.enable_services !== false) activeSecurityParts.push('服务端口');
+  if (cfg.enable_firewall !== false) activeSecurityParts.push('IPv4 防火墙');
+  if (cfg.enable_fasttrack !== false) activeSecurityParts.push('FastTrack');
+  if (cfg.enable_upnp) activeSecurityParts.push('UPnP');
+
+  return (
   <div className="space-y-4">
     <div>
       <h2 className="text-base font-semibold text-slate-100">第 4 步 · 高级选装包（按需开关）</h2>
       <p className="mt-1 text-xs text-slate-400">
-        每一项都是独立模块：开启才生成对应 RouterOS 命令，关闭则保持干净跳过。
+        服务端口、防火墙、FastTrack 与 UPnP 统一按整块先清后建；其余每一项可按需开关。
       </p>
     </div>
 
-    <AdvancedToggleCard
-      title="常见服务端口与访问策略"
-      desc="统一调整 SSH / Web / Winbox 端口、设置仅内网或公网放行，并禁用 telnet/ftp/api"
-      enabled={cfg.enable_services !== false}
-      onToggle={(v) => onChange({ enable_services: v })}
-      badge="推荐开启"
-    >
-      <ServicesFields cfg={cfg} onChange={onChange} />
-    </AdvancedToggleCard>
+    <div className="rounded-xl border border-sky-500/40 bg-slate-900/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-slate-100">服务端口、防火墙、FastTrack 与 UPnP</span>
+            <StatusBadge tone="info">统一整块构建</StatusBadge>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">
+            集中管理服务端口/白名单/防爆破、IPv4 防火墙、FastTrack 加速与 UPnP，全量脚本与单模块片段保持完全一致
+          </p>
+        </div>
+        <StatusBadge tone={activeSecurityParts.length > 0 ? 'ok' : 'info'}>
+          {activeSecurityParts.length > 0 ? `已启用: ${activeSecurityParts.join(' / ')}` : '全部跳过'}
+        </StatusBadge>
+      </div>
+      <div className="border-t border-slate-800/80 p-4">
+        <SecurityFirewallFields cfg={cfg} onChange={onChange} />
+      </div>
+    </div>
 
     <AdvancedToggleCard
-      title="IPv4 基础防火墙与 IP Cloud DDNS"
-      desc="创建 LAN 地址列表、拦截非授权 input 流量，可选开启 MikroTik DDNS 与校时"
-      enabled={cfg.enable_firewall !== false}
-      onToggle={(v) => onChange({ enable_firewall: v })}
+      title="MikroTik IP Cloud DDNS 与云校时"
+      desc="开启自带免费域名解析（ddns-enabled=yes, 2m 刷新）与自动校时（update-time=yes）"
+      enabled={cfg.enable_ddns !== false}
+      onToggle={(v) => onChange({ enable_ddns: v })}
       badge="推荐开启"
     >
-      <FirewallFields cfg={cfg} onChange={onChange} />
-    </AdvancedToggleCard>
-
-    <AdvancedToggleCard
-      title="FastTrack 硬件/转发加速"
-      desc="开启 forward 链 fasttrack-connection（同时开启 IPv6 时自动附带 fasttrack6）"
-      enabled={cfg.enable_fasttrack !== false}
-      onToggle={(v) => onChange({ enable_fasttrack: v })}
-      badge="推荐开启"
-    >
-      <FastTrackFields cfg={cfg} />
+      <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs text-slate-300">
+        执行 <code className="text-sky-300">/ip cloud set ddns-enabled=yes ddns-update-interval=2m update-time=yes</code>
+      </div>
     </AdvancedToggleCard>
 
     <AdvancedToggleCard
@@ -143,15 +149,6 @@ export const SetupWizardAdvancedStep: React.FC<SetupWizardAdvancedStepProps> = (
       onToggle={(v) => onChange({ enable_ssh_config: v })}
     >
       <SSHConfigFields cfg={cfg} onChange={onChange} />
-    </AdvancedToggleCard>
-
-    <AdvancedToggleCard
-      title="UPnP 开关与白名单"
-      desc="开启 /ip upnp、绑定内外网接口，并把允许使用 UPnP 的内网设备写入 upnplist"
-      enabled={Boolean(cfg.enable_upnp)}
-      onToggle={(v) => onChange({ enable_upnp: v })}
-    >
-      <UPnPFields cfg={cfg} onChange={onChange} />
     </AdvancedToggleCard>
 
     <AdvancedToggleCard
@@ -230,4 +227,5 @@ export const SetupWizardAdvancedStep: React.FC<SetupWizardAdvancedStepProps> = (
       <LanRoutesFields cfg={cfg} onChange={onChange} />
     </AdvancedToggleCard>
   </div>
-);
+  );
+};

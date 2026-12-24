@@ -406,33 +406,18 @@ export const FirewallFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMo
         )}
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
-          <input
-            type="checkbox"
-            checked={cfg.enable_ddns !== false}
-            onChange={(e) => onChange({ enable_ddns: e.target.checked })}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-          />
-          <div>
-            <div className="font-medium text-slate-200">开启 IP Cloud DDNS 与自动校时</div>
-            <div className="text-[11px] text-slate-400">ddns-enabled=yes, 2m 刷新, update-time=yes</div>
-          </div>
-        </label>
-
-        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
-          <input
-            type="checkbox"
-            checked={cfg.enable_upnp_drop !== false}
-            onChange={(e) => onChange({ enable_upnp_drop: e.target.checked })}
-            className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-          />
-          <div>
-            <div className="font-medium text-slate-200">限制非白名单 UPnP 请求</div>
-            <div className="text-[11px] text-slate-400">拒绝非 upnplist 对 TCP 2828 / UDP 1900 的访问</div>
-          </div>
-        </label>
-      </div>
+      <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+        <input
+          type="checkbox"
+          checked={cfg.enable_upnp_drop !== false}
+          onChange={(e) => onChange({ enable_upnp_drop: e.target.checked })}
+          className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+        />
+        <div>
+          <div className="font-medium text-slate-200">限制非白名单 UPnP 请求</div>
+          <div className="text-[11px] text-slate-400">拒绝非 upnplist 对 TCP 2828 / UDP 1900 的访问</div>
+        </div>
+      </label>
     </div>
   );
 };

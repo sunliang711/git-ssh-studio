@@ -598,45 +598,31 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	b.WriteString(wanBlock)
 	b.WriteString(":log info \"ros-setup: wan/dns ok\"\n")
 
-	// 3. 常见管理服务端口 (可选，默认开启)
-	if BoolOr(cfg.EnableServices, true) {
-		svcBlock, err := buildServicesConfigBlock(cfg)
-		if err != nil {
-			return nil, err
-		}
-		b.WriteString("\n# === 3. 管理服务端口（核心） ===\n")
-		b.WriteString(svcBlock)
-		b.WriteString(":log info \"ros-setup: services ok\"\n")
-	}
-
-	// 4. IPv4 基础防火墙 & DDNS (可选，默认开启)
+	// 3. 管理服务端口、IPv4 基础防火墙与 FastTrack 加速（统一先清后建，核心保底）
 	enableFW := BoolOr(cfg.EnableFirewall, true)
-	if enableFW {
-		fwBlock, err := buildIPv4FirewallBlock(cfg, netCalc, false)
-		if err != nil {
-			return nil, err
-		}
-		b.WriteString("\n# === 4. IPv4 基础防火墙与 DDNS（核心） ===\n")
-		b.WriteString(fwBlock)
-	}
-
-	// 5. IPv4 FastTrack (可选，默认开启)
 	enableFT := BoolOr(cfg.EnableFastTrack, true)
-	if enableFT {
-		ftBlock := buildIPv4FastTrackBlock(false, false)
-		b.WriteString("\n# === 5. IPv4 FastTrack 加速（核心） ===\n")
-		b.WriteString(ftBlock)
-	}
-
-	// 5.1 IPv4 forward 防护规则（放在 FastTrack 之后）
-	if enableFW {
-		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, false)
+	enableSvcs := BoolOr(cfg.EnableServices, true)
+	if enableFW || enableFT || enableSvcs {
+		secBlock, err := buildSecurityAndFirewallBlock(cfg, netCalc, securityFirewallOpts{
+			includeUPnP:        false,
+			includeIPv6Sync:    false,
+			includeL2Hardening: false,
+		})
 		if err != nil {
 			return nil, err
 		}
-		b.WriteString("\n# === 5.1 IPv4 forward 基础防护（核心） ===\n")
-		b.WriteString(fwdGuard)
-		b.WriteString(":log info \"ros-setup: firewall ok\"\n")
+		b.WriteString("\n# === 3. 管理服务端口、IPv4 防火墙与 FastTrack（核心） ===\n")
+		b.WriteString(secBlock)
+		if enableSvcs {
+			b.WriteString(":log info \"ros-setup: services ok\"\n")
+		}
+		if enableFW || enableFT {
+			b.WriteString(":log info \"ros-setup: firewall ok\"\n")
+		}
+	}
+	if BoolOr(cfg.EnableDDNS, true) {
+		b.WriteString("\n# === 3.1 MikroTik IP Cloud DDNS 与校时 ===\n")
+		b.WriteString(buildCloudDDNSBlock())
 	}
 
 	// 6. 管理员账号（前置到选装包之前，确保任何选装失败都不会锁门）

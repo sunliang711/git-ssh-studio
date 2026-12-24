@@ -528,27 +528,47 @@ wwwLanOnly=true
 	}
 
 	fwClean, err := GenerateSetupSnippet(SetupConfig{
-		Subnet:  "10.30.0.0/24",
-		WanMode: WanModePPPoE,
+		Subnet:        "10.30.0.0/24",
+		WanMode:       WanModePPPoE,
+		EnableUPnP:    true,
+		UPnPWhitelist: "10.30.0.5|nas",
+		EnableIPv6:    true,
+		MgmtWhitelist: "1.2.3.4|office\n240e:1234::/48|home-v6",
 	}, SetupSnippetOptions{
-		Module:          ModuleFirewall,
-		CleanupExisting: true,
+		Module: ModuleFirewall,
 	})
 	if err != nil {
 		t.Fatalf("firewall cleanup snippet failed: %v", err)
 	}
 	for _, want := range []string{
+		`/ip firewall address-list remove [find list="lan"]`,
+		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
+		`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]`,
+		`/ip upnp interfaces remove [find]`,
+		`/ip firewall address-list add address=10.30.0.5 list=upnplist comment="nas"`,
 		`comment="drop invalid" connection-state=invalid`,
+		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist`,
+		`comment="defconf: fasttrack" connection-state=established,related`,
 		`comment="defconf: drop invalid" connection-state=invalid`,
 		`comment="defconf: drop all from WAN not DSTNATed"`,
-		`/ip firewall filter remove [find chain=forward comment~"^defconf: drop (invalid|all from WAN not DSTNATed)"]`,
+		`/ip service set ssh port=20000`,
+		`/tool mac-server set allowed-interface-list="LAN"`,
+		`/ipv6 firewall address-list add address=240e:1234::/48 list=mgmt_whitelist comment="home-v6"`,
+		`/ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6"`,
 	} {
 		if !strings.Contains(fwClean.Script, want) {
-			t.Fatalf("firewall cleanup snippet missing %q:\n%s", want, fwClean.Script)
+			t.Fatalf("firewall unified snippet missing %q:\n%s", want, fwClean.Script)
 		}
 	}
 	if strings.Contains(fwClean.Script, `port from lan`) {
 		t.Fatalf("firewall snippet should skip redundant LAN-only port rules:\n%s", fwClean.Script)
+	}
+	// UPnP list population must appear before reject upnp input rule, and firewall accept before /ip service set.
+	if strings.Index(fwClean.Script, `list=upnplist`) > strings.Index(fwClean.Script, `comment="reject upnp"`) {
+		t.Fatalf("upnplist should be populated before reject upnp rule:\n%s", fwClean.Script)
+	}
+	if strings.Index(fwClean.Script, `comment="allow ssh port"`) > strings.Index(fwClean.Script, `/ip service set ssh port=20000`) {
+		t.Fatalf("firewall allow ssh rule must precede /ip service set ssh:\n%s", fwClean.Script)
 	}
 }
 
@@ -1565,7 +1585,7 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateSetup(all LAN) failed: %v", err)
 	}
-	if strings.Contains(lanRes.Script, `mgmt bruteforce`) {
+	if strings.Contains(lanRes.Script, `action=add-src-to-address-list`) {
 		t.Fatalf("did not expect brute-force rules when all ports LAN-only:\n%s", lanRes.Script)
 	}
 	if strings.Contains(lanRes.Script, `port from lan`) {
@@ -1791,7 +1811,7 @@ func TestMgmtWhitelist(t *testing.T) {
 	if strings.Contains(res.Script, `/ipv6 firewall address-list add address=47.92.194.5`) {
 		t.Fatalf("IPv4 address must not be added to IPv6 address-list:\n%s", res.Script)
 	}
-	if strings.Contains(res.Script, `mgmt bruteforce`) || strings.Contains(res.Script, `src-address-list=!blacklist`) {
+	if strings.Contains(res.Script, `action=add-src-to-address-list`) || strings.Contains(res.Script, `src-address-list=!blacklist`) {
 		t.Fatalf("brute-force rules should be skipped when mgmtWhitelist is active:\n%s", res.Script)
 	}
 
