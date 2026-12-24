@@ -39,6 +39,16 @@ export function collectSetupIssues(cfg: ROSSetupConfig): SetupIssue[] {
   }
 
   const advanced = SETUP_STEP.advanced;
+  const hasPublicMgmtPort =
+    cfg.enable_services !== false &&
+    (!cfg.ssh_lan_only ||
+      cfg.www_lan_only === false ||
+      !cfg.winbox_lan_only ||
+      (cfg.disable_legacy_svcs === false &&
+        (cfg.extra_services || []).some((s) => s.enabled && s.lan_only === false)));
+  if (cfg.enable_services !== false && cfg.enable_mgmt_mode_switch && hasPublicMgmtPort && !(cfg.mgmt_whitelist || '').trim()) {
+    add(advanced, 'services', '已开启双规则预埋与热切换，请填写至少一条公网来源白名单');
+  }
   if (cfg.enable_ssh_config && (cfg.ssh_public_key || '').includes('\n')) {
     add(advanced, 'ssh', 'SSH 公钥必须为单行 OpenSSH 格式');
   }

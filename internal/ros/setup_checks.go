@@ -214,7 +214,11 @@ func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) [
 				}
 			}
 		}
-		if wlErr == nil && wl.hasEntries() && hasPublicPort {
+		if cfg.EnableMgmtModeSwitch && hasPublicPort {
+			if wlErr == nil && wl.hasEntries() {
+				warnings = append(warnings, fmt.Sprintf("已开启「白名单与防爆破」双规则预埋（初始模式 %s）：两套规则均写入路由器，后续可通过 :global mgmtMode 与 /system script run mgmt-mode 热切换。", effectiveMgmtDefaultMode(cfg)))
+			}
+		} else if wlErr == nil && wl.hasEntries() && hasPublicPort {
 			if wl.hasV4() {
 				warnings = append(warnings, "已配置公网管理白名单 (mgmt_whitelist)：非 LAN 管理端口仅放行白名单来源（并跳过全网防爆破），请确保保留至少一个稳定出口 IP 或跳板机以免锁门。")
 			} else {

@@ -212,6 +212,8 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		MgmtGuardWindow:           pickStr(over.MgmtGuardWindow, base.MgmtGuardWindow),
 		MgmtGuardBanDuration:      pickStr(over.MgmtGuardBanDuration, base.MgmtGuardBanDuration),
 		MgmtWhitelist:             pickStr(over.MgmtWhitelist, base.MgmtWhitelist),
+		EnableMgmtModeSwitch:      over.EnableMgmtModeSwitch || base.EnableMgmtModeSwitch,
+		MgmtDefaultMode:           pickStr(over.MgmtDefaultMode, base.MgmtDefaultMode),
 		ExtraServices:             extraServices,
 		EnableSSHConfig:         over.EnableSSHConfig || base.EnableSSHConfig,
 		SSHStrongCrypto:         pickBoolPtr(over.SSHStrongCrypto, base.SSHStrongCrypto),

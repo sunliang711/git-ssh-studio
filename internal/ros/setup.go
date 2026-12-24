@@ -320,6 +320,7 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	}
 	cfg.MgmtGuardWindow = def(cfg.MgmtGuardWindow, "1m")
 	cfg.MgmtGuardBanDuration = def(cfg.MgmtGuardBanDuration, "1h")
+	cfg.MgmtDefaultMode = strings.ToLower(strings.TrimSpace(cfg.MgmtDefaultMode))
 
 	cfg.SSHPublicKey = strings.TrimSpace(cfg.SSHPublicKey)
 	cfg.SSHKeyComment = strings.TrimSpace(cfg.SSHKeyComment)

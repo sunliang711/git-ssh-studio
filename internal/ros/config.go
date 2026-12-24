@@ -148,6 +148,7 @@ func isSetupKey(key string) bool {
 		"sshPort", "wwwPort", "winboxPort", "enableServices",
 		"sshLanOnly", "wwwLanOnly", "winboxLanOnly", "disableLegacySvcs", "macServerLanOnly", "neighborDiscoveryLanOnly",
 		"enableMgmtBruteForceGuard", "mgmtGuardMaxAttempts", "mgmtGuardWindow", "mgmtGuardBanDuration", "mgmtWhitelist",
+		"enableMgmtModeSwitch", "mgmtDefaultMode",
 		"adminUser", "adminUserPassword", "disableDefaultAdmin",
 		"dnsServer", "dnsCacheSize", "brName", "poolName", "dhcpPoolStart", "dhcpPoolEnd", "leaseTime", "wanPort", "wanEthName",
 		"enableTimeNTP", "timeZone", "enableNTP", "ntpServers",
@@ -301,6 +302,14 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		cfg.MgmtGuardBanDuration = val
 	case "mgmtWhitelist":
 		cfg.MgmtWhitelist = val
+	case "enableMgmtModeSwitch":
+		b, err := parseConfigBool(key, val)
+		if err != nil {
+			return err
+		}
+		cfg.EnableMgmtModeSwitch = b
+	case "mgmtDefaultMode":
+		cfg.MgmtDefaultMode = val
 	case "adminUser":
 		cfg.AdminUser = val
 	case "adminUserPassword":

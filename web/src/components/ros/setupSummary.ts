@@ -3,7 +3,11 @@ import { effectiveIPv6Interface } from './setupTypes';
 
 /** 管理端口一览，标明每个端口从哪里能访问。 */
 export function describeServicePorts(cfg: ROSSetupConfig): string {
-  const publicScope = (cfg.mgmt_whitelist || '').trim() ? '公网白名单' : '公网';
+  const publicScope = cfg.enable_mgmt_mode_switch
+    ? `公网双规则切换(${cfg.mgmt_default_mode || 'whitelist'})`
+    : (cfg.mgmt_whitelist || '').trim()
+      ? '公网白名单'
+      : '公网';
   const scope = (lanOnly: boolean) => (lanOnly ? '内网' : publicScope);
   return [
     `SSH ${cfg.ssh_port}（${scope(Boolean(cfg.ssh_lan_only))}）`,
@@ -26,7 +30,9 @@ export function listAdvancedFeatures(cfg: ROSSetupConfig): string[] {
   const hasMgmtWhitelist = Boolean((cfg.mgmt_whitelist || '').trim());
   if (cfg.enable_services !== false) {
     tags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
-    if (hasMgmtWhitelist && (!cfg.ssh_lan_only || cfg.www_lan_only === false || !cfg.winbox_lan_only)) {
+    if (cfg.enable_mgmt_mode_switch && (!cfg.ssh_lan_only || cfg.www_lan_only === false || !cfg.winbox_lan_only)) {
+      tags.push(`公网双规则热切换 (mgmt-mode, 默认 ${cfg.mgmt_default_mode || 'whitelist'})`);
+    } else if (hasMgmtWhitelist && (!cfg.ssh_lan_only || cfg.www_lan_only === false || !cfg.winbox_lan_only)) {
       tags.push('公网管理白名单 (mgmt_whitelist)');
     } else if (
       cfg.enable_mgmt_brute_force_guard !== false &&

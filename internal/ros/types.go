@@ -137,6 +137,8 @@ type SetupConfig struct {
 	MgmtGuardWindow           string               `json:"mgmt_guard_window,omitempty"`
 	MgmtGuardBanDuration      string               `json:"mgmt_guard_ban_duration,omitempty"`
 	MgmtWhitelist             string               `json:"mgmt_whitelist,omitempty"`
+	EnableMgmtModeSwitch      bool                 `json:"enable_mgmt_mode_switch,omitempty"`
+	MgmtDefaultMode           string               `json:"mgmt_default_mode,omitempty"`
 	ExtraServices             []ExtraServiceConfig `json:"extra_services,omitempty"`
 
 	// 高级 · SSH 公钥与 SSH 参数

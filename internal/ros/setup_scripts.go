@@ -564,3 +564,63 @@ func renderCFDDNSCoreScript(p cfDDNSScriptParams) (string, error) {
 }
 `, qDomain, qEmailTo, qTitle, p.TTL, proxiedStr, qV4Iface, qV6Iface, qV6Pool, qV4Cache, qV6Cache, qV4Pub), nil
 }
+
+func buildMgmtModeSwitchScriptBlock(cfg SetupConfig, includeIPv6, cleanupExisting bool) (string, error) {
+	defaultMode := effectiveMgmtDefaultMode(cfg)
+	qDefaultMode, err := QuoteROS(defaultMode)
+	if err != nil {
+		return "", err
+	}
+
+	renderBranch := func(mode, wlAction, bfAction string) string {
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "  /ip firewall filter %s [find chain=input comment~\"\\\\[whitelist\\\\]\\$\"]\n", wlAction)
+		fmt.Fprintf(&sb, "  /ip firewall filter %s [find chain=input comment~\"^(mgmt bruteforce|allow .* \\\\[bruteforce\\\\]\\$)\"]\n", bfAction)
+		if includeIPv6 {
+			fmt.Fprintf(&sb, "  /ipv6 firewall filter %s [find chain=input comment~\"\\\\[whitelist\\\\]\\$\"]\n", wlAction)
+			fmt.Fprintf(&sb, "  /ipv6 firewall filter %s [find chain=input comment~\"\\\\[bruteforce\\\\]\\$\"]\n", bfAction)
+		}
+		fmt.Fprintf(&sb, "  :log info \"mgmt-mode: switched to %s\"\n", mode)
+		return sb.String()
+	}
+
+	var src strings.Builder
+	src.WriteString(":global mgmtMode\n")
+	src.WriteString(":local mode $mgmtMode\n")
+	src.WriteString(":if ([:typeof $mode] = \"nothing\" || $mode = \"\") do={\n")
+	src.WriteString("  :local bfEnabled [/ip firewall filter find chain=input comment~\"^(mgmt bruteforce|allow .* \\\\[bruteforce\\\\]\\$)\" disabled=no]\n")
+	src.WriteString("  :if ([:len $bfEnabled] > 0) do={\n")
+	src.WriteString("    :set mode \"whitelist\"\n")
+	src.WriteString("  } else={\n")
+	src.WriteString("    :set mode \"bruteforce\"\n")
+	src.WriteString("  }\n")
+	src.WriteString("  :set mgmtMode $mode\n")
+	src.WriteString("}\n")
+	src.WriteString(":if ($mode = \"whitelist\") do={\n")
+	src.WriteString(renderBranch("whitelist", "enable", "disable"))
+	src.WriteString("} else={\n")
+	src.WriteString("  :if ($mode = \"bruteforce\") do={\n")
+	src.WriteString(renderBranch("bruteforce", "disable", "enable"))
+	src.WriteString("  } else={\n")
+	src.WriteString("    :if ($mode = \"hybrid\") do={\n")
+	src.WriteString(renderBranch("hybrid", "enable", "enable"))
+	src.WriteString("    } else={\n")
+	src.WriteString("      :log error (\"mgmt-mode: invalid mgmtMode=\" . $mode)\n")
+	src.WriteString("      :error (\"invalid mgmtMode: \" . $mode)\n")
+	src.WriteString("    }\n")
+	src.WriteString("  }\n")
+	src.WriteString("}\n")
+
+	qSource, err := quoteROSMultiline(src.String())
+	if err != nil {
+		return "", err
+	}
+
+	var b strings.Builder
+	if cleanupExisting {
+		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n")
+	}
+	fmt.Fprintf(&b, "/system script add name=\"mgmt-mode\" policy=%s comment=\"Switch WAN mgmt firewall between whitelist / bruteforce / hybrid via :global mgmtMode\" source=%s\n", cfDDNSScriptPolicy, qSource)
+	fmt.Fprintf(&b, ":global mgmtMode %s\n", qDefaultMode)
+	return b.String(), nil
+}

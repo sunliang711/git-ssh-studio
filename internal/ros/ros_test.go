@@ -1916,3 +1916,110 @@ func TestMgmtWhitelist(t *testing.T) {
 		t.Fatalf("unexpected merged MgmtWhitelist: %q", merged.MgmtWhitelist)
 	}
 }
+
+func TestMgmtModeSwitch(t *testing.T) {
+	// 1. Full setup with EnableMgmtModeSwitch=true and defaultMode=whitelist emits both IPv4+IPv6 rule sets and mgmt-mode script.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:               "10.1.1.0/24",
+		WanMode:              WanModeDHCP,
+		AdminUserPassword:    "Str0ng!Pass#2026",
+		EnableIPv6:           true,
+		SSHLanOnly:           BoolPtr(false),
+		WWWLanOnly:           BoolPtr(false),
+		WinboxLanOnly:        BoolPtr(false),
+		MgmtWhitelist:        "47.92.194.5|aliyun\n240e:1234::/48|home-v6\nddns.example.com|jump",
+		EnableMgmtModeSwitch: true,
+		MgmtDefaultMode:      "whitelist",
+		MgmtGuardBanDuration: "8h",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup with EnableMgmtModeSwitch failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip firewall address-list add address=47.92.194.5 list=mgmt_whitelist comment="aliyun"`,
+		`/ip firewall filter add action=accept chain=input comment="allow ssh port [whitelist]" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist` + "\n",
+		`/ip firewall filter add action=add-src-to-address-list address-list=blacklist address-list-timeout=8h chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage3 disabled=yes` + "\n",
+		`/ip firewall filter add action=accept chain=input comment="allow ssh port [bruteforce]" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist disabled=yes` + "\n",
+		`/ip firewall filter add action=accept chain=input comment="allow www port [bruteforce]" dst-port=8000 in-interface-list="WAN" protocol=tcp disabled=yes` + "\n",
+		`/ipv6 firewall filter add action=accept chain=input comment="allow ssh port [whitelist]" dst-port=20000 in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist` + "\n",
+		`/ipv6 firewall filter add action=accept chain=input comment="allow ssh port [bruteforce]" dst-port=20000 in-interface-list=!"LAN" protocol=tcp disabled=yes` + "\n",
+		`/system script add name="mgmt-mode"`,
+		`/ipv6 firewall filter enable`,
+		`:global mgmtMode "whitelist"`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("expected %q in dual-mode setup:\n%s", want, res.Script)
+		}
+	}
+
+	// 2. ModuleServices with PlaceBeforeZero=true and MgmtDefaultMode=bruteforce disables whitelist rules initially.
+	snip, err := GenerateSetupSnippet(SetupConfig{
+		SSHLanOnly:           BoolPtr(false),
+		WWWLanOnly:           BoolPtr(true),
+		WinboxLanOnly:        BoolPtr(false),
+		MgmtWhitelist:        "1.2.3.4|office",
+		EnableMgmtModeSwitch: true,
+		MgmtDefaultMode:      "bruteforce",
+		MgmtGuardBanDuration: "8h",
+	}, SetupSnippetOptions{
+		Module:          ModuleServices,
+		PlaceBeforeZero: true,
+	})
+	if err != nil {
+		t.Fatalf("ModuleServices dual-mode snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`/system script remove [find name="mgmt-mode"]`,
+		`comment="allow ssh port [whitelist]" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist disabled=yes place-before=($inFirst->0)`,
+		`comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
+		`comment="allow ssh port [bruteforce]" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+		`/system script add name="mgmt-mode"`,
+		`:global mgmtMode "bruteforce"`,
+	} {
+		if !strings.Contains(snip.Script, want) {
+			t.Fatalf("ModuleServices dual-mode snippet missing %q:\n%s", want, snip.Script)
+		}
+	}
+
+	// 3. Validation errors for invalid switch configurations.
+	if _, err := GenerateSetupSnippet(SetupConfig{
+		SSHLanOnly:           BoolPtr(false),
+		EnableMgmtModeSwitch: true,
+	}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
+		t.Fatal("expected error when EnableMgmtModeSwitch=true with empty MgmtWhitelist")
+	}
+	if _, err := GenerateSetupSnippet(SetupConfig{
+		SSHLanOnly:           BoolPtr(false),
+		MgmtWhitelist:        "1.2.3.4",
+		EnableMgmtModeSwitch: true,
+		MgmtDefaultMode:      "invalid",
+	}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
+		t.Fatal("expected error for invalid MgmtDefaultMode")
+	}
+	if _, err := GenerateSetupSnippet(SetupConfig{
+		SSHLanOnly:                BoolPtr(false),
+		MgmtWhitelist:             "1.2.3.4",
+		EnableMgmtModeSwitch:      true,
+		EnableMgmtBruteForceGuard: BoolPtr(false),
+	}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
+		t.Fatal("expected error when EnableMgmtBruteForceGuard=false with EnableMgmtModeSwitch=true")
+	}
+
+	// 4. .conf round-trip & MergeSetupConfig.
+	rendered := RenderUpdatedSetupConfig("", SetupConfig{
+		MgmtWhitelist:        "1.2.3.4|office",
+		EnableMgmtModeSwitch: true,
+		MgmtDefaultMode:      "bruteforce",
+	}, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v", err)
+	}
+	if !parsed.Setup.EnableMgmtModeSwitch || parsed.Setup.MgmtDefaultMode != "bruteforce" {
+		t.Fatalf("unexpected parsed switch fields: %+v", parsed.Setup)
+	}
+	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
+	if !merged.EnableMgmtModeSwitch || merged.MgmtDefaultMode != "bruteforce" {
+		t.Fatalf("unexpected merged switch fields: %+v", merged)
+	}
+}

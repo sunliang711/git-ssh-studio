@@ -144,6 +144,8 @@ const FIELD_META: readonly FieldDiffMeta[] = [
   { key: 'mgmt_guard_window', group: '服务与防护', label: '防爆破统计窗口' },
   { key: 'mgmt_guard_ban_duration', group: '服务与防护', label: '防爆破封禁时长' },
   { key: 'mgmt_whitelist', group: '服务与防护', label: '公网管理白名单' },
+  { key: 'enable_mgmt_mode_switch', group: '服务与防护', label: 'RouterOS 双规则变量切换', kind: 'bool' },
+  { key: 'mgmt_default_mode', group: '服务与防护', label: '双规则初始默认模式', emptyLabel: 'whitelist' },
 
   // SSH 公钥与参数
   { key: 'enable_ssh_config', group: 'SSH 配置', label: 'SSH 公钥与参数', kind: 'bool' },

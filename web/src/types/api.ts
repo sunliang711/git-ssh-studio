@@ -467,6 +467,8 @@ export interface ROSSetupConfig {
   mgmt_guard_window?: string;
   mgmt_guard_ban_duration?: string;
   mgmt_whitelist?: string;
+  enable_mgmt_mode_switch?: boolean;
+  mgmt_default_mode?: 'whitelist' | 'bruteforce' | 'hybrid' | string;
   extra_services?: ROSExtraServiceConfig[];
 
   enable_ssh_config?: boolean;

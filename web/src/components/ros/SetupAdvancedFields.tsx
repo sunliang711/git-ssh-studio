@@ -255,7 +255,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </label>
       </div>
 
-      {(publicPorts.length > 0 || hasWhitelist) && (
+      {(publicPorts.length > 0 || hasWhitelist || cfg.enable_mgmt_mode_switch) && (
         <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -282,11 +282,62 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           <p className="text-[11px] text-slate-500">
             支持 IPv4 / IPv6 / CIDR / DDNS 域名（每行或逗号分隔，可选 <code className="text-slate-400">|备注</code>）。填写后将按地址族分流写入 <code className="text-slate-400">mgmt_whitelist</code>；若未填 IPv6 或域名，IPv6 公网管理端口保持关闭。
           </p>
-          {hasWhitelist && (
+          {hasWhitelist && !cfg.enable_mgmt_mode_switch && (
             <p className="text-[11px] text-amber-300">
               防锁门提醒：公网出口 IP 或 DDNS 变动会导致白名单拦截远程管理，建议保留至少一个固定跳板机或云服务器 IP。
             </p>
           )}
+
+          <div className="mt-2 space-y-2 border-t border-slate-800/80 pt-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-slate-200">
+              <input
+                type="checkbox"
+                checked={Boolean(cfg.enable_mgmt_mode_switch)}
+                onChange={(e) =>
+                  onChange(
+                    e.target.checked
+                      ? {
+                          enable_mgmt_mode_switch: true,
+                          enable_mgmt_brute_force_guard: true,
+                          mgmt_default_mode: cfg.mgmt_default_mode || 'whitelist',
+                        }
+                      : { enable_mgmt_mode_switch: false },
+                  )
+                }
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+              />
+              <span className="font-medium">
+                在 RouterOS 中预埋双套规则并生成变量热切换脚本（<code className="text-slate-300">mgmt-mode</code>）
+              </span>
+            </label>
+            {cfg.enable_mgmt_mode_switch && (
+              <div className="space-y-2 pl-5">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-400">初始默认启用模式 (:global mgmtMode)</label>
+                    <div className="mt-1">
+                      <Select
+                        mono
+                        value={cfg.mgmt_default_mode || 'whitelist'}
+                        onChange={(val) => onChange({ mgmt_default_mode: val })}
+                        options={[
+                          { value: 'whitelist', label: 'whitelist（仅白名单放行）' },
+                          { value: 'bruteforce', label: 'bruteforce（全公网 + 防爆破）' },
+                          { value: 'hybrid', label: 'hybrid（白名单直通 + 其余防爆破）' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  同时写入「白名单」与「防爆破」两套防火墙规则（未启用组设为 <code className="text-slate-300">disabled=yes</code>），并创建{' '}
+                  <code className="text-slate-300">/system script "mgmt-mode"</code>。后续在路由器修改{' '}
+                  <code className="text-slate-300">:global mgmtMode "whitelist" | "bruteforce" | "hybrid"</code> 后执行{' '}
+                  <code className="text-slate-300">/system script run mgmt-mode</code> 即可热切换，重启不丢状态。
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -296,12 +347,18 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             <input
               type="checkbox"
               checked={cfg.enable_mgmt_brute_force_guard !== false}
-              onChange={(e) => onChange({ enable_mgmt_brute_force_guard: e.target.checked })}
+              onChange={(e) =>
+                onChange(
+                  e.target.checked
+                    ? { enable_mgmt_brute_force_guard: true }
+                    : { enable_mgmt_brute_force_guard: false, enable_mgmt_mode_switch: false },
+                )
+              }
               className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
             />
             <span className="font-medium">公网管理端口防爆破阶梯限频（仅限 WAN · 自动加入 blacklist）</span>
           </label>
-          {cfg.enable_mgmt_brute_force_guard !== false && !hasWhitelist && guardedPorts.length > 0 && (
+          {cfg.enable_mgmt_brute_force_guard !== false && (!hasWhitelist || cfg.enable_mgmt_mode_switch) && guardedPorts.length > 0 && (
             <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-300">
               保护: {guardedPorts.join(', ')}
             </span>
@@ -310,7 +367,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
         {cfg.enable_mgmt_brute_force_guard !== false && (
           <div className="space-y-2.5">
-            {hasWhitelist ? (
+            {hasWhitelist && !cfg.enable_mgmt_mode_switch ? (
               <p className="text-[11px] text-emerald-300/90">
                 已填写公网来源白名单，公网仅放行白名单地址，已自动跳过全网阶梯防爆破规则。
               </p>
@@ -364,7 +421,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               </div>
             )}
 
-            {!hasWhitelist && cfg.www_lan_only === false && (
+            {(!hasWhitelist || cfg.enable_mgmt_mode_switch) && cfg.www_lan_only === false && (
               <p className="text-[11px] text-amber-300">
                 提示：www (HTTP) 因浏览器打开页面会并发建立多条 TCP 连接，已自动排除在阶梯限频外；公网建议使用 VPN 或 SSH 端口转发。
               </p>

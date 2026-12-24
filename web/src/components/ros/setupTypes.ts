@@ -74,6 +74,8 @@ export const defaultSetupConfig: ROSSetupConfig = {
   mgmt_guard_window: '1m',
   mgmt_guard_ban_duration: '1h',
   mgmt_whitelist: '',
+  enable_mgmt_mode_switch: false,
+  mgmt_default_mode: 'whitelist',
 
   enable_ssh_config: false,
   ssh_strong_crypto: true,
@@ -427,6 +429,10 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `mgmtGuardBanDuration=${cfg.mgmt_guard_ban_duration || '1h'}`,
     ...(cfg.mgmt_whitelist?.trim()
       ? [`mgmtWhitelist=${cfg.mgmt_whitelist.replace(/\r?\n/g, ',').trim()}`]
+      : []),
+    `enableMgmtModeSwitch=${Boolean(cfg.enable_mgmt_mode_switch)}`,
+    ...(cfg.enable_mgmt_mode_switch
+      ? [`mgmtDefaultMode=${cfg.mgmt_default_mode || 'whitelist'}`]
       : []),
     '',
     '# --- 高级 · SSH 公钥与参数 ---',
