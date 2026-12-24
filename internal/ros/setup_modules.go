@@ -953,7 +953,7 @@ func buildBruteForceStageLines(cfg SetupConfig, guardPorts []string, extraArg st
 	var lines []string
 	lastStage := maxAttempts - 1
 	lines = append(lines, fmt.Sprintf(
-		`/ip firewall filter add action=add-src-to-address-list address-list=blacklist address-list-timeout=%s chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=%s in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage%d%s`,
+		`/ip firewall filter add action=add-src-to-address-list address-list=blacklist address-list-timeout=%s chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=%s in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage%d%s`,
 		banDuration, portsCSV, lastStage, extraArg,
 	))
 	for s := lastStage - 1; s >= 1; s-- {

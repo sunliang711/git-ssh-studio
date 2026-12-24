@@ -1569,8 +1569,14 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateSetup(all public) failed: %v", err)
 	}
-	if !strings.Contains(pubRes.Script, `address-list=blacklist address-list-timeout=30m chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage2`) {
+	if !strings.Contains(pubRes.Script, `address-list=blacklist address-list-timeout=30m chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage2`) {
 		t.Fatalf("expected combined dst-port=20000,8291 rule excluding www:\n%s", pubRes.Script)
+	}
+	if strings.Contains(pubRes.Script, `comment="mgmt bruteforce stage1" connection-state=new dst-port=20000,8291 in-interface-list="WAN" log=yes`) {
+		t.Fatalf("staging rule must not enable log=yes:\n%s", pubRes.Script)
+	}
+	if strings.Contains(pubRes.Script, `comment="drop blacklist" log=yes`) {
+		t.Fatalf("drop blacklist rule must not enable log=yes:\n%s", pubRes.Script)
 	}
 	if strings.Contains(pubRes.Script, `allow www port" dst-port=8000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist`) {
 		t.Fatalf("www rule must not have blacklist guard:\n%s", pubRes.Script)
@@ -1611,7 +1617,7 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	for _, want := range []string{
 		`comment~"^(mgmt bruteforce|allow `,
 		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
-		`dst-port=20000,28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
+		`dst-port=20000,28291 in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
 		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 		`comment="allow winbox port" dst-port=28291 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 	} {
