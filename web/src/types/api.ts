@@ -219,6 +219,21 @@ export interface HostEntry {
   proxy_jump?: string;
   options: HostOption[];
   overridden_by?: string;
+  /** 在所在文件里是第几段，用来区分同名主机。 */
+  index: number;
+  read_only: boolean;
+  /** 写在主机上方的注释。 */
+  note?: string;
+}
+
+export interface SSHHostPayload {
+  original_alias?: string;
+  original_file?: string;
+  original_index?: number;
+  target_file: string;
+  aliases: string[];
+  group?: string;
+  options: HostOption[];
 }
 
 export interface SSHOverview {

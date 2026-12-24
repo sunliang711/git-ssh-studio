@@ -1,12 +1,13 @@
 import React from 'react';
 import type { GitOverview } from '../../types/api';
 import type { GitModuleDef } from './catalog';
-import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from './controls';
+import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from '../controls';
+import { collapseHome } from '../collapseHome';
 import type { ListDraft } from './draftTypes';
 import { parseSigners, type SignerRow } from './listModels';
 import type { PendingChange } from './pending';
 import { SettingsCard } from './SettingsCard';
-import { collapseHome, homeOf } from './targets';
+import { homeOf } from './targets';
 import { useListDraft } from './useListDraft';
 
 interface AllowedSignersCardProps {

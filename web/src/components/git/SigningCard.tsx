@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { ComboInput } from '../ComboInput';
 import type { FileCardProps } from './cardTypes';
-import { inputClass, Labeled } from './controls';
+import { inputClass, Labeled } from '../controls';
 import { SettingsCard } from './SettingsCard';
 import {
   mergeSigning,

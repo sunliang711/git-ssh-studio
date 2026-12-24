@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../Modal';
-import { inputClass, Labeled } from './controls';
+import { inputClass, Labeled } from '../controls';
 import { isEmail } from './fieldModel';
 import {
   buildCondition,

@@ -3,7 +3,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { GitOverview } from '../../types/api';
 import { ComboInput } from '../ComboInput';
 import { StatusBadge } from '../StatusBadge';
-import { inputClass, Labeled } from './controls';
+import { inputClass, Labeled } from '../controls';
 import type { FileDraft } from './draftTypes';
 import { fieldValue, savedFields, withField } from './fieldModel';
 import type { PendingChange } from './pending';

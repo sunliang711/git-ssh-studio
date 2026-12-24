@@ -4,7 +4,7 @@ import { AliasCard } from './AliasCard';
 import { AllowedSignersCard } from './AllowedSignersCard';
 import type { FileCardProps } from './cardTypes';
 import { getModuleDef, type GitModuleId } from './catalog';
-import { SmallButton } from './controls';
+import { SmallButton } from '../controls';
 import { CredentialCard } from './CredentialCard';
 import { CustomEntriesCard } from './CustomEntriesCard';
 import { savedFields } from './fieldModel';

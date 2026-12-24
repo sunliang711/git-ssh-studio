@@ -53,10 +53,10 @@ export const navItems: {
   desc: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
-  { id: 'doctor', label: '体检总览', desc: '链条健康 & 模拟器 & 备份', icon: Activity },
+  { id: 'doctor', label: '体检总览', desc: '哪里有问题、历史备份', icon: Activity },
   { id: 'git', label: 'Git 配置', desc: '身份、签名、代理和日常习惯', icon: GitBranch },
-  { id: 'ssh', label: 'SSH 分层主机', desc: '共享层 vs ~/.ssh/config.local', icon: Server },
-  { id: 'tunnels', label: 'SSH 隧道', desc: '兼容 sshTunnel 后台转发', icon: ArrowLeftRight },
+  { id: 'ssh', label: 'SSH 主机', desc: '服务器地址、密钥和跳板', icon: Server },
+  { id: 'tunnels', label: 'SSH 隧道', desc: '把远端端口转到本机，或反过来', icon: ArrowLeftRight },
   { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Network },
 ];
 

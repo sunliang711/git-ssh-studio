@@ -1,4 +1,5 @@
 import type { GitConfigEntry, GitConfigFileSnapshot, GitOverview } from '../../types/api';
+import { collapseHome } from '../collapseHome';
 import type { GitDrafts } from './draftTypes';
 import { includeModel, type DirRow } from './listModels';
 import { describeCondition, parseRules, type RuleRow } from './rulesModel';
@@ -28,9 +29,6 @@ export function resolvePath(raw: string, home: string): string {
   }
   return `/${parts.join('/')}`;
 }
-
-export const collapseHome = (path: string, home: string) =>
-  path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
 export const currentRules = (git: GitOverview, drafts: GitDrafts): RuleRow[] =>
   drafts.rules?.rows ?? parseRules(git.include_if_rules);

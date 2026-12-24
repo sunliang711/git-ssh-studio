@@ -1,6 +1,6 @@
 import React from 'react';
 import type { GitModuleDef } from './catalog';
-import { AddButton, EmptyHint, inputClass, RemoveButton } from './controls';
+import { AddButton, EmptyHint, inputClass, RemoveButton } from '../controls';
 import type { ListDraft } from './draftTypes';
 import type { DirRow } from './listModels';
 import type { PendingChange } from './pending';

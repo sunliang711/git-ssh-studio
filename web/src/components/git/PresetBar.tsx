@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Sparkles } from 'lucide-react';
 import { findField, GIT_PRESETS } from './catalog';
-import { SmallButton } from './controls';
+import { SmallButton } from '../controls';
 import type { FileDraft } from './draftTypes';
 import { fieldValue, savedFields, withField } from './fieldModel';
 import type { GitTarget } from './targets';

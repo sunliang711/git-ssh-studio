@@ -1,7 +1,7 @@
 import React from 'react';
 import type { FileCardProps } from './cardTypes';
 import { POPULAR_ALIASES } from './catalog';
-import { AddButton, EmptyHint, inputClass, RemoveButton, SmallButton } from './controls';
+import { AddButton, EmptyHint, inputClass, RemoveButton, SmallButton } from '../controls';
 import { aliasModel } from './listModels';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';

@@ -2,7 +2,7 @@ import React from 'react';
 import { ComboInput } from '../ComboInput';
 import { Select } from '../Select';
 import type { FileCardProps } from './cardTypes';
-import { AddButton, Labeled, RemoveButton } from './controls';
+import { AddButton, Labeled, RemoveButton } from '../controls';
 import { FieldList, hasSavedFields, resetFields } from './FieldsCard';
 import { hostRuleModel } from './listModels';
 import { SettingsCard } from './SettingsCard';

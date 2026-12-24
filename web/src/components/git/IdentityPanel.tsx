@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { GitOverview } from '../../types/api';
-import { AddButton } from './controls';
+import { AddButton } from '../controls';
 import { fieldValue, savedFields } from './fieldModel';
 import { nextListDraft, newRowId } from './listModels';
 import { IdentityRow } from './IdentityRow';

@@ -8,7 +8,6 @@ import type {
   GitBatchPayload,
   GitOverview,
   GitSimulateResult,
-  HostOption,
   ROSOverview,
   ROSOneTimeDropStatus,
   ROSPortMappingConfig,
@@ -20,6 +19,7 @@ import type {
   ROSSetupSnippetOptions,
   ROSSetupSnippetResult,
   ROSSSHPushResult,
+  SSHHostPayload,
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
@@ -59,18 +59,10 @@ export const api = {
     request<SSHResolveResult>(`/api/ssh/resolve/${encodeURIComponent(alias)}`),
   probeSSH: (alias: string) =>
     request<SSHProbeResult>(`/api/ssh/probe/${encodeURIComponent(alias)}`, { method: 'POST' }),
-  upsertSSHHost: (payload: {
-    original_alias?: string;
-    original_file?: string;
-    target_file: string;
-    aliases: string[];
-    group?: string;
-    options: HostOption[];
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/ssh/hosts', { method: 'POST', body: JSON.stringify(payload) }),
-  deleteSSHHost: (payload: { file: string; alias: string; dry_run: boolean }) =>
+  upsertSSHHost: (payload: SSHHostPayload & { dry_run: boolean }) => request<EditPreviewResponse>('/api/ssh/hosts', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteSSHHost: (payload: { file: string; alias: string; index: number; dry_run: boolean }) =>
     request<EditPreviewResponse>('/api/ssh/hosts', { method: 'DELETE', body: JSON.stringify(payload) }),
-  moveSSHHost: (payload: { from_file: string; to_file: string; alias: string; group?: string; dry_run: boolean }) =>
+  moveSSHHost: (payload: { from_file: string; to_file: string; alias: string; index: number; group?: string; dry_run: boolean }) =>
     request<EditPreviewResponse>('/api/ssh/hosts/move', { method: 'POST', body: JSON.stringify(payload) }),
   enableOrbStack: (target_file: string, dry_run: boolean) =>
     request<EditPreviewResponse>('/api/ssh/enable-orbstack', {

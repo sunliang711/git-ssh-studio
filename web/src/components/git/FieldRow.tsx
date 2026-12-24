@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { ComboInput } from '../ComboInput';
 import { Select } from '../Select';
 import type { GitFieldDef } from './catalog';
-import { inputClass } from './controls';
+import { inputClass } from '../controls';
 
 interface FieldRowProps {
   field: GitFieldDef;

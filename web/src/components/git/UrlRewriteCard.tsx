@@ -1,7 +1,7 @@
 import React from 'react';
 import { Select } from '../Select';
 import type { FileCardProps } from './cardTypes';
-import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from './controls';
+import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from '../controls';
 import { urlModel } from './listModels';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';

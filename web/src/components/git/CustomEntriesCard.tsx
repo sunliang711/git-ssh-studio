@@ -1,6 +1,6 @@
 import React from 'react';
 import type { FileCardProps } from './cardTypes';
-import { AddButton, EmptyHint, inputClass, RemoveButton } from './controls';
+import { AddButton, EmptyHint, inputClass, RemoveButton } from '../controls';
 import { customModel } from './listModels';
 import { customEntriesOf } from './pending';
 import { SettingsCard } from './SettingsCard';

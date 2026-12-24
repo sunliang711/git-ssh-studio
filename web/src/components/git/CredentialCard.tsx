@@ -1,10 +1,11 @@
 import React from 'react';
 import { ComboInput, type ComboOption } from '../ComboInput';
 import type { FileCardProps } from './cardTypes';
-import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton } from './controls';
+import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton } from '../controls';
+import { collapseHome } from '../collapseHome';
 import { credentialModel } from './listModels';
 import { SettingsCard } from './SettingsCard';
-import { collapseHome, homeOf } from './targets';
+import { homeOf } from './targets';
 import { useListDraft } from './useListDraft';
 
 const HELPERS: ComboOption[] = [

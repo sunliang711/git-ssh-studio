@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { Search } from 'lucide-react';
 import { api } from '../../api/client';
 import type { GitSimulateResult } from '../../types/api';
-import { inputClass } from './controls';
-import { collapseHome } from './targets';
+import { inputClass } from '../controls';
+import { collapseHome } from '../collapseHome';
 
 interface EffectiveCheckProps {
   home: string;
