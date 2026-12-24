@@ -22,10 +22,57 @@ import type {
   SSHProbeResult,
   SSHResolveResult,
 } from '../types/api';
+import { ComboInput, type ComboOption } from '../components/ComboInput';
 import { Select } from '../components/Select';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
+
+function isConcreteJumpAlias(alias: string): boolean {
+  return Boolean(alias) && !/[*?!]/.test(alias);
+}
+
+function extractJumpHopHost(rawHop: string): string {
+  const withoutUser = rawHop.includes('@') ? rawHop.slice(rawHop.indexOf('@') + 1) : rawHop;
+  if (withoutUser.startsWith('[')) {
+    const end = withoutUser.indexOf(']');
+    return end > 1 ? withoutUser.slice(1, end) : withoutUser;
+  }
+  const colon = withoutUser.indexOf(':');
+  if (colon > 0 && !withoutUser.slice(colon + 1).includes(':')) {
+    return withoutUser.slice(0, colon);
+  }
+  return withoutUser;
+}
+
+function buildProxyJumpOptions(hosts: HostEntry[], selfAliases: Set<string>): ComboOption[] {
+  const seen = new Set<string>();
+  const options: ComboOption[] = [];
+
+  for (const h of hosts) {
+    if (h.kind !== 'host' || !isConcreteJumpAlias(h.primary_alias)) continue;
+    if (seen.has(h.primary_alias)) continue;
+    if (selfAliases.has(h.primary_alias) || h.aliases.some((a) => selfAliases.has(a))) continue;
+    seen.add(h.primary_alias);
+
+    const layerLabel = h.layer === 'shared' ? '共享' : '本机';
+    const target = `${h.user ? `${h.user}@` : ''}${h.host_name || '(继承 HostName)'}${
+      h.port && h.port !== '22' ? `:${h.port}` : ''
+    }`;
+    const extraAliases = h.aliases.length > 1 ? ` · 别名 ${h.aliases.slice(1).join(', ')}` : '';
+    options.push({
+      value: h.primary_alias,
+      description: `${layerLabel} · ${target}${extraAliases}`,
+    });
+  }
+
+  options.push({
+    value: 'none',
+    description: '禁用跳板（覆盖上层默认 ProxyJump）',
+  });
+
+  return options;
+}
 
 interface SshPageProps {
   ssh: SSHOverview | null;
@@ -101,6 +148,65 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
       );
     });
   }, [ssh, query, layerFilter]);
+
+  const proxyJumpMeta = useMemo(() => {
+    if (!ssh || !editing) {
+      return { options: [] as ComboOption[], localOnlyHops: [] as string[], selfJumpHops: [] as string[] };
+    }
+
+    const selfAliases = new Set<string>(
+      editing.aliases
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (editing.originalAlias) {
+      selfAliases.add(editing.originalAlias);
+    }
+
+    const options = buildProxyJumpOptions(ssh.hosts, selfAliases);
+    const targetLayer = writableTargets.find((t) => t.path === editing.targetFile)?.layer;
+
+    const sharedAliases = new Set<string>();
+    const localAliases = new Set<string>();
+    for (const h of ssh.hosts) {
+      if (h.kind !== 'host') continue;
+      for (const alias of h.aliases) {
+        if (!isConcreteJumpAlias(alias)) continue;
+        if (h.layer === 'shared') {
+          sharedAliases.add(alias);
+        } else {
+          localAliases.add(alias);
+        }
+      }
+    }
+
+    const localOnlyHops: string[] = [];
+    const selfJumpHops: string[] = [];
+    const hops = editing.proxyJump
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const hop of hops) {
+      if (hop.toLowerCase() === 'none') continue;
+      const hopHost = extractJumpHopHost(hop);
+      if (!hopHost) continue;
+      if (selfAliases.has(hopHost) && !selfJumpHops.includes(hopHost)) {
+        selfJumpHops.push(hopHost);
+      }
+      if (
+        targetLayer === 'shared' &&
+        localAliases.has(hopHost) &&
+        !sharedAliases.has(hopHost) &&
+        !localOnlyHops.includes(hopHost)
+      ) {
+        localOnlyHops.push(hopHost);
+      }
+    }
+
+    return { options, localOnlyHops, selfJumpHops };
+  }, [ssh, editing, writableTargets]);
 
   if (!ssh) {
     return <PageSkeleton label="正在加载 SSH 分层配置..." />;
@@ -835,13 +941,32 @@ export const SshPage: React.FC<SshPageProps> = ({ ssh, onRequestDiff, onNotify }
               </div>
               <div>
                 <label className="text-xs text-slate-400">ProxyJump</label>
-                <input
+                <ComboInput
+                  className="mt-1"
                   value={editing.proxyJump}
-                  onChange={(e) => setEditing({ ...editing, proxyJump: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
+                  onChange={(val) => setEditing({ ...editing, proxyJump: val })}
+                  options={proxyJumpMeta.options}
+                  placeholder="选择节点或手动输入"
+                  toggleTitle="展开可用跳板节点"
+                  showAllOnExactMatch
+                  minDropdownWidth={300}
                 />
               </div>
             </div>
+            {(proxyJumpMeta.selfJumpHops.length > 0 || proxyJumpMeta.localOnlyHops.length > 0) && (
+              <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                {proxyJumpMeta.selfJumpHops.length > 0 && (
+                  <p>
+                    ProxyJump 引用了当前主机自身（{proxyJumpMeta.selfJumpHops.join(', ')}），可能导致连接死循环。
+                  </p>
+                )}
+                {proxyJumpMeta.localOnlyHops.length > 0 && (
+                  <p>
+                    所选跳板 {proxyJumpMeta.localOnlyHops.join(', ')} 仅在本机配置中定义，当前主机写入共享层后，同步到其他机器可能不可用。
+                  </p>
+                )}
+              </div>
+            )}
             <div>
               <label className="text-xs text-slate-400">IdentityFile（可选）</label>
               <input

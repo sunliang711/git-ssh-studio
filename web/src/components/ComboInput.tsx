@@ -17,6 +17,7 @@ interface ComboInputProps {
   className?: string;
   toggleTitle?: string;
   showAllOnExactMatch?: boolean;
+  minDropdownWidth?: number;
   id?: string;
   invalid?: boolean;
 }
@@ -30,6 +31,7 @@ export const ComboInput: React.FC<ComboInputProps> = ({
   className = '',
   toggleTitle = '展开候选列表',
   showAllOnExactMatch = false,
+  minDropdownWidth,
   id,
   invalid = false,
 }) => {
@@ -56,6 +58,7 @@ export const ComboInput: React.FC<ComboInputProps> = ({
     wrapRef,
     menuRef,
     Math.min(filtered.length * (options ? 44 : 32) + 12, 260),
+    minDropdownWidth,
   );
 
   return (

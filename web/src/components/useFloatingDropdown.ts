@@ -26,10 +26,12 @@ export function useFloatingDropdown(
     const spaceAbove = rect.top - 12;
     const openUp = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
     const maxHeight = Math.max(120, Math.min(260, openUp ? spaceAbove : spaceBelow));
+    const width = Math.min(Math.max(rect.width, minWidth), window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
     setPos({
       top: openUp ? rect.top - 6 : rect.bottom + 6,
-      left: rect.left,
-      width: Math.max(rect.width, minWidth),
+      left,
+      width,
       openUp,
       maxHeight,
     });
