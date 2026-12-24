@@ -64,7 +64,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({
             </div>
           ) : (
             preview.changes
-              .filter((c) => c.diff)
+              .filter((c) => c.diff || c.remove)
               .map((c) => (
                 <div
                   key={c.path}
@@ -74,7 +74,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({
                     <span className="font-mono font-medium text-slate-200">{c.display_path}</span>
                     <span className="flex items-center gap-2.5 text-slate-400">
                       <DiffStat diff={c.diff} />
-                      {c.exists_before ? '修改现有文件' : '新建文件'}
+                      {c.remove ? '删除这个文件' : c.exists_before ? '修改现有文件' : '新建文件'}
                     </span>
                   </div>
                   <pre className="overflow-x-auto p-3 text-xs leading-5">

@@ -119,6 +119,9 @@ func runDoctor() {
 		if c.Suggestion != "" {
 			fmt.Printf("       建议: %s\n", c.Suggestion)
 		}
+		if c.Command != "" {
+			fmt.Printf("       %s\n", c.Command)
+		}
 	}
 	if rep.Counts.Error > 0 {
 		os.Exit(1)

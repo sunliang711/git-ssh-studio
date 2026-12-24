@@ -4,7 +4,6 @@ package doctor
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"git-ssh-studio/internal/gitcfg"
@@ -21,6 +20,8 @@ type CheckItem struct {
 	Title      string `json:"title"`
 	Detail     string `json:"detail"`
 	Suggestion string `json:"suggestion,omitempty"`
+	// Command fixes the problem in a terminal, for problems no page can fix.
+	Command string `json:"command,omitempty"`
 }
 
 // Report summarizes all health checks and key paths.
@@ -81,16 +82,16 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			ID:         "git-identity",
 			Category:   "git",
 			Status:     "error",
-			Title:      "Git 全局身份未配置完整",
-			Detail:     "~/.gitconfig 中缺少 user.name 或 user.email",
-			Suggestion: "在 Git 页面补全默认全局身份",
+			Title:      "默认的 Git 身份没填完整",
+			Detail:     "缺少名字或邮箱，提交代码时 Git 会报错或用错身份",
+			Suggestion: "在 Git 配置页填好默认身份",
 		})
 	} else {
 		add(CheckItem{
 			ID:       "git-identity",
 			Category: "git",
 			Status:   "ok",
-			Title:    "Git 全局默认身份正常",
+			Title:    "默认的 Git 身份",
 			Detail:   fmt.Sprintf("%s <%s>", ov.GlobalUser.Name, ov.GlobalUser.Email),
 		})
 	}
@@ -103,17 +104,17 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 				ID:       "git-signing",
 				Category: "git",
 				Status:   "ok",
-				Title:    "Git 签名：1Password 模式就绪",
-				Detail:   "op-ssh-sign 与 1Password SSH Agent Socket 均在线",
+				Title:    "提交签名：用 1Password",
+				Detail:   "1Password 已就绪",
 			})
 		} else {
 			add(CheckItem{
 				ID:         "git-signing",
 				Category:   "git",
 				Status:     "warn",
-				Title:      "1Password 签名组件未全部就绪",
-				Detail:     fmt.Sprintf("op-ssh-sign=%v, agent.sock=%v", ov.Signing.OnePasswordBinReady, ov.Signing.OnePasswordSockReady),
-				Suggestion: "确认 1Password 已打开并启用 SSH Agent，或切回本地密钥签名模式",
+				Title:      "1Password 还不能给提交签名",
+				Detail:     onePasswordProblem(ov.Signing.OnePasswordBinReady),
+				Suggestion: "打开 1Password，在 设置 → 开发者 里启用 SSH 代理；或者在 Git 配置页改用本地密钥",
 			})
 		}
 	case "local":
@@ -122,26 +123,27 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 				ID:       "git-signing",
 				Category: "git",
 				Status:   "ok",
-				Title:    "Git 签名：本地 SSH 密钥模式就绪",
-				Detail:   "使用 " + ov.Signing.SigningKey,
+				Title:    "提交签名：用本地密钥",
+				Detail:   ov.Signing.SigningKey,
 			})
 		} else {
 			add(CheckItem{
 				ID:         "git-signing",
 				Category:   "git",
 				Status:     "error",
-				Title:      "本地签名密钥文件不存在",
-				Detail:     "配置指向 " + ov.Signing.SigningKey,
-				Suggestion: "检查私钥路径或切换为 1Password 模式",
+				Title:      "签名用的密钥文件不存在，提交会失败",
+				Detail:     "找不到 " + ov.Signing.SigningKey,
+				Suggestion: "在 Git 配置页换一把密钥，或改用 1Password",
 			})
 		}
 	default:
 		add(CheckItem{
-			ID:       "git-signing",
-			Category: "git",
-			Status:   "warn",
-			Title:    "Git 提交签名未启用或非 SSH 模式",
-			Detail:   fmt.Sprintf("commit.gpgsign=%v, gpg.format=%s", ov.Signing.CommitGpgSign, ov.Signing.GpgFormat),
+			ID:         "git-signing",
+			Category:   "git",
+			Status:     "warn",
+			Title:      "提交没有签名",
+			Detail:     "GitHub 上不会显示 Verified 标记",
+			Suggestion: "需要的话，在 Git 配置页开启签名",
 		})
 	}
 
@@ -153,22 +155,26 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			brokenRules = append(brokenRules, rule.Condition)
 		}
 	}
+	rulesDetail := "没有设置"
+	if n := len(ov.IncludeIfRules); n > 0 {
+		rulesDetail = fmt.Sprintf("%d 条，写法都正常", n)
+	}
 	if len(brokenRules) > 0 {
 		add(CheckItem{
 			ID:         "git-includeif-wildmatch",
 			Category:   "git",
 			Status:     "warn",
-			Title:      fmt.Sprintf("发现 %d 条 Git includeIf 匹配规则可能不生效", len(brokenRules)),
-			Detail:     strings.Join(brokenRules, "；") + " — 在 Git wildmatch 规则中，冒号后的 `**` 没有前置 `/` 时不会跨斜杠匹配 `org/repo.git`",
-			Suggestion: "在 Git 页面将该条件改为 `git@域名:*/**`，并用模拟器验证",
+			Title:      fmt.Sprintf("有 %d 条身份规则可能不生效", len(brokenRules)),
+			Detail:     strings.Join(brokenRules, "；") + "：冒号后面直接写 `**` 匹配不到 `org/repo.git` 这样带斜杠的地址",
+			Suggestion: "在 Git 配置页把结尾改成 `git@域名:*/**`，再用「这个仓库会用谁的身份」检查一下",
 		})
 	} else {
 		add(CheckItem{
 			ID:       "git-includeif-wildmatch",
 			Category: "git",
 			Status:   "ok",
-			Title:    fmt.Sprintf("Git includeIf 规则检查通过（共 %d 条）", len(ov.IncludeIfRules)),
-			Detail:   "所有条件分身规则语法正常",
+			Title:    "按条件切换的身份规则",
+			Detail:   rulesDetail,
 		})
 	}
 
@@ -182,9 +188,9 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			ID:         "git-credential-helpers",
 			Category:   "git",
 			Status:     "warn",
-			Title:      fmt.Sprintf("检测到 %d 个 credential.helper 叠加", len(ov.CredentialHelpers)),
-			Detail:     strings.Join(parts, " → "),
-			Suggestion: "可在 Git 页面整理全局 credential.helper，只保留需要的一个",
+			Title:      fmt.Sprintf("设置了 %d 个保存密码的方式", len(ov.CredentialHelpers)),
+			Detail:     "Git 会依次问每一个：" + strings.Join(parts, " → "),
+			Suggestion: "在 Git 配置页只保留需要的一个",
 		})
 	}
 }
@@ -207,17 +213,18 @@ func (r *Runner) checkSSH(add func(CheckItem)) {
 			ID:         "ssh-wrapper",
 			Category:   "ssh",
 			Status:     "error",
-			Title:      "缺少 ~/.ssh/config 入口文件",
+			Title:      "没有 ~/.ssh/config，这里的主机设置都不会生效",
 			Detail:     err.Error(),
-			Suggestion: "运行 init 的 zsh-setup.sh install 生成三层 Include 入口",
+			Suggestion: "在终端里运行这条命令创建它",
+			Command:    "mkdir -p ~/.ssh && echo 'Include ~/.ssh/config.local' >> ~/.ssh/config",
 		})
 	} else {
 		add(CheckItem{
 			ID:       "ssh-wrapper",
 			Category: "ssh",
 			Status:   "ok",
-			Title:    fmt.Sprintf("SSH 分层入口已加载 %d 条 Include", len(ov.Includes)),
-			Detail:   fmt.Sprintf("当前解析出 %d 个主机块（默认本机写入：%s）", len(ov.Hosts), r.Paths.CollapseHome(ov.DefaultLocalFile)),
+			Title:    "SSH 主机",
+			Detail:   fmt.Sprintf("从 %d 个文件里读到 %d 段设置", len(ov.Includes), len(ov.Hosts)),
 		})
 	}
 
@@ -228,9 +235,10 @@ func (r *Runner) checkSSH(add func(CheckItem)) {
 				ID:         "ssh-dir-perm",
 				Category:   "ssh",
 				Status:     "warn",
-				Title:      "~/.ssh 目录权限过宽",
-				Detail:     fmt.Sprintf("当前权限 %04o，OpenSSH 推荐 0700", perm),
-				Suggestion: "执行 chmod 700 ~/.ssh",
+				Title:      "~/.ssh 目录别的用户也能访问",
+				Detail:     fmt.Sprintf("当前权限是 %04o，应该是 0700", perm),
+				Suggestion: "在终端里运行这条命令",
+				Command:    "chmod 700 ~/.ssh",
 			})
 		}
 	}
@@ -241,9 +249,9 @@ func (r *Runner) checkSSH(add func(CheckItem)) {
 			ID:         "ssh-orphan-" + orphan.Kind,
 			Category:   "ssh",
 			Status:     "warn",
-			Title:      "发现未生效的 SSH 配置文件：" + orphan.DisplayPath,
+			Title:      orphan.DisplayPath + " 没有生效",
 			Detail:     orphan.Summary,
-			Suggestion: "可在 SSH 页面一键迁入或接入 ~/.ssh/config.local",
+			Suggestion: "在 SSH 主机页一键接入",
 		})
 	}
 
@@ -253,7 +261,7 @@ func (r *Runner) checkSSH(add func(CheckItem)) {
 			ID:       "ssh-syntax",
 			Category: "ssh",
 			Status:   "error",
-			Title:    "OpenSSH 配置语法校验未通过",
+			Title:    "SSH 配置有写错的地方，ssh 命令会报错",
 			Detail:   err.Error(),
 		})
 	} else {
@@ -261,8 +269,8 @@ func (r *Runner) checkSSH(add func(CheckItem)) {
 			ID:       "ssh-syntax",
 			Category: "ssh",
 			Status:   "ok",
-			Title:    "OpenSSH 配置语法校验通过",
-			Detail:   "ssh -F ~/.ssh/config -G 解析正常",
+			Title:    "SSH 配置写法",
+			Detail:   "ssh 能正常读取",
 		})
 	}
 }
@@ -272,30 +280,39 @@ func (r *Runner) checkTunnels(add func(CheckItem)) {
 	if err != nil {
 		return
 	}
-	running, stale := 0, 0
+	running := 0
+	var dropped []string
 	for _, t := range tunnels {
-		if t.Status == "running" {
+		switch t.Status {
+		case "running":
 			running++
-		} else {
-			stale++
+		case "stale":
+			dropped = append(dropped, t.Name)
 		}
 	}
-	if stale > 0 {
+	if len(dropped) > 0 {
 		add(CheckItem{
 			ID:         "ssh-tunnels",
 			Category:   "tunnel",
 			Status:     "warn",
-			Title:      fmt.Sprintf("SSH 隧道：%d 个运行中，%d 个已失效 (stale)", running, stale),
-			Detail:     fmt.Sprintf("目录：%s", filepath.Base(r.Paths.TunnelDir)),
-			Suggestion: "可在隧道页面一键重连或清理失效条目",
+			Title:      fmt.Sprintf("%d 条隧道断开了", len(dropped)),
+			Detail:     strings.Join(dropped, "、"),
+			Suggestion: "电脑重启或断网后需要重新连接，在 SSH 隧道页可以一次全部连上",
 		})
 	} else {
 		add(CheckItem{
 			ID:       "ssh-tunnels",
 			Category: "tunnel",
 			Status:   "ok",
-			Title:    fmt.Sprintf("SSH 隧道状态正常（%d 个运行中）", running),
-			Detail:   fmt.Sprintf("兼容 ~/.ssh/tunnels 协议，共 %d 条记录", len(tunnels)),
+			Title:    "SSH 隧道",
+			Detail:   fmt.Sprintf("%d 条在运行，共 %d 条", running, len(tunnels)),
 		})
 	}
+}
+
+func onePasswordProblem(signerFound bool) string {
+	if !signerFound {
+		return "没有找到 1Password 的签名程序，可能还没安装 1Password"
+	}
+	return "1Password 的 SSH 代理没有运行"
 }

@@ -151,7 +151,7 @@ export const App: React.FC = () => {
           <DoctorPage
             doctor={doctor}
             backups={backups}
-            onRefreshAll={refreshAll}
+            onRequestDiff={handleRequestDiff}
             onNotify={notify}
             onNavigate={setTab}
           />

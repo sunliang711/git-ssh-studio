@@ -22,6 +22,15 @@ type FileChange struct {
 	NewContent      string      `json:"-"`
 	Diff            string      `json:"diff"`
 	Mode            fs.FileMode `json:"-"`
+	// Remove deletes the file instead of writing NewContent.
+	Remove bool `json:"remove,omitempty"`
+}
+
+func (c FileChange) apply() error {
+	if c.Remove {
+		return os.Remove(c.Path)
+	}
+	return atomicWriteFile(c.Path, []byte(c.NewContent), c.Mode)
 }
 
 // BackupFileMeta captures the pre-change state of one file inside a backup snapshot.
@@ -87,7 +96,7 @@ func (m *Manager) ApplyChanges(summary string, changes []FileChange, verifyFn fu
 		if m.IsSensitivePath != nil && m.IsSensitivePath(c.Path) {
 			return nil, fmt.Errorf("refusing to modify sensitive path: %s", c.Path)
 		}
-		if c.ExistsBefore && c.OriginalContent == c.NewContent {
+		if c.ExistsBefore && !c.Remove && c.OriginalContent == c.NewContent {
 			continue
 		}
 		effective = append(effective, c)
@@ -102,7 +111,7 @@ func (m *Manager) ApplyChanges(summary string, changes []FileChange, verifyFn fu
 	}
 
 	for _, c := range effective {
-		if err := atomicWriteFile(c.Path, []byte(c.NewContent), c.Mode); err != nil {
+		if err := c.apply(); err != nil {
 			_ = restoreFromRecord(record, snapDir)
 			return nil, fmt.Errorf("write %s: %w", c.Path, err)
 		}
@@ -151,27 +160,43 @@ func (m *Manager) ListBackups() ([]BackupRecord, error) {
 	return records, nil
 }
 
-// RestoreBackup restores files from a stored backup ID.
-func (m *Manager) RestoreBackup(id string) error {
-	cleanID := filepath.Base(id)
-	if cleanID == "." || cleanID == ".." || cleanID != id {
-		return fmt.Errorf("invalid backup id: %q", id)
+// RestoreChanges returns the backup and the changes that put its files back to that state.
+func (m *Manager) RestoreChanges(id string) (*BackupRecord, []FileChange, error) {
+	if id != filepath.Base(id) || id == "." || id == ".." {
+		return nil, nil, fmt.Errorf("invalid backup id: %q", id)
 	}
-	snapDir := filepath.Join(m.BackupDir, cleanID)
+	snapDir := filepath.Join(m.BackupDir, id)
 	raw, err := os.ReadFile(filepath.Join(snapDir, "manifest.json"))
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	var rec BackupRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
-		return err
+		return nil, nil, err
 	}
+	var changes []FileChange
 	for _, f := range rec.Files {
-		if m.IsSensitivePath != nil && m.IsSensitivePath(f.Path) {
-			return fmt.Errorf("refusing to restore sensitive path: %s", f.Path)
+		content := ""
+		if f.Existed {
+			snapshot, err := os.ReadFile(filepath.Join(snapDir, f.SnapshotName))
+			if err != nil {
+				return nil, nil, err
+			}
+			content = string(snapshot)
 		}
+		change, err := m.BuildChange(f.Path, f.DisplayPath, content, f.Mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !f.Existed {
+			if !change.ExistsBefore {
+				continue
+			}
+			change.Remove = true
+		}
+		changes = append(changes, change)
 	}
-	return restoreFromRecord(&rec, snapDir)
+	return &rec, changes, nil
 }
 
 func (m *Manager) createBackup(summary string, changes []FileChange) (*BackupRecord, string, error) {

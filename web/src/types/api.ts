@@ -3,6 +3,7 @@ export interface FileChange {
   display_path: string;
   exists_before: boolean;
   diff: string;
+  remove?: boolean;
 }
 
 export interface EditPreviewResponse {
@@ -19,6 +20,8 @@ export interface CheckItem {
   title: string;
   detail: string;
   suggestion?: string;
+  /** 在终端里能解决问题的命令。 */
+  command?: string;
 }
 
 export interface DoctorResponse {

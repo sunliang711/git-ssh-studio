@@ -34,12 +34,35 @@ func (a *App) handleListBackups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := a.SafeFS.RestoreBackup(id); err != nil {
+	var req struct {
+		DryRun bool `json:"dry_run"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"restored": id})
+	backup, changes, err := a.SafeFS.RestoreChanges(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	hasDiff := false
+	for _, c := range changes {
+		hasDiff = hasDiff || c.Diff != "" || c.Remove
+	}
+	res := map[string]any{"dry_run": req.DryRun, "has_diff": hasDiff, "changes": changes}
+	if !req.DryRun {
+		summary := "恢复到 " + backup.CreatedAt.Local().Format("2006-01-02 15:04") + " 修改之前的内容"
+		rec, err := a.SafeFS.ApplyChanges(summary, changes, nil)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if rec != nil {
+			res["backup_id"] = rec.ID
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *App) handleGitOverview(w http.ResponseWriter, r *http.Request) {

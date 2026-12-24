@@ -82,10 +82,42 @@ func TestApplyListAndRestoreBackup(t *testing.T) {
 		t.Fatalf("unexpected backups: %+v, err=%v", backups, err)
 	}
 
-	if err := mgr.RestoreBackup(rec.ID); err != nil {
-		t.Fatal(err)
+	restore := func(id string) string {
+		t.Helper()
+		_, changes, err := mgr.RestoreChanges(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		undo, err := mgr.ApplyChanges("restore", changes, nil)
+		if err != nil || undo == nil {
+			t.Fatalf("restore should create its own backup, got %+v, err=%v", undo, err)
+		}
+		return undo.ID
 	}
+	undoID := restore(rec.ID)
 	if got, _ := os.ReadFile(target); string(got) != "v1\n" {
 		t.Fatalf("expected v1 after restore, got %q", string(got))
+	}
+	restore(undoID)
+	if got, _ := os.ReadFile(target); string(got) != "v2\n" {
+		t.Fatalf("a restore should be undoable, got %q", string(got))
+	}
+
+	created := filepath.Join(dir, "created")
+	c, err = mgr.BuildChange(created, "~/created", "", 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err = mgr.ApplyChanges("create file", []FileChange{c}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undoID = restore(rec.ID)
+	if _, err := os.Stat(created); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("restore should remove a file that did not exist before, err=%v", err)
+	}
+	restore(undoID)
+	if _, err := os.Stat(created); err != nil {
+		t.Fatalf("removed file should come back: %v", err)
 	}
 }

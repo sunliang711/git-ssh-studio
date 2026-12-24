@@ -43,8 +43,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   getDoctor: () => request<DoctorResponse>('/api/doctor'),
   listBackups: () => request<{ backups: BackupRecord[] | null }>('/api/backups'),
-  restoreBackup: (id: string) =>
-    request<{ restored: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  restoreBackup: (id: string, dry_run: boolean) =>
+    request<EditPreviewResponse>(`/api/backups/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ dry_run }),
+    }),
 
   getGit: () => request<GitOverview>('/api/git'),
   simulateGit: (input: string) =>
