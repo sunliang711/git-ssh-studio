@@ -52,8 +52,6 @@ const FIELD_META: readonly FieldDiffMeta[] = [
   { key: 'dhcp_pool_start', group: '内网与 DHCP', label: 'DHCP 起始 IP', emptyLabel: '自动' },
   { key: 'dhcp_pool_end', group: '内网与 DHCP', label: 'DHCP 结束 IP', emptyLabel: '自动' },
   { key: 'lease_time', group: '内网与 DHCP', label: 'DHCP 租期', emptyLabel: '1d' },
-  { key: 'wan_port', group: '内网与 DHCP', label: 'WAN 网口序号', kind: 'number' },
-  { key: 'wan_eth_name', group: '内网与 DHCP', label: 'WAN 物理口名', emptyLabel: '自动（按网口序号）' },
 
   // 时区与 NTP
   { key: 'enable_time_ntp', group: '时区与 NTP', label: '配置时区与 NTP', kind: 'bool' },
@@ -68,6 +66,8 @@ const FIELD_META: readonly FieldDiffMeta[] = [
     label: 'WAN 接入模式',
     valueMap: { pppoe: 'PPPoE 拨号', dhcp: 'DHCP 客户端' },
   },
+  { key: 'wan_port', group: '外网接入', label: 'WAN 网口序号', kind: 'number' },
+  { key: 'wan_eth_name', group: '外网接入', label: 'WAN 物理口名', emptyLabel: '自动（按网口序号）' },
   { key: 'pppoe_user', group: '外网接入', label: 'PPPoE 用户名' },
   { key: 'pppoe_password', group: '外网接入', label: 'PPPoE 密码', kind: 'secret' },
   { key: 'pppoe_name', group: '外网接入', label: 'PPPoE 接口名' },

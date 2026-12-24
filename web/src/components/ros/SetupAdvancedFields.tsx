@@ -67,7 +67,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
-          <label className="text-xs font-medium text-slate-300">SSH 端口</label>
+          <label className="block text-xs font-medium text-slate-300">SSH 端口</label>
           <input
             value={cfg.ssh_port}
             onChange={(e) => onChange({ ssh_port: e.target.value })}
@@ -87,7 +87,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
-          <label className="text-xs font-medium text-slate-300">Web (WWW) 端口</label>
+          <label className="block text-xs font-medium text-slate-300">Web (WWW) 端口</label>
           <input
             value={cfg.www_port}
             onChange={(e) => onChange({ www_port: e.target.value })}
@@ -107,7 +107,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
-          <label className="text-xs font-medium text-slate-300">Winbox 端口</label>
+          <label className="block text-xs font-medium text-slate-300">Winbox 端口</label>
           <input
             value={cfg.winbox_port}
             onChange={(e) => onChange({ winbox_port: e.target.value })}
@@ -321,7 +321,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             ) : (
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="text-[11px] text-slate-400">触发拉黑次数 (2-10)</label>
+                  <label className="block text-[11px] text-slate-400">触发拉黑次数 (2-10)</label>
                   <input
                     type="number"
                     min={2}
@@ -340,7 +340,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
                   <p className="mt-1 text-[10px] text-slate-500">第 N 次新建连接起拉黑</p>
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">统计窗口 (timeout)</label>
+                  <label className="block text-[11px] text-slate-400">统计窗口 (timeout)</label>
                   <input
                     value={cfg.mgmt_guard_window || '1m'}
                     onChange={(e) => onChange({ mgmt_guard_window: e.target.value })}
@@ -351,7 +351,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
                   <p className="mt-1 text-[10px] text-slate-500">例如 1m / 30s / 5m</p>
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">封禁时长 (blacklist)</label>
+                  <label className="block text-[11px] text-slate-400">封禁时长 (blacklist)</label>
                   <input
                     value={cfg.mgmt_guard_ban_duration || '1h'}
                     onChange={(e) => onChange({ mgmt_guard_ban_duration: e.target.value })}
@@ -428,7 +428,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="text-xs text-slate-300">IPv6 地址池名</label>
+          <label className="block text-xs text-slate-300">IPv6 地址池名</label>
           <input
             value={cfg.ipv6_pool_name || 'v6Pool'}
             onChange={(e) => onChange({ ipv6_pool_name: e.target.value })}
@@ -438,7 +438,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">分配前缀长度 (PD)</label>
+          <label className="block text-xs text-slate-300">分配前缀长度 (PD)</label>
           <input
             type="number"
             min={48}
@@ -449,7 +449,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">DHCPv6 绑定接口（可选）</label>
+          <label className="block text-xs text-slate-300">DHCPv6 绑定接口（可选）</label>
           <input
             value={cfg.ipv6_interface || ''}
             onChange={(e) => onChange({ ipv6_interface: e.target.value })}
@@ -459,7 +459,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">内网下发网桥</label>
+          <label className="block text-xs text-slate-300">内网下发网桥</label>
           <input
             value={cfg.br_name}
             onChange={(e) => onChange({ br_name: e.target.value })}
@@ -471,7 +471,7 @@ export const IPv6Fields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-slate-300">ND (SLAAC) 通告 MTU</label>
+          <label className="block text-xs text-slate-300">ND (SLAAC) 通告 MTU</label>
           <input
             type="number"
             min={0}
@@ -534,7 +534,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="text-xs text-slate-300">SMTP 服务器 *</label>
+          <label className="block text-xs text-slate-300">SMTP 服务器 *</label>
           <input
             value={cfg.email_host}
             onChange={(e) => onChange({ email_host: e.target.value })}
@@ -544,7 +544,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">SMTP 端口（可选）</label>
+          <label className="block text-xs text-slate-300">SMTP 端口（可选）</label>
           <input
             value={cfg.email_port || ''}
             onChange={(e) => onChange({ email_port: e.target.value })}
@@ -554,7 +554,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">TLS 加密（可选）</label>
+          <label className="block text-xs text-slate-300">TLS 加密（可选）</label>
           <div className="mt-1">
             <Select
               mono
@@ -573,7 +573,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="text-xs text-slate-300">SMTP 登录账号 (user) *</label>
+          <label className="block text-xs text-slate-300">SMTP 登录账号 (user) *</label>
           <input
             value={cfg.email_user}
             onChange={(e) => onChange({ email_user: e.target.value })}
@@ -583,7 +583,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">发件人地址 (from，可选)</label>
+          <label className="block text-xs text-slate-300">发件人地址 (from，可选)</label>
           <input
             value={cfg.email_from || ''}
             onChange={(e) => onChange({ email_from: e.target.value })}
@@ -593,7 +593,7 @@ export const EmailFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">邮箱授权码 / 密码 *</label>
+          <label className="block text-xs text-slate-300">邮箱授权码 / 密码 *</label>
           <div className="relative mt-1">
             <input
               type={showPwd ? 'text' : 'password'}

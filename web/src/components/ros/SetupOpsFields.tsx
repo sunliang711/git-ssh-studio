@@ -19,7 +19,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="text-xs text-slate-300">备份收件邮箱 *</label>
+          <label className="block text-xs text-slate-300">备份收件邮箱 *</label>
           <input
             value={cfg.backup_email_to || ''}
             onChange={(e) => onChange({ backup_email_to: e.target.value })}
@@ -35,7 +35,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">文件名前缀</label>
+          <label className="block text-xs text-slate-300">文件名前缀</label>
           <input
             value={cfg.backup_prefix || 'ROS-Backup-'}
             onChange={(e) => onChange({ backup_prefix: e.target.value })}
@@ -45,7 +45,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">执行周期 (interval)</label>
+          <label className="block text-xs text-slate-300">执行周期 (interval)</label>
           <input
             value={cfg.backup_interval || '3d'}
             onChange={(e) => onChange({ backup_interval: e.target.value })}
@@ -88,7 +88,7 @@ export const BackupFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       {cfg.backup_encrypt && (
         <div className="max-w-sm">
-          <label className="text-xs text-slate-300">.backup 加密密码 *</label>
+          <label className="block text-xs text-slate-300">.backup 加密密码 *</label>
           <div className="relative mt-1">
             <input
               type={showPwd ? 'text' : 'password'}
@@ -124,7 +124,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-slate-300">完整域名 *</label>
+          <label className="block text-xs text-slate-300">完整域名 *</label>
           <input
             value={cfg.cf_ddns_domain || ''}
             onChange={(e) => onChange({ cf_ddns_domain: e.target.value })}
@@ -134,7 +134,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">邮件通知收件人（可选）</label>
+          <label className="block text-xs text-slate-300">邮件通知收件人（可选）</label>
           <input
             value={cfg.cf_ddns_email_to || ''}
             onChange={(e) => onChange({ cf_ddns_email_to: e.target.value })}
@@ -147,7 +147,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-slate-300">Cloudflare Zone ID（可留空后在路由器填）</label>
+          <label className="block text-xs text-slate-300">Cloudflare Zone ID（可留空后在路由器填）</label>
           <input
             value={cfg.cf_ddns_zone_id || ''}
             onChange={(e) => onChange({ cf_ddns_zone_id: e.target.value })}
@@ -157,7 +157,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">Cloudflare API Token（可留空后在路由器填）</label>
+          <label className="block text-xs text-slate-300">Cloudflare API Token（可留空后在路由器填）</label>
           <div className="relative mt-1">
             <input
               type={showToken ? 'text' : 'password'}
@@ -234,7 +234,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="text-xs text-slate-300">IPv4 取址接口</label>
+          <label className="block text-xs text-slate-300">IPv4 取址接口</label>
           <input
             value={cfg.cf_ddns_v4_interface || ''}
             onChange={(e) => onChange({ cf_ddns_v4_interface: e.target.value })}
@@ -244,7 +244,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">IPv6 取址接口</label>
+          <label className="block text-xs text-slate-300">IPv6 取址接口</label>
           <input
             value={cfg.cf_ddns_v6_interface || ''}
             onChange={(e) => onChange({ cf_ddns_v6_interface: e.target.value })}
@@ -254,7 +254,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">TTL（1=自动）</label>
+          <label className="block text-xs text-slate-300">TTL（1=自动）</label>
           <input
             type="number"
             min={1}
@@ -265,7 +265,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">邮件标题前缀</label>
+          <label className="block text-xs text-slate-300">邮件标题前缀</label>
           <input
             value={cfg.cf_ddns_title || '[RouterOS]'}
             onChange={(e) => onChange({ cf_ddns_title: e.target.value })}
@@ -277,7 +277,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="text-xs text-slate-300">快检周期 (缓存比对)</label>
+          <label className="block text-xs text-slate-300">快检周期 (缓存比对)</label>
           <input
             value={cfg.cf_ddns_fast_interval || '2m'}
             onChange={(e) => onChange({ cf_ddns_fast_interval: e.target.value })}
@@ -287,7 +287,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">兜底校准周期 (直查 CF)</label>
+          <label className="block text-xs text-slate-300">兜底校准周期 (直查 CF)</label>
           <input
             value={cfg.cf_ddns_sync_interval || '1d'}
             onChange={(e) => onChange({ cf_ddns_sync_interval: e.target.value })}
@@ -297,7 +297,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">IPv4 缓存列表名</label>
+          <label className="block text-xs text-slate-300">IPv4 缓存列表名</label>
           <input
             value={cfg.cf_ddns_v4_cache_list || 'pub_ip_cf'}
             onChange={(e) => onChange({ cf_ddns_v4_cache_list: e.target.value })}
@@ -307,7 +307,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           />
         </div>
         <div>
-          <label className="text-xs text-slate-300">IPv6 缓存列表名</label>
+          <label className="block text-xs text-slate-300">IPv6 缓存列表名</label>
           <input
             value={cfg.cf_ddns_v6_cache_list || 'pub_ipv6_cf'}
             onChange={(e) => onChange({ cf_ddns_v6_cache_list: e.target.value })}
@@ -321,7 +321,7 @@ export const CFDDNSFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
       {cfg.cf_ddns_sync_pub_ip !== false && cfg.cf_ddns_record_v4 !== false && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="text-xs text-slate-300">IPv4 公网列表名 (端口映射)</label>
+            <label className="block text-xs text-slate-300">IPv4 公网列表名 (端口映射)</label>
             <input
               value={cfg.cf_ddns_v4_pub_list || 'pub_ip'}
               onChange={(e) => onChange({ cf_ddns_v4_pub_list: e.target.value })}

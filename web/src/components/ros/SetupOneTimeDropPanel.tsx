@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, Link2, ShieldCheck, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Link2, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ROSOneTimeDropStatus } from '../../types/api';
 import { Select } from '../Select';
 import { StatusBadge } from '../StatusBadge';
+import { useSessionState } from '../useSessionState';
+import { CommandBlock } from './CommandBlock';
 
 interface SetupOneTimeDropPanelProps {
   script: string;
@@ -23,6 +25,21 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   const [selectedIP, setSelectedIP] = useState('');
   const [busy, setBusy] = useState(false);
   const [showEmptyTip, setShowEmptyTip] = useState(false);
+  // Script served by the active link; regenerating the script does not update an existing link.
+  const [servedScript, setServedScript] = useSessionState('ros.drop.script', '');
+  const linkOutdated = status.active && servedScript !== '' && servedScript !== script;
+
+  // Pick up a link that is still active after this panel was unmounted.
+  useEffect(() => {
+    api
+      .getROSDrop()
+      .then((current) => {
+        if (current.active) setStatus(current);
+      })
+      .catch(() => {
+        // Non-blocking on initial render
+      });
+  }, []);
 
   // Poll drop status lightly while active so the UI flips to "fetched" automatically.
   useEffect(() => {
@@ -50,6 +67,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
         ttl_seconds: 600,
       });
       setStatus(next);
+      setServedScript(script);
       setSelectedIP(next.urls?.[0]?.ip || '');
       onNotify('ok', '已开启一次性局域网临时下载口（10 分钟有效，拉取 1 次后自动销毁）');
     } catch (err) {
@@ -119,6 +137,12 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
         仅驻留内存、不写盘；随机 Token + 10 分钟有效期，被路由器拉取一次后立即关闭临时端口并清零内存。
       </p>
 
+      {linkOutdated && (
+        <p role="status" className="text-xs text-amber-300">
+          当前链接提供的仍是旧脚本，请点「重新生成链接」后再到路由器执行。
+        </p>
+      )}
+
       {status.active && activeURL && (
         <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
           {status.urls && status.urls.length > 1 && (
@@ -139,40 +163,22 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
             </div>
           )}
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>1. 在路由器 Terminal 执行拉取（过期时间：{status.expires_at ? new Date(status.expires_at).toLocaleTimeString() : '10 分钟后'}）</span>
-              <button
-                type="button"
-                onClick={() => onCopy(activeURL.fetch_cmd, 'fetch 命令')}
-                className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
-              >
-                <Copy className="h-3 w-3" />
-                复制
-              </button>
-            </div>
-            <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
-              {activeURL.fetch_cmd}
-            </pre>
-          </div>
+          <CommandBlock
+            label={`1. 在路由器 Terminal 执行拉取（过期时间：${
+              status.expires_at ? new Date(status.expires_at).toLocaleTimeString() : '10 分钟后'
+            }）`}
+            command={activeURL.fetch_cmd}
+            copyLabel="fetch 命令"
+            onCopy={onCopy}
+          />
 
           {status.reset_cmd && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>2. 确认文件拉取成功后，重置并自动执行</span>
-                <button
-                  type="button"
-                  onClick={() => onCopy(status.reset_cmd!, 'reset-configuration 命令')}
-                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
-                >
-                  <Copy className="h-3 w-3" />
-                  复制
-                </button>
-              </div>
-              <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
-                {status.reset_cmd}
-              </pre>
-            </div>
+            <CommandBlock
+              label="2. 确认文件拉取成功后，重置并自动执行（会清空路由器现有配置）"
+              command={status.reset_cmd}
+              copyLabel="reset-configuration 命令"
+              onCopy={onCopy}
+            />
           )}
         </div>
       )}
@@ -198,46 +204,18 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
               登录空机（二层通信无需 IP），按接线方式在 Terminal 执行其中一条即可拉取：
             </p>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
-                <span>接在现有路由 / 交换机下（有 DHCP，推荐）</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCopy('/ip dhcp-client add interface=ether1 disabled=no', '临时 DHCP 命令')
-                  }
-                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
-                >
-                  <Copy className="h-3 w-3" />
-                  复制
-                </button>
-              </div>
-              <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
-                /ip dhcp-client add interface=ether1 disabled=no
-              </pre>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-slate-400">
-                <span>网线直连电脑（电脑先临时设 192.168.88.2/24）</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCopy(
-                      '/ip address add address=192.168.88.1/24 interface=ether1',
-                      '临时静态 IP 命令',
-                    )
-                  }
-                  className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200"
-                >
-                  <Copy className="h-3 w-3" />
-                  复制
-                </button>
-              </div>
-              <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
-                /ip address add address=192.168.88.1/24 interface=ether1
-              </pre>
-            </div>
+            <CommandBlock
+              label="接在现有路由 / 交换机下（有 DHCP，推荐）"
+              command="/ip dhcp-client add interface=ether1 disabled=no"
+              copyLabel="临时 DHCP 命令"
+              onCopy={onCopy}
+            />
+            <CommandBlock
+              label="网线直连电脑（电脑先临时设 192.168.88.2/24）"
+              command="/ip address add address=192.168.88.1/24 interface=ether1"
+              copyLabel="临时静态 IP 命令"
+              onCopy={onCopy}
+            />
 
             <p className="text-slate-500">
               拉取后执行 <code className="text-slate-400">reset-configuration</code> 会自动清空上述临时配置。若仍超时，请检查 macOS 防火墙 / AP 隔离，或直接通过 Winbox MAC 连接把 <code className="text-slate-400">{targetFilename}</code> 拖进 Files 上传。

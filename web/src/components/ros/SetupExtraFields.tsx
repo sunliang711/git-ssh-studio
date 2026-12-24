@@ -23,7 +23,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="text-xs text-slate-300">主机密钥算法 (host-key-type)</label>
+          <label className="block text-xs text-slate-300">主机密钥算法 (host-key-type)</label>
           <div className="mt-1">
             <Select
               mono
@@ -38,7 +38,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           </div>
         </div>
         <div>
-          <label className="text-xs text-slate-300">known-hosts 校验 (known-hosts-validation)</label>
+          <label className="block text-xs text-slate-300">known-hosts 校验 (known-hosts-validation)</label>
           <div className="mt-1">
             <Select
               mono
@@ -71,7 +71,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="sm:col-span-2">
-          <label className="text-xs text-slate-300">管理员 SSH 公钥（可选，单行 OpenSSH 格式）</label>
+          <label className="block text-xs text-slate-300">管理员 SSH 公钥（可选，单行 OpenSSH 格式）</label>
           <input
             value={cfg.ssh_public_key || ''}
             onChange={(e) => onChange({ ssh_public_key: e.target.value })}
@@ -84,7 +84,7 @@ export const SSHConfigFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
           </p>
         </div>
         <div>
-          <label className="text-xs text-slate-300">公钥备注 (info)</label>
+          <label className="block text-xs text-slate-300">公钥备注 (info)</label>
           <input
             value={cfg.ssh_key_comment || ''}
             onChange={(e) => onChange({ ssh_key_comment: e.target.value })}
@@ -120,7 +120,7 @@ export const UPnPFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
       </label>
 
       <div>
-        <label className="text-xs text-slate-300">UPnP 白名单 (upnplist，可选)</label>
+        <label className="block text-xs text-slate-300">UPnP 白名单 (upnplist，可选)</label>
         <textarea
           rows={3}
           value={cfg.upnp_whitelist || ''}
@@ -139,7 +139,7 @@ export const UPnPFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
 export const LoggingFields: React.FC<FieldsProps> = ({ cfg, onChange }) => (
   <div className="space-y-2">
-    <label className="text-xs text-slate-300">内存 info 日志 topics 规则</label>
+    <label className="block text-xs text-slate-300">内存 info 日志 topics 规则</label>
     <input
       value={cfg.log_filter_topics || 'info,!fetch'}
       onChange={(e) => onChange({ log_filter_topics: e.target.value })}
@@ -155,7 +155,7 @@ export const LoggingFields: React.FC<FieldsProps> = ({ cfg, onChange }) => (
 
 export const ConntrackFields: React.FC<FieldsProps> = ({ cfg, onChange }) => (
   <div className="space-y-2">
-    <label className="text-xs text-slate-300">UDP 连接跟踪超时 (udp-timeout)</label>
+    <label className="block text-xs text-slate-300">UDP 连接跟踪超时 (udp-timeout)</label>
     <input
       value={cfg.conntrack_udp_timeout || '10s'}
       onChange={(e) => onChange({ conntrack_udp_timeout: e.target.value })}

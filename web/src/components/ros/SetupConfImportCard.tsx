@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Download, FolderOpen } from 'lucide-react';
-import { StatusBadge } from '../StatusBadge';
+import { BookOpen, ChevronDown, Download, Save } from 'lucide-react';
 
 interface SetupConfImportCardProps {
   template?: string;
   importing: boolean;
   importedPath?: string;
   onImport: (confPath: string) => void;
+  onSaveToConf: (redactSecrets: boolean) => void;
   onDownloadTemplate: () => void;
 }
 
@@ -63,14 +63,18 @@ const SETUP_KEY_GROUPS: KeyGroup[] = [
   },
 ];
 
+const secondaryBtnCls =
+  'inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700';
+
 export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
   template,
   importing,
   importedPath,
   onImport,
+  onSaveToConf,
   onDownloadTemplate,
 }) => {
-  const [confPath, setConfPath] = useState('');
+  const [confPath, setConfPath] = useState(importedPath || '');
   const [showSpec, setShowSpec] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -80,51 +84,56 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <FolderOpen className="h-4 w-4 text-sky-400" />
-          <span className="font-medium text-slate-200">从 .conf 配置文件导入（可选，自动回填向导与单模块）</span>
-          {importedPath && <StatusBadge tone="ok">已导入：{importedPath}</StatusBadge>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowSpec((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800 hover:text-slate-100"
-          >
-            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
-            格式与 Key 说明
-            {showSpec ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-          </button>
-          {template && (
-            <button
-              type="button"
-              onClick={onDownloadTemplate}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
-            >
-              <Download className="h-3.5 w-3.5" />
-              下载空白模板
-            </button>
-          )}
-        </div>
-      </div>
-
+    <div className="space-y-3">
       <form onSubmit={handleSubmit} className="flex flex-wrap gap-2">
         <input
           value={confPath}
           onChange={(e) => setConfPath(e.target.value)}
-          placeholder="输入本机 .conf 路径，例如 ~/ros-setup.conf（仅单向导入到表单，不写回文件）"
-          className="min-w-72 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+          aria-label=".conf 文件路径"
+          placeholder="本机 .conf 路径，例如 ~/ros-setup.conf"
+          className="min-w-60 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
         />
         <button
           type="submit"
           disabled={importing || !confPath.trim()}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+          className="rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-40"
         >
           {importing ? '导入中...' : '导入到表单'}
         </button>
       </form>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-slate-400">
+          {importedPath ? `已导入 ${importedPath}。` : ''}导入会覆盖当前表单，不改动文件；写回前会先预览差异，密码与 Token 始终脱敏。
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={showSpec}
+            onClick={() => setShowSpec((v) => !v)}
+            className={secondaryBtnCls}
+          >
+            <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+            格式说明
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSpec ? 'rotate-180' : ''}`} />
+          </button>
+          {template && (
+            <button type="button" onClick={onDownloadTemplate} className={secondaryBtnCls}>
+              <Download className="h-3.5 w-3.5" />
+              空白模板
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onSaveToConf(true)}
+            className={secondaryBtnCls}
+            title="把当前参数写回已导入（或默认）的 .conf 文件，保留其中的 portMapping 条目"
+          >
+            <Save className="h-3.5 w-3.5" />
+            写回 .conf
+          </button>
+        </div>
+      </div>
 
       {showSpec && (
         <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-3 text-xs">
@@ -164,6 +173,6 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 };

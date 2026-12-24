@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Copy, Download, Play, Terminal } from 'lucide-react';
 import { api } from '../../api/client';
+import { scrollToElement } from '../scrollTo';
+import { useSessionState } from '../useSessionState';
 import type {
   ROSSetupConfig,
   ROSSetupModule,
@@ -21,7 +23,8 @@ import {
 import { BackupFields, CFDDNSFields } from './SetupOpsFields';
 import { LanRoutesFields } from './SetupRoutesFields';
 import { SetupSSHPushPanel } from './SetupSSHPushPanel';
-import { SNIPPET_MODULES } from './setupTypes';
+import { SNIPPET_MODULES, stableConfigSignature } from './setupTypes';
+import { StaleScriptNotice } from './StaleScriptNotice';
 
 interface SetupSnippetPanelProps {
   cfg: ROSSetupConfig;
@@ -31,6 +34,34 @@ interface SetupSnippetPanelProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
+/** 提供“先清理同名旧配置”选项的模块；防火墙片段始终内置清理，不在此列。 */
+const CLEANUP_MODULES: ROSSetupModule[] = [
+  'lan_dhcp',
+  'wan',
+  'time_ntp',
+  'ssh',
+  'ipv6',
+  'backup',
+  'cf_ddns',
+  'lan_routes',
+];
+
+const OptionCheckbox: React.FC<{
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  children: React.ReactNode;
+}> = ({ checked, onChange, children }) => (
+  <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+    />
+    <span>{children}</span>
+  </label>
+);
+
 export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
   cfg,
   onChange,
@@ -38,11 +69,21 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
   onDownload,
   onNotify,
 }) => {
-  const [activeMod, setActiveMod] = useState<ROSSetupModule>('firewall');
+  const [activeMod, setActiveMod] = useSessionState<ROSSetupModule>('ros.snippet.module', 'firewall');
   const [cleanupExisting, setCleanupExisting] = useState(false);
   const [includeBridge, setIncludeBridge] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [snippet, setSnippet] = useState<ROSSetupSnippetResult | null>(null);
+  const [snippetSignature, setSnippetSignature] = useState('');
+  const [outputSeq, setOutputSeq] = useState(0);
+  const outputRef = useRef<HTMLElement>(null);
+
+  const inputSignature = `${stableConfigSignature(cfg)}|${cleanupExisting}|${includeBridge}`;
+  const stale = snippet !== null && snippetSignature !== inputSignature;
+
+  useEffect(() => {
+    if (outputSeq > 0) scrollToElement(outputRef.current);
+  }, [outputSeq]);
 
   const activeMeta = SNIPPET_MODULES.find((m) => m.id === activeMod) || SNIPPET_MODULES[0];
   const basicModules = SNIPPET_MODULES.filter((m) => m.group === 'basic');
@@ -58,7 +99,8 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
       };
       const res = await api.generateROSSetupSnippet({ setup: cfg, options });
       setSnippet(res);
-      onNotify('ok', `已生成「${res.title}」命令片段，可直接复制到 RouterOS 终端`);
+      setSnippetSignature(inputSignature);
+      setOutputSeq((n) => n + 1);
     } catch (err) {
       onNotify('error', (err as Error).message);
     } finally {
@@ -76,46 +118,90 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
           setActiveMod(item.id);
           setSnippet(null);
         }}
-        className={`w-full rounded-lg border px-3 py-2.5 text-left transition ${
+        aria-pressed={selected}
+        title={item.subtitle}
+        className={`w-full rounded-lg px-3 py-2 text-left text-xs transition ${
           selected
-            ? 'border-sky-500 bg-sky-500/15 text-slate-100'
-            : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-700 hover:bg-slate-900'
+            ? 'bg-sky-500/15 font-medium text-slate-100 ring-1 ring-sky-500/60'
+            : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
         }`}
       >
-        <div className="text-xs font-semibold">{item.title}</div>
-        <div className="mt-0.5 text-[11px] text-slate-400">{item.subtitle}</div>
+        {item.title}
       </button>
     );
   };
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[200px_1fr]">
       {/* Left module selector */}
-      <aside className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
+      <aside className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-3 lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:self-start lg:overflow-y-auto">
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="px-3 text-[11px] font-medium text-slate-500">
             基础模块
           </div>
-          <div className="space-y-1.5">{basicModules.map(renderModuleButton)}</div>
+          <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">{basicModules.map(renderModuleButton)}</div>
         </div>
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="px-3 text-[11px] font-medium text-slate-500">
             高级模块
           </div>
-          <div className="space-y-1.5">{advancedModules.map(renderModuleButton)}</div>
+          <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">{advancedModules.map(renderModuleButton)}</div>
         </div>
       </aside>
 
       {/* Right module editor + output */}
-      <div className="space-y-5 min-w-0">
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 space-y-4">
+        <section className="rounded-xl border border-slate-800 bg-slate-900/60">
+          <div className="space-y-4 p-5">
             <div>
               <h2 className="text-base font-semibold text-slate-100">{activeMeta.title}</h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                {activeMeta.subtitle} · 生成可直接粘贴进运行中 RouterOS Terminal 的独立命令片段
-              </p>
+              <p className="mt-1 text-xs text-slate-400">{activeMeta.subtitle}</p>
             </div>
+
+            {activeMod === 'lan_dhcp' && <LanDhcpFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'wan' && <WanFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'time_ntp' && <TimeNTPFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'admin' && <AdminFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'ssh' && <SSHConfigFields cfg={cfg} onChange={onChange} />}
+            {activeMod === 'firewall' && <SecurityFirewallFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'ipv6' && <IPv6Fields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'logging' && <LoggingFields cfg={cfg} onChange={onChange} />}
+            {activeMod === 'conntrack' && <ConntrackFields cfg={cfg} onChange={onChange} />}
+            {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
+            {activeMod === 'backup' && <BackupFields cfg={cfg} onChange={onChange} />}
+            {activeMod === 'cf_ddns' && <CFDDNSFields cfg={cfg} onChange={onChange} />}
+            {activeMod === 'lan_routes' && <LanRoutesFields cfg={cfg} onChange={onChange} />}
+
+            {activeMod === 'firewall' && (
+              <p className="text-[11px] text-slate-400">
+                会先清理本工具生成的旧规则再整块重建，你手工添加的其他规则不受影响。
+              </p>
+            )}
+
+            {CLEANUP_MODULES.includes(activeMod) && (
+              <div className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
+                {activeMod === 'lan_dhcp' && (
+                  <OptionCheckbox checked={includeBridge} onChange={setIncludeBridge}>
+                    包含创建网桥命令（路由器已有 {cfg.br_name || 'br-lan'} 时请保持关闭）
+                  </OptionCheckbox>
+                )}
+                {activeMod === 'ipv6' && (
+                  <OptionCheckbox
+                    checked={cfg.enable_fasttrack !== false}
+                    onChange={(v) => onChange({ enable_fasttrack: v })}
+                  >
+                    在 IPv6 防火墙中附带 fasttrack6 规则
+                  </OptionCheckbox>
+                )}
+                <OptionCheckbox checked={cleanupExisting} onChange={setCleanupExisting}>
+                  先清理同名旧配置（重复执行时建议勾选）
+                </OptionCheckbox>
+              </div>
+            )}
+          </div>
+
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-slate-800 bg-slate-900/95 px-5 py-3 backdrop-blur-md">
+            <span className="text-xs text-slate-500">生成后可复制到路由器 Terminal，或通过 SSH 推送</span>
             <button
               type="button"
               disabled={generating}
@@ -123,101 +209,29 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {generating ? '生成中...' : '生成命令片段'}
+              {generating ? '生成中...' : snippet ? '重新生成片段' : '生成命令片段'}
             </button>
-          </div>
-
-          {activeMod === 'lan_dhcp' && <LanDhcpFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'wan' && <WanFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'time_ntp' && <TimeNTPFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'admin' && <AdminFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'ssh' && <SSHConfigFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'firewall' && <SecurityFirewallFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'ipv6' && <IPv6Fields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'logging' && <LoggingFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'conntrack' && <ConntrackFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'email' && <EmailFields cfg={cfg} onChange={onChange} snippetMode />}
-          {activeMod === 'backup' && <BackupFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'cf_ddns' && <CFDDNSFields cfg={cfg} onChange={onChange} />}
-          {activeMod === 'lan_routes' && <LanRoutesFields cfg={cfg} onChange={onChange} />}
-
-          {/* Module-specific runtime safety toggles */}
-          <div className="flex flex-wrap gap-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
-            {activeMod === 'lan_dhcp' && (
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={includeBridge}
-                  onChange={(e) => setIncludeBridge(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-                />
-                包含创建网桥命令（若路由器已有 {cfg.br_name || 'br-lan'} 建议保持关闭）
-              </label>
-            )}
-
-            {activeMod === 'ipv6' && (
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={cfg.enable_fasttrack !== false}
-                  onChange={(e) => onChange({ enable_fasttrack: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-                />
-                在 IPv6 防火墙中附带 fasttrack6 规则
-              </label>
-            )}
-
-            {(activeMod === 'lan_dhcp' ||
-              activeMod === 'wan' ||
-              activeMod === 'time_ntp' ||
-              activeMod === 'ssh' ||
-              activeMod === 'ipv6' ||
-              activeMod === 'backup' ||
-              activeMod === 'cf_ddns' ||
-              activeMod === 'lan_routes') && (
-              <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={cleanupExisting}
-                  onChange={(e) => setCleanupExisting(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-                />
-                先清理同名旧配置/旧规则（适合重复执行或调试）
-              </label>
-            )}
-
-            {activeMod === 'firewall' && (
-              <span className="text-[11px] text-slate-400">
-                已默认内置首步清理（仅删本工具管理的服务、防火墙、FastTrack 与地址列表旧规则），随后按与全量脚本一致的标准顺序整块重建；用户手工添加的其他规则不会被删除。
-              </span>
-            )}
-
-            {(activeMod === 'admin' || activeMod === 'email' || activeMod === 'logging' || activeMod === 'conntrack') && (
-              <span className="text-[11px] text-slate-400">
-                点击右上角「生成命令片段」后可直接复制到 RouterOS Terminal 执行。
-              </span>
-            )}
           </div>
         </section>
 
-        {/* Snippet output */}
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-sky-400" />
-              <h3 className="text-sm font-semibold text-slate-100">
-                {snippet ? `${snippet.title} · RouterOS 命令片段` : 'RouterOS 命令片段输出'}
+        {snippet && (
+          <section
+            ref={outputRef}
+            className="scroll-mt-16 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Terminal className="h-4 w-4 text-sky-400" />
+                {snippet.title}
               </h3>
-            </div>
-            {snippet && (
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => onCopy(snippet.script, `${snippet.title}命令片段`)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                  一键复制粘贴到 ROS
+                  复制命令
                 </button>
                 <button
                   type="button"
@@ -228,34 +242,30 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
                   下载 .rsc
                 </button>
               </div>
-            )}
-          </div>
-
-          {snippet?.warnings && snippet.warnings.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-1">
-              {snippet.warnings.map((w, idx) => (
-                <div key={idx} className="flex items-start gap-1.5">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{w}</span>
-                </div>
-              ))}
             </div>
-          )}
 
-          <pre className="max-h-[26rem] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-200">
-            {snippet
-              ? snippet.script
-              : `配置好上方「${activeMeta.title}」参数后，点击「生成命令片段」，即可复制粘贴到 RouterOS Terminal 执行。`}
-          </pre>
+            {stale && (
+              <StaleScriptNotice generating={generating} onRegenerate={() => void handleGenerate()} />
+            )}
 
-          {snippet && (
-            <SetupSSHPushPanel
-              moduleId={snippet.module}
-              script={snippet.script}
-              onNotify={onNotify}
-            />
-          )}
-        </section>
+            {snippet.warnings && snippet.warnings.length > 0 && (
+              <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                {snippet.warnings.map((w) => (
+                  <div key={w} className="flex items-start gap-1.5">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <pre className="max-h-[26rem] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-200">
+              {snippet.script}
+            </pre>
+
+            <SetupSSHPushPanel moduleId={snippet.module} script={snippet.script} onNotify={onNotify} />
+          </section>
+        )}
       </div>
     </div>
   );

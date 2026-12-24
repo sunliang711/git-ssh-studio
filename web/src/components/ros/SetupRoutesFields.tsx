@@ -109,7 +109,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
         </div>
 
         <div className="max-w-xs">
-          <label className="text-xs text-slate-300">DHCP Option 121 名称</label>
+          <label className="block text-xs text-slate-300">DHCP Option 121 名称</label>
           <input
             value={cfg.lan_route_option_name || 'opt121-lan-routes'}
             onChange={(e) => onChange({ lan_route_option_name: e.target.value })}
@@ -132,7 +132,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
               >
                 <div className="grid gap-2.5 sm:grid-cols-[1fr_1fr_1.2fr_auto]">
                   <div>
-                    <label className="text-[11px] text-slate-400">目标网段 (CIDR) *</label>
+                    <label className="block text-[11px] text-slate-400">目标网段 (CIDR) *</label>
                     <input
                       value={r.dst_address}
                       onChange={(e) => updateLanRoute(idx, { dst_address: e.target.value })}
@@ -142,7 +142,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-400">旁路下一跳网关 *</label>
+                    <label className="block text-[11px] text-slate-400">旁路下一跳网关 *</label>
                     <input
                       value={r.gateway}
                       onChange={(e) => updateLanRoute(idx, { gateway: e.target.value })}
@@ -152,7 +152,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-400">备注</label>
+                    <label className="block text-[11px] text-slate-400">备注</label>
                     <input
                       value={r.comment || ''}
                       onChange={(e) => updateLanRoute(idx, { comment: e.target.value })}
@@ -240,7 +240,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                 className="grid gap-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-6"
               >
                 <div>
-                  <label className="text-[11px] text-slate-400">目标网段 *</label>
+                  <label className="block text-[11px] text-slate-400">目标网段 *</label>
                   <input
                     value={sr.dst_address}
                     onChange={(e) => updateStaticRoute(idx, { dst_address: e.target.value })}
@@ -250,7 +250,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">网关 *</label>
+                  <label className="block text-[11px] text-slate-400">网关 *</label>
                   <input
                     value={sr.gateway}
                     onChange={(e) => updateStaticRoute(idx, { gateway: e.target.value })}
@@ -260,7 +260,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">路由表</label>
+                  <label className="block text-[11px] text-slate-400">路由表</label>
                   <input
                     value={sr.routing_table || ''}
                     onChange={(e) => updateStaticRoute(idx, { routing_table: e.target.value })}
@@ -272,7 +272,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">Distance</label>
+                  <label className="block text-[11px] text-slate-400">Distance</label>
                   <input
                     type="number"
                     min={0}
@@ -284,7 +284,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400">Check GW</label>
+                  <label className="block text-[11px] text-slate-400">Check GW</label>
                   <select
                     value={sr.check_gateway || ''}
                     onChange={(e) => updateStaticRoute(idx, { check_gateway: e.target.value })}
@@ -297,7 +297,7 @@ export const LanRoutesFields: React.FC<LanRoutesFieldsProps> = ({ cfg, onChange 
                 </div>
                 <div className="flex gap-1.5">
                   <div className="flex-1">
-                    <label className="text-[11px] text-slate-400">备注</label>
+                    <label className="block text-[11px] text-slate-400">备注</label>
                     <input
                       value={sr.comment || ''}
                       onChange={(e) => updateStaticRoute(idx, { comment: e.target.value })}

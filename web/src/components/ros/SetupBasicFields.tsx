@@ -6,6 +6,7 @@ import { SearchableSelect } from '../SearchableSelect';
 import { DNSServerPicker } from './DNSServerPicker';
 import { evaluatePasswordStrength, generateStrongPassword } from './passwordStrength';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
+import { SetupField, setupInputCls } from './SetupField';
 import {
   SUBNET_PRESETS,
   effectiveWanEthName,
@@ -19,10 +20,28 @@ interface FieldsProps {
   cfg: ROSSetupConfig;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
   snippetMode?: boolean;
+  /** 需要就地提示的错误，键为字段名。 */
+  errors?: Record<string, string>;
 }
 
-const inputCls =
-  'mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none';
+const chipCls = (active: boolean) =>
+  `rounded border px-2 py-0.5 text-[11px] transition ${
+    active
+      ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
+      : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+  }`;
+
+const PasswordToggle: React.FC<{ shown: boolean; onToggle: () => void }> = ({ shown, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    aria-label={shown ? '隐藏密码' : '显示密码'}
+    title={shown ? '隐藏密码' : '显示密码'}
+    className="absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500 hover:text-slate-300"
+  >
+    {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+  </button>
+);
 
 export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
   const [showCustomNames, setShowCustomNames] = useState(Boolean(snippetMode));
@@ -35,21 +54,31 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
     cfg.dhcp_pool_end,
   );
   const routerIP = netPreview.calc?.admin_ip.split('/')[0] || '10.1.0.1';
+  const followRouterDNS = !(cfg.dhcp_dns || '').trim();
+  const directUpstreamDNS = !followRouterDNS && (cfg.dhcp_dns || '').trim() === cfg.dns_server.trim();
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs text-slate-300">内网网段 (CIDR)</label>
-            {!isPreset && cfg.subnet.trim() && (
+    <div className="space-y-6">
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium text-slate-200">网段与地址池</h3>
+        <SetupField
+          name="subnet"
+          label="内网网段 (CIDR)"
+          required
+          className="sm:max-w-md"
+          hint="可选常用预设，也可直接输入"
+          aside={
+            !isPreset && cfg.subnet.trim() ? (
               <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
                 自定义
               </span>
-            )}
-          </div>
-          <div className="mt-1">
+            ) : undefined
+          }
+        >
+          {(control) => (
             <ComboInput
+              id={control.id}
+              invalid={!netPreview.calc}
               value={cfg.subnet}
               onChange={(val) =>
                 onChange({
@@ -61,135 +90,119 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
                 })
               }
               options={SUBNET_PRESETS.map((p) => ({ value: p.value, description: p.description }))}
-              placeholder="选择预设或直接输入 CIDR，如 10.1.0.0/22"
+              placeholder="例如 10.1.0.0/22"
               toggleTitle="展开常用网段预设"
               showAllOnExactMatch
             />
+          )}
+        </SetupField>
+        <SubnetVisualizer cfg={cfg} onChange={onChange} />
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium text-slate-200">DNS</h3>
+        {!snippetMode && (
+          <div className="space-y-1.5">
+            <span className="block text-xs text-slate-300">路由器上游 DNS（可多选，按顺序使用）</span>
+            <DNSServerPicker value={cfg.dns_server} onChange={(val) => onChange({ dns_server: val })} />
+            <p className="text-[11px] text-slate-500">
+              已自动关闭运营商下发的 DNS（<code className="text-slate-400">use-peer-dns</code>），只用这里填写的服务器。
+            </p>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">选预设后可直接修改，编辑即自动转为自定义网段</p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
+          <SetupField
+            name="dhcp_dns"
+            label="下发给终端的 DNS"
+            hint={`留空则终端统一使用路由器 ${routerIP}，可享受缓存与内网域名；由旁路由接管 DNS 时填旁路由 IP`}
+            aside={
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={followRouterDNS}
+                  onClick={() => onChange({ dhcp_dns: '' })}
+                  className={chipCls(followRouterDNS)}
+                >
+                  跟随路由器（推荐）
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={directUpstreamDNS}
+                  onClick={() => onChange({ dhcp_dns: cfg.dns_server })}
+                  className={chipCls(directUpstreamDNS)}
+                >
+                  直连上游
+                </button>
+              </div>
+            }
+          >
+            {(control) => (
+              <input
+                {...control}
+                value={cfg.dhcp_dns || ''}
+                onChange={(e) => onChange({ dhcp_dns: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'dhcp_dns', onChange)}
+                placeholder={`${routerIP}（多个用英文逗号分隔）`}
+                className={setupInputCls}
+              />
+            )}
+          </SetupField>
+          <SetupField name="dns_cache_size" label="DNS 缓存大小" hint="例如 10M">
+            {(control) => (
+              <input
+                {...control}
+                value={cfg.dns_cache_size || '10M'}
+                onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'dns_cache_size', onChange)}
+                placeholder="10M"
+                className={setupInputCls}
+              />
+            )}
+          </SetupField>
         </div>
-        <div>
-          <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
-          <input
-            value={cfg.dns_cache_size || '10M'}
-            onChange={(e) => onChange({ dns_cache_size: e.target.value })}
-            onBlur={() => trimConfigField(cfg, 'dns_cache_size', onChange)}
-            placeholder="10M"
-            className={inputCls}
-          />
-          <p className="mt-1 text-[11px] text-slate-500">默认 10M（脚本自动换算为 10240KiB）</p>
-        </div>
-      </div>
-
-      {!snippetMode && (
-        <div className="space-y-1.5">
-          <label className="text-xs text-slate-300">
-            路由器上游 DNS（<code className="text-slate-200">/ip dns</code>，可多选常见服务商或添加自定义）
-          </label>
-          <DNSServerPicker
-            value={cfg.dns_server}
-            onChange={(val) => onChange({ dns_server: val })}
-          />
-          <p className="text-[11px] text-slate-500">
-            RouterOS 本机 DNS 缓存（{cfg.dns_cache_size || '10M'}）向上游解析时使用；已自动关闭 WAN 与 DHCPv6 的{' '}
-            <code className="text-slate-300">use-peer-dns</code>，避免混入运营商动态 DNS。
-          </p>
-        </div>
-      )}
-
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs text-slate-300">
-            DHCPv4 下发给终端的 DNS（留空默认跟随路由器 IP）
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => onChange({ dhcp_dns: '' })}
-              className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                !(cfg.dhcp_dns || '').trim()
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
-              }`}
-            >
-              跟随路由器 {routerIP}（推荐）
-            </button>
-            <button
-              type="button"
-              onClick={() => onChange({ dhcp_dns: cfg.dns_server })}
-              className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                (cfg.dhcp_dns || '').trim() === cfg.dns_server.trim()
-                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
-              }`}
-            >
-              直连上游 DNS
-            </button>
-          </div>
-        </div>
-        <input
-          value={cfg.dhcp_dns || ''}
-          onChange={(e) => onChange({ dhcp_dns: e.target.value })}
-          onBlur={() => trimConfigField(cfg, 'dhcp_dns', onChange)}
-          placeholder={`留空默认下发路由器 IP (${routerIP})，多条用英文逗号分隔`}
-          className={inputCls}
-        />
-        <p className="text-[11px] text-slate-500">
-          留空时全网终端统一走路由器 {routerIP}（与 IPv6 ND 通告一致），可享 {cfg.dns_cache_size || '10M'} 缓存与内网静态域名；旁路由接管 DNS 时可填写旁路由 IP。
-        </p>
-      </div>
-
-      <SubnetVisualizer cfg={cfg} onChange={onChange} />
-
-      {!snippetMode && (
-        <div className="max-w-xs">
-          <label className="text-xs text-slate-300">WAN 物理网口序号 (etherN)</label>
-          <input
-            type="number"
-            min={1}
-            max={64}
-            value={cfg.wan_port || 1}
-            onChange={(e) => onChange({ wan_port: Math.max(1, Number(e.target.value) || 1) })}
-            className={inputCls}
-          />
-          <p className="mt-1 text-[11px] text-slate-500">
-            初始化时会把第 {cfg.wan_port || 1} 个网口命名为{' '}
-            <code className="text-slate-300">ether{cfg.wan_port || 1}.wan</code>，其余加入 LAN 网桥
-          </p>
-        </div>
-      )}
+      </section>
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
         <button
           type="button"
+          aria-expanded={showCustomNames}
           onClick={() => setShowCustomNames((v) => !v)}
-          className="flex w-full items-center justify-between text-xs font-medium text-slate-300"
+          className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium text-slate-300"
         >
-          <span>自定义接口与池名称（默认 br-lan / dhcpPool1）</span>
+          <span>
+            网桥与地址池名称
+            <span className="ml-2 font-mono text-[11px] font-normal text-slate-500">
+              {cfg.br_name} / {cfg.pool_name}
+            </span>
+          </span>
           {showCustomNames ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
         {showCustomNames && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs text-slate-400">内网网桥名 (brName)</label>
-              <input
-                value={cfg.br_name}
-                onChange={(e) => onChange({ br_name: e.target.value })}
-                onBlur={() => trimConfigField(cfg, 'br_name', onChange)}
-                placeholder="br-lan"
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label className="text-xs text-slate-400">DHCP 地址池名 (poolName)</label>
-              <input
-                value={cfg.pool_name}
-                onChange={(e) => onChange({ pool_name: e.target.value })}
-                onBlur={() => trimConfigField(cfg, 'pool_name', onChange)}
-                placeholder="dhcpPool1"
-                className={inputCls}
-              />
-            </div>
+            <SetupField name="br_name" label="内网网桥名">
+              {(control) => (
+                <input
+                  {...control}
+                  value={cfg.br_name}
+                  onChange={(e) => onChange({ br_name: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'br_name', onChange)}
+                  placeholder="br-lan"
+                  className={setupInputCls}
+                />
+              )}
+            </SetupField>
+            <SetupField name="pool_name" label="DHCP 地址池名">
+              {(control) => (
+                <input
+                  {...control}
+                  value={cfg.pool_name}
+                  onChange={(e) => onChange({ pool_name: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'pool_name', onChange)}
+                  placeholder="dhcpPool1"
+                  className={setupInputCls}
+                />
+              )}
+            </SetupField>
           </div>
         )}
       </div>
@@ -197,94 +210,129 @@ export const LanDhcpFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
   );
 };
 
-export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+const WAN_MODES = [
+  { id: 'pppoe', title: 'PPPoE 拨号', desc: '光猫已改桥接，由 RouterOS 拨号获取公网 IP' },
+  { id: 'dhcp', title: 'DHCP 自动获取', desc: '光猫或上级路由负责拨号，不需要宽带账号' },
+] as const;
+
+export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode, errors = {} }) => {
   const [showPwd, setShowPwd] = useState(false);
   const wanMode = cfg.wan_mode || 'pppoe';
-  const defaultWanEth = `ether${cfg.wan_port || 1}.wan`;
+  const wanPort = cfg.wan_port || 1;
+  const defaultWanEth = `ether${wanPort}.wan`;
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => onChange({ wan_mode: 'pppoe' })}
-          className={`rounded-xl border p-3.5 text-left transition ${
-            wanMode === 'pppoe'
-              ? 'border-sky-500 bg-sky-500/10 text-slate-100'
-              : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
-          }`}
-        >
-          <div className="text-xs font-semibold">PPPoE 拨号（光猫桥接）</div>
-          <p className="mt-1 text-[11px] text-slate-400">
-            由 RouterOS 主动拨号获取公网 IP，并自动配置 NAT 伪装与默认路由
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange({ wan_mode: 'dhcp' })}
-          className={`rounded-xl border p-3.5 text-left transition ${
-            wanMode === 'dhcp'
-              ? 'border-sky-500 bg-sky-500/10 text-slate-100'
-              : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
-          }`}
-        >
-          <div className="text-xs font-semibold">DHCP 客户端（光猫/上级路由拨号）</div>
-          <p className="mt-1 text-[11px] text-slate-400">
-            无需宽带账号密码，在 WAN 口启用 DHCP Client 自动拿地址并做 NAT 伪装
-          </p>
-        </button>
+      <div role="radiogroup" aria-label="上网方式" className="grid gap-3 sm:grid-cols-2">
+        {WAN_MODES.map((item) => {
+          const active = wanMode === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => onChange({ wan_mode: item.id })}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                active
+                  ? 'border-sky-500 bg-sky-500/10'
+                  : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                  active ? 'border-sky-500' : 'border-slate-600'
+                }`}
+              >
+                {active && <span className="h-2 w-2 rounded-full bg-sky-500" />}
+              </span>
+              <span>
+                <span className="block text-xs font-semibold text-slate-100">{item.title}</span>
+                <span className="mt-1 block text-[11px] text-slate-400">{item.desc}</span>
+              </span>
+            </button>
+          );
+        })}
       </div>
+
+      {!snippetMode && (
+        <SetupField
+          name="wan_port"
+          label="外网线插在第几个网口"
+          className="sm:max-w-md"
+          hint={
+            <>
+              该网口会命名为 <code className="text-slate-400">{defaultWanEth}</code>，其余网口都加入内网
+            </>
+          }
+        >
+          {(control) => (
+            <input
+              {...control}
+              type="number"
+              min={1}
+              max={64}
+              value={wanPort}
+              onChange={(e) => onChange({ wan_port: Math.max(1, Number(e.target.value) || 1) })}
+              className={setupInputCls}
+            />
+          )}
+        </SetupField>
+      )}
 
       {wanMode === 'pppoe' ? (
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="text-xs text-slate-300">PPPoE 用户名 *</label>
-              <input
-                value={cfg.pppoe_user}
-                onChange={(e) => onChange({ pppoe_user: e.target.value })}
-                onBlur={() => trimConfigField(cfg, 'pppoe_user', onChange)}
-                placeholder="宽带账号"
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label className="text-xs text-slate-300">PPPoE 密码 *</label>
-              <div className="relative mt-1">
+            <SetupField name="pppoe_user" label="宽带用户名" required error={errors.pppoe_user}>
+              {(control) => (
                 <input
-                  type={showPwd ? 'text' : 'password'}
-                  value={cfg.pppoe_password}
-                  onChange={(e) => onChange({ pppoe_password: e.target.value })}
-                  placeholder="宽带密码"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                  {...control}
+                  value={cfg.pppoe_user}
+                  onChange={(e) => onChange({ pppoe_user: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'pppoe_user', onChange)}
+                  autoComplete="off"
+                  placeholder="宽带账号"
+                  className={setupInputCls}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
-                  title={showPwd ? '隐藏密码' : '显示密码'}
-                >
-                  {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                </button>
-              </div>
+              )}
+            </SetupField>
+            <div>
+              <SetupField name="pppoe_password" label="宽带密码" required error={errors.pppoe_password}>
+                {(control) => (
+                  <div className="relative">
+                    <input
+                      {...control}
+                      type={showPwd ? 'text' : 'password'}
+                      value={cfg.pppoe_password}
+                      onChange={(e) => onChange({ pppoe_password: e.target.value })}
+                      autoComplete="new-password"
+                      placeholder="宽带密码"
+                      className={`${setupInputCls} pr-9`}
+                    />
+                    <PasswordToggle shown={showPwd} onToggle={() => setShowPwd((v) => !v)} />
+                  </div>
+                )}
+              </SetupField>
               <SecretWhitespaceHint
                 value={cfg.pppoe_password}
                 onTrim={(v) => onChange({ pppoe_password: v })}
               />
             </div>
-            <div>
-              <label className="text-xs text-slate-300">PPPoE 接口名</label>
-              <input
-                value={cfg.pppoe_name}
-                onChange={(e) => onChange({ pppoe_name: e.target.value })}
-                onBlur={() => trimConfigField(cfg, 'pppoe_name', onChange)}
-                placeholder="pppoe-out1"
-                className={inputCls}
-              />
-            </div>
+            <SetupField name="pppoe_name" label="PPPoE 接口名">
+              {(control) => (
+                <input
+                  {...control}
+                  value={cfg.pppoe_name}
+                  onChange={(e) => onChange({ pppoe_name: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'pppoe_name', onChange)}
+                  placeholder="pppoe-out1"
+                  className={setupInputCls}
+                />
+              )}
+            </SetupField>
           </div>
 
-          <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
+          <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
               <input
                 type="checkbox"
@@ -292,63 +340,65 @@ export const WanFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode })
                 onChange={(e) => onChange({ enable_modem_access: e.target.checked })}
                 className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
               />
-              顺带配置桥接光猫管理访问（在物理 WAN 口挂静态 IP + 精准 masquerade，不影响拨号）
+              允许从内网访问桥接光猫的管理页（不影响拨号）
             </label>
             {cfg.enable_modem_access && (
-              <div className="grid gap-3 sm:grid-cols-[240px_1fr]">
-                <div>
-                  <label className="text-[11px] text-slate-400">WAN 物理口辅助 IP (CIDR)</label>
+              <SetupField
+                name="modem_interface_ip"
+                label="外网口辅助 IP (CIDR)"
+                className="sm:max-w-md"
+                hint="与光猫同网段但不能是光猫自己的 IP：光猫为 192.168.1.1 时填 192.168.1.2/24，且不能与内网网段冲突"
+              >
+                {(control) => (
                   <input
+                    {...control}
                     value={cfg.modem_interface_ip || '192.168.1.2/24'}
                     onChange={(e) => onChange({ modem_interface_ip: e.target.value })}
                     onBlur={() => trimConfigField(cfg, 'modem_interface_ip', onChange)}
                     placeholder="192.168.1.2/24"
-                    className={inputCls}
+                    className={setupInputCls}
                   />
-                </div>
-                <div className="flex items-end pb-1.5 text-[11px] text-slate-400">
-                  填与光猫同网段但非光猫本机的 IP（如光猫为 192.168.1.1 则填 192.168.1.2/24），请勿与内网网段冲突。
-                </div>
-              </div>
+                )}
+              </SetupField>
             )}
           </div>
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
-          DHCP 模式将在物理口{' '}
-          <code className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300">
-            {effectiveWanEthName(cfg)}
-          </code>{' '}
-          上创建 <code className="text-slate-200">/ip dhcp-client</code>，同时关闭{' '}
-          <code className="text-slate-200">use-peer-dns</code>，统一使用你填写的 DNS 服务器。
-        </div>
+        <p className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+          会在 <code className="text-sky-300">{effectiveWanEthName(cfg)}</code> 上自动获取地址，DNS
+          仍统一使用你填写的服务器，不采用上级下发的。
+        </p>
       )}
 
       {snippetMode && (
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-xs text-slate-300">目标路由器 WAN 物理口名</label>
-              <input
-                value={cfg.wan_eth_name || ''}
-                onChange={(e) => onChange({ wan_eth_name: e.target.value })}
-                onBlur={() => trimConfigField(cfg, 'wan_eth_name', onChange)}
-                placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label className="text-xs text-slate-300">DNS 缓存大小 (cache-size)</label>
-              <input
-                value={cfg.dns_cache_size || '10M'}
-                onChange={(e) => onChange({ dns_cache_size: e.target.value })}
-                placeholder="10M"
-                className={inputCls}
-              />
-            </div>
+            <SetupField name="wan_eth_name" label="目标路由器的外网物理口名">
+              {(control) => (
+                <input
+                  {...control}
+                  value={cfg.wan_eth_name || ''}
+                  onChange={(e) => onChange({ wan_eth_name: e.target.value })}
+                  onBlur={() => trimConfigField(cfg, 'wan_eth_name', onChange)}
+                  placeholder={`留空默认 ${defaultWanEth}（如 ether1）`}
+                  className={setupInputCls}
+                />
+              )}
+            </SetupField>
+            <SetupField name="dns_cache_size" label="DNS 缓存大小">
+              {(control) => (
+                <input
+                  {...control}
+                  value={cfg.dns_cache_size || '10M'}
+                  onChange={(e) => onChange({ dns_cache_size: e.target.value })}
+                  placeholder="10M"
+                  className={setupInputCls}
+                />
+              )}
+            </SetupField>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-300">DNS 服务器</label>
+            <span className="block text-xs text-slate-300">DNS 服务器</span>
             <DNSServerPicker
               compact
               value={cfg.dns_server}
@@ -382,7 +432,7 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
       {enabled && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-xs text-slate-300">系统时区 (time-zone-name)</label>
+            <span className="flex min-h-6 items-center text-xs text-slate-300">系统时区</span>
             <div className="mt-1">
               <SearchableSelect
                 mono
@@ -394,32 +444,30 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
                 emptyText="未找到匹配的时区"
               />
             </div>
-            <p className="mt-1 text-[11px] text-slate-500">
-              支持全部 {tzOptions.length} 个 IANA 时区，可按城市或偏移量搜索
-            </p>
           </div>
 
-          <div className="space-y-2">
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <div>
+            <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
                 checked={cfg.enable_ntp !== false}
                 onChange={(e) => onChange({ enable_ntp: e.target.checked })}
                 className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
               />
-              开启 NTP 客户端自动校时
+              通过 NTP 自动校时
             </label>
             {cfg.enable_ntp !== false && (
-              <div>
+              <>
                 <input
+                  aria-label="NTP 服务器"
                   value={cfg.ntp_servers ?? 'time.apple.com,time.windows.com'}
                   onChange={(e) => onChange({ ntp_servers: e.target.value })}
                   onBlur={() => trimConfigField(cfg, 'ntp_servers', onChange)}
                   placeholder="time.apple.com,time.windows.com"
-                  className={inputCls}
+                  className={`mt-1 ${setupInputCls}`}
                 />
-                <p className="mt-1 text-[11px] text-slate-500">多个 NTP 服务器用逗号分隔</p>
-              </div>
+                <p className="mt-1 text-[11px] text-slate-500">多个服务器用逗号分隔</p>
+              </>
             )}
           </div>
         </div>
@@ -428,7 +476,7 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
   );
 };
 
-export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
+export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange, errors = {} }) => {
   const [showPwd, setShowPwd] = useState(false);
   const strength = useMemo(
     () => evaluatePasswordStrength(cfg.admin_user, cfg.admin_user_password),
@@ -451,49 +499,55 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="text-xs text-slate-300">新建管理员用户名</label>
-          <input
-            value={cfg.admin_user}
-            onChange={(e) => onChange({ admin_user: e.target.value })}
-            onBlur={() => trimConfigField(cfg, 'admin_user', onChange)}
-            placeholder="userxx1"
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs text-slate-300">管理员密码 *</label>
-            <button
-              type="button"
-              onClick={() => {
-                onChange({ admin_user_password: generateStrongPassword(16) });
-                setShowPwd(true);
-              }}
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
-              title="使用浏览器 Web Crypto API 本地生成 16 位强密码"
-            >
-              <RefreshCw className="h-3 w-3" />
-              生成强密码
-            </button>
-          </div>
-          <div className="relative mt-1">
+        <SetupField name="admin_user" label="新建管理员用户名">
+          {(control) => (
             <input
-              type={showPwd ? 'text' : 'password'}
-              value={cfg.admin_user_password}
-              onChange={(e) => onChange({ admin_user_password: e.target.value })}
-              placeholder="建议至少 8 位，混合大小写、数字或符号"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              {...control}
+              value={cfg.admin_user}
+              onChange={(e) => onChange({ admin_user: e.target.value })}
+              onBlur={() => trimConfigField(cfg, 'admin_user', onChange)}
+              autoComplete="off"
+              placeholder="userxx1"
+              className={setupInputCls}
             />
-            <button
-              type="button"
-              onClick={() => setShowPwd((v) => !v)}
-              className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300"
-              title={showPwd ? '隐藏密码' : '显示密码'}
-            >
-              {showPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            </button>
-          </div>
+          )}
+        </SetupField>
+        <div>
+          <SetupField
+            name="admin_user_password"
+            label="管理员密码"
+            required
+            error={errors.admin_user_password}
+            aside={
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({ admin_user_password: generateStrongPassword(16) });
+                  setShowPwd(true);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-slate-800"
+                title="在浏览器本地生成 16 位强密码"
+              >
+                <RefreshCw className="h-3 w-3" />
+                生成强密码
+              </button>
+            }
+          >
+            {(control) => (
+              <div className="relative">
+                <input
+                  {...control}
+                  type={showPwd ? 'text' : 'password'}
+                  value={cfg.admin_user_password}
+                  onChange={(e) => onChange({ admin_user_password: e.target.value })}
+                  autoComplete="new-password"
+                  placeholder="至少 8 位，混合大小写、数字或符号"
+                  className={`${setupInputCls} pr-9`}
+                />
+                <PasswordToggle shown={showPwd} onToggle={() => setShowPwd((v) => !v)} />
+              </div>
+            )}
+          </SetupField>
           <SecretWhitespaceHint
             value={cfg.admin_user_password}
             onTrim={(v) => onChange({ admin_user_password: v })}

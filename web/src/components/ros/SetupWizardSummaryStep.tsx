@@ -1,321 +1,302 @@
 import React from 'react';
-import { AlertTriangle, Download, Play } from 'lucide-react';
-import type { ROSNetworkCalc, ROSSetupConfig } from '../../types/api';
-import { Select } from '../Select';
+import { AlertTriangle, ArrowRight, Download, Pencil } from 'lucide-react';
+import type { ROSSetupConfig } from '../../types/api';
+import { SetupField, setupInputCls } from './SetupField';
+import { listAdvancedFeatures } from './setupSummary';
 import {
-  effectiveIPv6Interface,
   effectiveScriptFilename,
   effectiveWanEthName,
+  previewIPv4Network,
   renderSetupConf,
   trimConfigField,
   validateScriptFilenameInput,
 } from './setupTypes';
+import { SETUP_STEP, type SetupIssue } from './setupValidation';
 
 interface SetupWizardSummaryStepProps {
   cfg: ROSSetupConfig;
-  netCalc?: ROSNetworkCalc;
-  generating: boolean;
+  issues: SetupIssue[];
   onChange: (patch: Partial<ROSSetupConfig>) => void;
   onDownload: (filename: string, content: string) => void;
-  onGenerate: () => void;
+  onEditStep: (step: number) => void;
+  onShowIssue: (issue: SetupIssue) => void;
 }
 
-const ROS_VERSION_DIFFS = [
+const ROS_VERSIONS = [
   {
     version: '7.25',
-    label: '7.25+（默认）',
-    scriptBehavior: '输出全部参数，包含 /ip ssh set known-hosts-validation',
-    notes: '对齐 shros (7.25.3) 现网实测；支持 SSH known-hosts-validation、IPv6 fasttrack6 与全套新特性。',
+    label: '7.25 及以上（默认）',
+    desc: '输出全部参数，包含 SSH known-hosts 校验。',
   },
   {
     version: '7.22',
-    label: '7.22+',
-    scriptBehavior: '自动跳过 known-hosts-validation，其余规则与 7.25+ 一致',
-    notes: '7.22.1 CHR 真机全量实测通过（不含 7.25 新增的 SSH known-hosts-validation 参数）。',
+    label: '7.22 及以上',
+    desc: '跳过 SSH known-hosts 校验，其余与 7.25 一致。',
   },
   {
     version: '7.18',
-    label: '7.18+',
-    scriptBehavior: '自动跳过 known-hosts-validation，保留 IPv6 fasttrack6',
-    notes: 'IPv6 FastTrack 最低要求版本（< 7.18 不支持 fasttrack6）；适合较旧的 RouterOS 7 固件。',
+    label: '7.18 及以上',
+    desc: '跳过 SSH known-hosts 校验，适合较旧的固件。',
   },
 ] as const;
 
+const SummaryCard: React.FC<{
+  title: string;
+  onEdit: () => void;
+  children: React.ReactNode;
+}> = ({ title, onEdit, children }) => (
+  <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="font-semibold text-slate-200">{title}</h3>
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`修改${title}`}
+        className="inline-flex items-center gap-1 text-[11px] text-sky-300 hover:text-sky-200"
+      >
+        <Pencil className="h-3 w-3" />
+        修改
+      </button>
+    </div>
+    {children}
+  </div>
+);
+
+const Rows: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
+  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px]">
+    {rows.map(([name, value]) => (
+      <React.Fragment key={name}>
+        <dt className="text-slate-500">{name}</dt>
+        <dd className="min-w-0 break-words font-mono text-slate-300">{value}</dd>
+      </React.Fragment>
+    ))}
+  </dl>
+);
+
+const Missing: React.FC = () => <span className="text-rose-400">未填写</span>;
+
 export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   cfg,
-  netCalc,
-  generating,
+  issues,
   onChange,
   onDownload,
-  onGenerate,
+  onEditStep,
+  onShowIssue,
 }) => {
-  const wanMode = cfg.wan_mode || 'pppoe';
+  const net = previewIPv4Network(
+    cfg.subnet,
+    cfg.router_ip,
+    cfg.dhcp_gateway,
+    cfg.dhcp_pool_start,
+    cfg.dhcp_pool_end,
+  ).calc;
   const targetVer = cfg.target_ros_version || '7.25';
   const scriptFilename = effectiveScriptFilename(cfg);
-  const scriptFilenameErr = validateScriptFilenameInput(cfg.script_filename);
-  const enabledAdvancedTags: string[] = [];
-  const hasMgmtWhitelist = Boolean((cfg.mgmt_whitelist || '').trim());
-  if (cfg.enable_services !== false) {
-    enabledAdvancedTags.push(`服务端口 (SSH:${cfg.ssh_port} / WWW:${cfg.www_port} / Winbox:${cfg.winbox_port})`);
-    if (hasMgmtWhitelist && (!cfg.ssh_lan_only || cfg.www_lan_only === false || !cfg.winbox_lan_only)) {
-      enabledAdvancedTags.push('公网管理白名单 (mgmt_whitelist)');
-    } else if (
-      cfg.enable_mgmt_brute_force_guard !== false &&
-      (!cfg.ssh_lan_only || !cfg.winbox_lan_only)
-    ) {
-      enabledAdvancedTags.push(
-        `公网防爆破 (${cfg.mgmt_guard_window || '1m'}内${cfg.mgmt_guard_max_attempts || 4}次→封${cfg.mgmt_guard_ban_duration || '1h'})`,
-      );
-    }
+  const features = listAdvancedFeatures(cfg);
+  const wanIface = effectiveWanEthName(cfg);
+
+  const publicPorts: string[] = [];
+  if (cfg.enable_services !== false && !(cfg.mgmt_whitelist || '').trim()) {
+    if (!cfg.ssh_lan_only) publicPorts.push(`SSH ${cfg.ssh_port}`);
+    if (cfg.www_lan_only === false) publicPorts.push(`Web ${cfg.www_port}`);
+    if (!cfg.winbox_lan_only) publicPorts.push(`Winbox ${cfg.winbox_port}`);
   }
-  if (cfg.mac_server_lan_only !== false || cfg.neighbor_discovery_lan_only !== false) {
-    const items: string[] = [];
-    if (cfg.mac_server_lan_only !== false) items.push('MAC管理');
-    if (cfg.neighbor_discovery_lan_only !== false) items.push('邻居发现');
-    enabledAdvancedTags.push(`${items.join('/')}仅限LAN`);
-  }
-  if (cfg.enable_ssh_config) {
-    enabledAdvancedTags.push(`SSH 配置${cfg.ssh_public_key?.trim() ? ' + 公钥' : ''}`);
-  }
-  if (cfg.enable_firewall !== false) {
-    enabledAdvancedTags.push('IPv4 基础防火墙');
-  }
-  if (cfg.enable_ddns !== false) {
-    enabledAdvancedTags.push('IP Cloud DDNS');
-  }
-  if (cfg.enable_fasttrack !== false) {
-    enabledAdvancedTags.push(`FastTrack${cfg.enable_ipv6 ? ' (IPv4+IPv6)' : ' (IPv4)'}`);
-  }
-  if (cfg.enable_ipv6) {
-    enabledAdvancedTags.push(`IPv6 (${effectiveIPv6Interface(cfg)} → ${cfg.ipv6_pool_name || 'v6Pool'}/${cfg.ipv6_prefix_length || 64})`);
-  }
-  if (cfg.enable_upnp) enabledAdvancedTags.push('UPnP + 白名单');
-  if (cfg.enable_log_filter !== false) {
-    enabledAdvancedTags.push(`日志降噪 (${cfg.log_filter_topics || 'info,!fetch'})`);
-  }
-  if (cfg.enable_conntrack_tuning !== false) {
-    enabledAdvancedTags.push(`UDP 超时 (${cfg.conntrack_udp_timeout || '10s'})`);
-  }
-  if (cfg.enable_email) enabledAdvancedTags.push(`Email (${cfg.email_host})`);
-  if (cfg.enable_backup) {
-    enabledAdvancedTags.push(`自动备份 (每 ${cfg.backup_interval || '3d'}${cfg.backup_include_rsc !== false ? ', .backup+.rsc' : ''})`);
-  }
-  if (cfg.enable_cf_ddns) {
-    enabledAdvancedTags.push(`CF DDNS (${cfg.cf_ddns_domain || '未填域名'})`);
-  }
-  if (cfg.enable_lan_routes) {
-    const cnt = (cfg.lan_routes?.length || 0) + (cfg.static_routes?.length || 0);
-    enabledAdvancedTags.push(`旁路/静态路由 (${cnt} 条)`);
-  }
-  if (cfg.enable_modem_access && wanMode === 'pppoe') {
-    enabledAdvancedTags.push(`光猫访问 (${cfg.modem_interface_ip || '192.168.1.2/24'})`);
-  }
+
+  const wanRows: [string, React.ReactNode][] =
+    (cfg.wan_mode || 'pppoe') === 'dhcp'
+      ? [
+          ['上网方式', 'DHCP 自动获取'],
+          ['外网口', wanIface],
+        ]
+      : [
+          ['上网方式', 'PPPoE 拨号'],
+          ['外网口', `${wanIface}（${cfg.pppoe_name}）`],
+          ['宽带账号', cfg.pppoe_user.trim() || <Missing />],
+          ['宽带密码', cfg.pppoe_password ? '已填写' : <Missing />],
+        ];
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">第 5 步 · 汇总核对与生成 {scriptFilename}</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            核对基础参数与已勾选的高级模块，一键生成重置初始化脚本或导出 .conf 备用。
-          </p>
+      {issues.length > 0 && (
+        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          <div className="flex items-center gap-1.5 font-medium text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            生成前还需补全 {issues.length} 项
+          </div>
+          <ul className="space-y-1">
+            {issues.map((issue) => (
+              <li key={`${issue.target}:${issue.message}`}>
+                <button
+                  type="button"
+                  onClick={() => onShowIssue(issue)}
+                  className="inline-flex items-center gap-1 text-left text-amber-300 underline-offset-2 hover:underline"
+                >
+                  {issue.message}
+                  <ArrowRight className="h-3 w-3 shrink-0" />
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => onDownload('ros-setup.conf', renderSetupConf(cfg, true))}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
-            title="密码自动注释脱敏，适合备份或下次再导入"
-          >
-            <Download className="h-3.5 w-3.5" />
-            导出脱敏 .conf
-          </button>
-          <button
-            type="button"
-            disabled={generating}
-            onClick={onGenerate}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" />
-            {generating ? '生成中...' : `生成 ${scriptFilename}`}
-          </button>
-        </div>
-      </div>
+      )}
 
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-2 text-xs">
-          <div className="font-semibold text-slate-200">基础配置摘要</div>
-          <div className="space-y-1 font-mono text-[11px] text-slate-300">
-            <div>
-              <span className="text-slate-500">内网网段: </span>
-              {cfg.subnet}{' '}
-              {netCalc && (
-                <span className="text-emerald-300">(管理 IP {netCalc.admin_ip})</span>
-              )}
-            </div>
-            <div>
-              <span className="text-slate-500">网桥 / DHCP 池: </span>
-              {cfg.br_name} / {cfg.pool_name} ({cfg.lease_time || '1d'})
-              {netCalc ? ` · ${netCalc.dhcp_range}` : ''}
-            </div>
-            <div>
-              <span className="text-slate-500">时区 / NTP: </span>
-              {cfg.enable_time_ntp !== false
-                ? `${cfg.time_zone || 'Asia/Shanghai'}${cfg.enable_ntp !== false ? ' · NTP 已开启' : ' · NTP 关闭'}`
-                : '已跳过'}
-            </div>
-            <div>
-              <span className="text-slate-500">WAN 接入: </span>
-              {wanMode === 'dhcp'
-                ? `DHCP 客户端 (${effectiveWanEthName(cfg)})`
-                : `PPPoE (${cfg.pppoe_name} @ ${effectiveWanEthName(cfg)}, 账号 ${cfg.pppoe_user || '未填'})`}
-            </div>
-            <div>
-              <span className="text-slate-500">DHCP 下发 DNS: </span>
-              {cfg.dhcp_dns?.trim() || `${netCalc ? netCalc.admin_ip.split('/')[0] : '路由器 IP'} (路由器缓存)`}
-            </div>
-            <div>
-              <span className="text-slate-500">路由器上游 DNS / 缓存: </span>
-              {cfg.dns_server} ({cfg.dns_cache_size || '10M'})
-            </div>
-            <div>
-              <span className="text-slate-500">管理员账号: </span>
-              {cfg.admin_user} ({cfg.admin_user_password ? '已设密码' : '未设密码'})
-              {cfg.disable_default_admin !== false ? ' · 禁用默认 admin' : ''}
-            </div>
-          </div>
-        </div>
+        <SummaryCard title="内网与时间" onEdit={() => onEditStep(SETUP_STEP.lan)}>
+          <Rows
+            rows={[
+              ['内网网段', cfg.subnet || <Missing />],
+              ['路由器 IP', net?.admin_ip || '—'],
+              ['DHCP 范围', net ? `${net.dhcp_range}（租期 ${cfg.lease_time || '1d'}）` : '—'],
+              ['终端 DNS', cfg.dhcp_dns?.trim() || '跟随路由器'],
+              ['上游 DNS', `${cfg.dns_server}（缓存 ${cfg.dns_cache_size || '10M'}）`],
+              ['网桥 / 池名', `${cfg.br_name} / ${cfg.pool_name}`],
+              [
+                '时区',
+                cfg.enable_time_ntp !== false
+                  ? `${cfg.time_zone || 'Asia/Shanghai'}（NTP ${cfg.enable_ntp !== false ? '开启' : '关闭'}）`
+                  : '不配置',
+              ],
+            ]}
+          />
+        </SummaryCard>
 
-        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-2 text-xs">
-          <div className="font-semibold text-slate-200">
-            已开启的高级模块 ({enabledAdvancedTags.length})
-          </div>
-          {enabledAdvancedTags.length === 0 ? (
-            <p className="text-[11px] text-slate-500">仅生成基础配置，未开启任何高级模块。</p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {enabledAdvancedTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-200"
-                >
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-          {cfg.enable_services !== false && !hasMgmtWhitelist && cfg.www_lan_only === false && (
-            <div className="flex items-start gap-1.5 pt-1 text-[11px] text-amber-300">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Web 管理端口 ({cfg.www_port}) 当前允许公网访问；如只需内网管理，可在第 4 步勾选「仅允许内网 LAN」。
-            </div>
-          )}
-          {cfg.enable_services !== false && !hasMgmtWhitelist && !cfg.winbox_lan_only && (
-            <div className="flex items-start gap-1.5 pt-1 text-[11px] text-amber-300">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Winbox 管理端口 ({cfg.winbox_port}) 当前允许公网访问；如只需内网管理，可在第 4 步勾选「仅允许内网 LAN」。
-            </div>
-          )}
+        <div className="space-y-3">
+          <SummaryCard title="外网接入" onEdit={() => onEditStep(SETUP_STEP.wan)}>
+            <Rows rows={wanRows} />
+          </SummaryCard>
+          <SummaryCard title="管理员账号" onEdit={() => onEditStep(SETUP_STEP.admin)}>
+            <Rows
+              rows={[
+                ['用户名', cfg.admin_user],
+                ['密码', cfg.admin_user_password ? '已填写' : <Missing />],
+                ['默认 admin', cfg.disable_default_admin !== false ? '禁用' : '保留'],
+              ]}
+            />
+          </SummaryCard>
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 space-y-3 text-xs">
-        <div className="font-semibold text-slate-200">部署与版本策略</div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="text-[11px] text-slate-400">目标 RouterOS 版本</label>
-            <div className="mt-1">
-              <Select
-                size="sm"
-                mono
-                value={targetVer}
-                onChange={(val) => onChange({ target_ros_version: val })}
-                options={[
-                  { value: '7.25', label: '7.25+（默认推荐）' },
-                  { value: '7.22', label: '7.22+' },
-                  { value: '7.18', label: '7.18+' },
-                ]}
-              />
-            </div>
+      <SummaryCard title={`高级功能（${features.length} 项）`} onEdit={() => onEditStep(SETUP_STEP.advanced)}>
+        {features.length === 0 ? (
+          <p className="text-[11px] text-slate-500">仅生成基础配置。</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {features.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-md border border-slate-700 bg-slate-800/60 px-2 py-0.5 font-mono text-[11px] text-slate-300"
+              >
+                {tag}
+              </span>
+            ))}
           </div>
-          <div>
-            <label className="text-[11px] text-slate-400">启动延时（秒）</label>
-            <input
-              type="number"
-              min={0}
-              max={300}
-              value={cfg.startup_delay_sec ?? 10}
-              onChange={(e) => {
-                const n = Math.max(0, Math.min(300, Number(e.target.value) || 0));
-                onChange({ startup_delay_sec: n });
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-            />
+        )}
+        {publicPorts.length > 0 && (
+          <div className="flex items-start gap-1.5 text-[11px] text-amber-300">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {publicPorts.join('、')} 端口允许从公网访问；只在内网管理的话，可在「服务端口与访问策略」里改为仅内网。
           </div>
-          <div>
-            <label className="text-[11px] text-slate-400">脚本文件名（.rsc）</label>
-            <input
-              value={cfg.script_filename ?? 'setup.rsc'}
-              onChange={(e) => onChange({ script_filename: e.target.value })}
-              onBlur={() => trimConfigField(cfg, 'script_filename', onChange)}
-              placeholder="setup.rsc"
-              className={`mt-1 w-full rounded-lg border bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:outline-none ${
-                scriptFilenameErr ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-sky-500'
-              }`}
-            />
-            {scriptFilenameErr && (
-              <p className="mt-1 text-[11px] text-rose-400">{scriptFilenameErr}</p>
-            )}
-          </div>
-          <div className="flex items-end pb-1">
-            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
-              <input
-                type="checkbox"
-                checked={cfg.self_delete_script !== false}
-                onChange={(e) => onChange({ self_delete_script: e.target.checked })}
-                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
-              />
-              执行完自动删除 {scriptFilename}
-            </label>
-          </div>
-        </div>
-        <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
-          <strong className="font-medium text-amber-200">请勿在下载或上传后手动改名：</strong>
-          下载名、一次性投放、引导命令 <code className="text-amber-100">run-after-reset={scriptFilename}</code> 和脚本结尾自删命令都绑定此文件名。若自己改成别的名字，会导致：① 脚本结尾删不掉它，含明文密码与 Token 的文件会残留在路由器闪存；② 照抄引导命令执行重置时会因找不到脚本而卡在空配置状态（无 IP/账号，只能本地接网线用 MAC Winbox 救砖）。
-        </div>
-        <div className="space-y-1.5 rounded-lg border border-slate-800/90 bg-slate-900/60 p-2.5">
-          <div className="text-[11px] font-medium text-slate-300">各版本生成差异对比</div>
-          <div className="grid gap-1.5">
-            {ROS_VERSION_DIFFS.map((item) => {
+        )}
+      </SummaryCard>
+
+      <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs">
+        <h3 className="font-semibold text-slate-200">脚本选项</h3>
+
+        <div className="space-y-1.5">
+          <span id="ros-version-label" className="block text-xs text-slate-300">
+            路由器的 RouterOS 版本
+          </span>
+          <div role="radiogroup" aria-labelledby="ros-version-label" className="grid gap-2 sm:grid-cols-3">
+            {ROS_VERSIONS.map((item) => {
               const active = targetVer === item.version;
               return (
                 <button
                   key={item.version}
                   type="button"
+                  role="radio"
+                  aria-checked={active}
                   onClick={() => onChange({ target_ros_version: item.version })}
-                  className={`flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left transition sm:flex-row sm:items-center sm:justify-between ${
+                  className={`rounded-lg border px-3 py-2 text-left transition ${
                     active
-                      ? 'border-sky-500/50 bg-sky-500/10 text-slate-100'
-                      : 'border-slate-800/80 bg-slate-950/40 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      ? 'border-sky-500 bg-sky-500/10'
+                      : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] font-semibold text-sky-300">
-                      {item.label}
-                    </span>
-                    <span className="text-[11px]">{item.scriptBehavior}</span>
-                  </div>
-                  <span className="text-[11px] text-slate-400">{item.notes}</span>
+                  <span className={`block text-xs font-medium ${active ? 'text-sky-300' : 'text-slate-300'}`}>
+                    {item.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">{item.desc}</span>
                 </button>
               );
             })}
           </div>
         </div>
-        <p className="text-[11px] text-slate-500">
-          核心配置（网口/WAN/防火墙/管理员）优先直执行并记录日志；选装模块独立包裹{' '}
-          <code className="text-slate-400">:do ... on-error</code> 容错。
-        </p>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <SetupField
+            name="script_filename"
+            label="脚本文件名"
+            error={validateScriptFilenameInput(cfg.script_filename) || undefined}
+            hint="要换名请在这里改，下载或上传后不要改名"
+          >
+            {(control) => (
+              <input
+                {...control}
+                value={cfg.script_filename ?? 'setup.rsc'}
+                onChange={(e) => onChange({ script_filename: e.target.value })}
+                onBlur={() => trimConfigField(cfg, 'script_filename', onChange)}
+                placeholder="setup.rsc"
+                className={setupInputCls}
+              />
+            )}
+          </SetupField>
+          <SetupField name="startup_delay_sec" label="启动延时（秒）" hint="等网口就绪后再执行，0 为不等待">
+            {(control) => (
+              <input
+                {...control}
+                type="number"
+                min={0}
+                max={300}
+                value={cfg.startup_delay_sec ?? 10}
+                onChange={(e) =>
+                  onChange({
+                    startup_delay_sec: Math.max(0, Math.min(300, Number(e.target.value) || 0)),
+                  })
+                }
+                className={setupInputCls}
+              />
+            )}
+          </SetupField>
+          <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-300 sm:pt-9">
+            <input
+              type="checkbox"
+              checked={cfg.self_delete_script !== false}
+              onChange={(e) => onChange({ self_delete_script: e.target.checked })}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-600 bg-slate-950 accent-sky-500"
+            />
+            执行完自动删除脚本（内含明文密码，推荐）
+          </label>
+        </div>
+
+        <details className="text-[11px] text-slate-400">
+          <summary className="cursor-pointer text-slate-300 hover:text-slate-100">为什么下载后不能改名？</summary>
+          <p className="mt-1.5 leading-relaxed">
+            重置命令和脚本末尾的自删命令都写死了 <code className="text-slate-300">{scriptFilename}</code>
+            。改名后，重置时会找不到脚本，路由器停在没有 IP 和账号的空配置，只能接网线用 MAC Winbox
+            恢复；脚本也删不掉自己，明文密码会留在路由器里。
+          </p>
+        </details>
       </div>
+
+      <button
+        type="button"
+        onClick={() => onDownload('ros-setup.conf', renderSetupConf(cfg, true))}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
+        title="密码自动注释脱敏，适合备份或下次再导入"
+      >
+        <Download className="h-3.5 w-3.5" />
+        导出脱敏 .conf
+      </button>
     </div>
   );
 };

@@ -131,7 +131,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
 
           <div className="grid gap-3 pt-1 sm:grid-cols-3">
             <div>
-              <label className="text-xs text-slate-300">DHCP 起始 IP（可选）</label>
+              <label className="block text-xs text-slate-300">DHCP 起始 IP（可选）</label>
               <input
                 value={cfg.dhcp_pool_start || ''}
                 onChange={(e) => onChange({ dhcp_pool_start: e.target.value })}
@@ -146,7 +146,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               )}
             </div>
             <div>
-              <label className="text-xs text-slate-300">DHCP 结束 IP（可选）</label>
+              <label className="block text-xs text-slate-300">DHCP 结束 IP（可选）</label>
               <input
                 value={cfg.dhcp_pool_end || ''}
                 onChange={(e) => onChange({ dhcp_pool_end: e.target.value })}
@@ -164,7 +164,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               )}
             </div>
             <div>
-              <label className="text-xs text-slate-300">DHCP 租期 (lease-time)</label>
+              <label className="block text-xs text-slate-300">DHCP 租期 (lease-time)</label>
               <input
                 value={cfg.lease_time || '1d'}
                 onChange={(e) => onChange({ lease_time: e.target.value })}
@@ -234,7 +234,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
               <div className="grid gap-3 pt-1 sm:grid-cols-2">
                 {showCustomRouterIP && (
                   <div>
-                    <label className="text-[11px] text-slate-400">自定义路由器管理 IP</label>
+                    <label className="block text-[11px] text-slate-400">自定义路由器管理 IP</label>
                     <input
                       value={cfg.router_ip || ''}
                       onChange={(e) => onChange({ router_ip: e.target.value })}
@@ -246,7 +246,7 @@ export const SubnetVisualizer: React.FC<SubnetVisualizerProps> = ({ cfg, onChang
                 )}
                 {showCustomGw && (
                   <div>
-                    <label className="text-[11px] text-slate-400">DHCP 下发默认网关（留空跟随管理 IP）</label>
+                    <label className="block text-[11px] text-slate-400">DHCP 下发默认网关（留空跟随管理 IP）</label>
                     <input
                       value={cfg.dhcp_gateway || ''}
                       onChange={(e) => onChange({ dhcp_gateway: e.target.value })}

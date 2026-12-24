@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Network, Settings2 } from 'lucide-react';
 import { api } from '../api/client';
 import { PortMappingPanel } from '../components/ros/PortMappingPanel';
@@ -73,9 +73,13 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   // Signature of the config last filled in from the server; empty until the first overview arrives.
   const [seededSignature, setSeededSignature] = useSessionState('ros.setup.seeded', '');
   const [setupResult, setSetupResult] = useSessionState<ROSSetupResult | null>('ros.setup.result', null);
+  const [resultSignature, setResultSignature] = useSessionState('ros.setup.resultSignature', '');
   const [generatingSetup, setGeneratingSetup] = useState(false);
   const [importingSetupConf, setImportingSetupConf] = useState(false);
   const [importedSetupPath, setImportedSetupPath] = useSessionState('ros.setup.importedPath', '');
+
+  const setupSignature = useMemo(() => stableConfigSignature(setupCfg), [setupCfg]);
+  const setupEdited = Boolean(seededSignature) && setupSignature !== seededSignature;
 
   const applyOverview = (ov: ROSOverview) => {
     const mappings = ov.port_mapping?.mappings || [];
@@ -87,7 +91,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     setPmScript(ov.port_mapping_script || '');
     setPmRuleCount(mappings.length);
     // A background refresh must not wipe what the user has typed into the setup form.
-    if (!seededSignature || stableConfigSignature(setupCfg) === seededSignature) {
+    if (!setupEdited) {
       const incoming = normalizeSetupConfig(ov.setup);
       setSetupCfg(incoming);
       setSeededSignature(stableConfigSignature(incoming));
@@ -159,7 +163,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     try {
       const res = await api.generateROSSetup({ use_config: false, setup: setupCfg });
       setSetupResult(res);
-      onNotify('ok', `已生成 RouterOS 初始化脚本 (${res.network.subnet})`);
+      setResultSignature(setupSignature);
       return true;
     } catch (err) {
       onNotify('error', (err as Error).message);
@@ -316,6 +320,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
       ) : (
         <RosSetupWorkspace
           cfg={setupCfg}
+          cfgEdited={setupEdited}
           onChange={(patch) => setSetupCfg((prev) => ({ ...prev, ...patch }))}
           onReplaceConfig={(next, name) => {
             setSetupCfg(next);
@@ -338,6 +343,7 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
             downloadText('ros-setup.conf', activeOverview.config_template)
           }
           setupResult={setupResult}
+          resultStale={Boolean(setupResult) && resultSignature !== setupSignature}
           generatingSetup={generatingSetup}
           onGenerateSetup={handleGenerateSetup}
           onCopy={(text, label) => void handleCopy(text, label)}

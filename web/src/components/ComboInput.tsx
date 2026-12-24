@@ -17,6 +17,8 @@ interface ComboInputProps {
   className?: string;
   toggleTitle?: string;
   showAllOnExactMatch?: boolean;
+  id?: string;
+  invalid?: boolean;
 }
 
 export const ComboInput: React.FC<ComboInputProps> = ({
@@ -28,6 +30,8 @@ export const ComboInput: React.FC<ComboInputProps> = ({
   className = '',
   toggleTitle = '展开候选列表',
   showAllOnExactMatch = false,
+  id,
+  invalid = false,
 }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -57,7 +61,9 @@ export const ComboInput: React.FC<ComboInputProps> = ({
   return (
     <div ref={wrapRef} className={`relative ${className}`}>
       <input
+        id={id}
         role="combobox"
+        aria-invalid={invalid}
         aria-expanded={open}
         aria-controls={listId}
         value={value}
@@ -67,7 +73,7 @@ export const ComboInput: React.FC<ComboInputProps> = ({
           if (items.length > 0) setOpen(true);
         }}
         placeholder={placeholder}
-        className="w-full rounded-lg border border-slate-700 bg-slate-950/90 py-2 pr-8 pl-3 font-mono text-xs text-slate-100 transition outline-none hover:border-slate-600 focus:border-sky-500/80 focus:ring-2 focus:ring-sky-500/20"
+        className="w-full rounded-lg border border-slate-700 bg-slate-950/90 py-2 pr-8 pl-3 font-mono text-xs text-slate-100 transition outline-none hover:border-slate-600 focus:border-sky-500/80 focus:ring-2 focus:ring-sky-500/20 aria-invalid:border-rose-500"
       />
       {items.length > 0 && (
         <button

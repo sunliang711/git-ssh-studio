@@ -1,26 +1,22 @@
-import React, { useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  FastForward,
-  Play,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, ArrowRight, FastForward, Play } from 'lucide-react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
+import { scrollToElement } from '../scrollTo';
+import { useSessionState } from '../useSessionState';
 import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
+import { SetupStepper } from './SetupStepper';
+import { listAdvancedFeatures } from './setupSummary';
+import { effectiveScriptFilename } from './setupTypes';
+import { SETUP_STEP, collectSetupIssues, setupTargetId, type SetupIssue } from './setupValidation';
 import { SetupWizardAdvancedStep } from './SetupWizardAdvancedStep';
 import { SetupWizardOutputCard } from './SetupWizardOutputCard';
 import { SetupWizardSummaryStep } from './SetupWizardSummaryStep';
-import {
-  effectiveScriptFilename,
-  previewIPv4Network,
-  validateScriptFilenameInput,
-} from './setupTypes';
 
 interface SetupWizardPanelProps {
   cfg: ROSSetupConfig;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
   result: ROSSetupResult | null;
+  resultStale: boolean;
   generating: boolean;
   onGenerate: () => Promise<boolean>;
   onCopy: (text: string, label: string) => void;
@@ -29,273 +25,229 @@ interface SetupWizardPanelProps {
 }
 
 const STEPS = [
-  { id: 0, label: '内网、DHCP 与时间', tag: '基础' },
-  { id: 1, label: '外网接入 (WAN)', tag: '基础' },
-  { id: 2, label: '管理员账号', tag: '基础' },
-  { id: 3, label: '高级选装包', tag: '高级' },
-  { id: 4, label: '汇总与生成', tag: '交付' },
+  { label: '内网与时间', desc: '设置内网网段、DHCP 地址池、DNS 和系统时间。' },
+  { label: '外网接入', desc: '选择上网方式，并指定外网线插在哪个网口。' },
+  { label: '管理员账号', desc: '新建一个拥有完整权限的管理员，用来替代默认的 admin。' },
+  { label: '高级功能', desc: '默认值已可直接使用，按需开关即可；点标题展开参数。' },
+  { label: '核对与生成', desc: '确认下面的配置无误后生成脚本。' },
 ];
+
+const ALL_STEPS = STEPS.map((_, id) => id);
 
 export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   cfg,
   onChange,
   result,
+  resultStale,
   generating,
   onGenerate,
   onCopy,
   onDownload,
   onNotify,
 }) => {
-  const [step, setStep] = useState(0);
-  const netPreview = previewIPv4Network(
-    cfg.subnet,
-    cfg.router_ip,
-    cfg.dhcp_gateway,
-    cfg.dhcp_pool_start,
-    cfg.dhcp_pool_end,
-  );
-  const wanMode = cfg.wan_mode || 'pppoe';
+  const [step, setStep] = useSessionState('ros.setup.step', 0);
+  // Steps the user has already been through; only these show missing-field errors.
+  const [reviewed, setReviewed] = useSessionState<number[]>('ros.setup.reviewed', []);
+  const [focusRequest, setFocusRequest] = useState<{ target: string } | null>(null);
+  const [outputSeq, setOutputSeq] = useState(0);
+  const topRef = useRef<HTMLDivElement>(null);
+  const outputRef = useRef<HTMLDivElement>(null);
 
-  const validateStep = (targetStep: number): string | null => {
-    if (targetStep === 0 && !netPreview.calc) {
-      return netPreview.error || '请填写有效的 IPv4 网段';
-    }
-    if (targetStep === 1 && wanMode === 'pppoe') {
-      if (!cfg.pppoe_user.trim()) return 'PPPoE 模式下请填写宽带用户名';
-      if (!cfg.pppoe_password) return 'PPPoE 模式下请填写宽带密码';
-    }
-    if (targetStep === 2) {
-      if (!cfg.admin_user_password) return '请先填写管理员密码';
-    }
-    if (targetStep === 3) {
-      if (cfg.enable_email && (!cfg.email_host.trim() || !cfg.email_user.trim() || !cfg.email_password)) {
-        return '已开启 Email 通知，请补全 SMTP 服务器、发件邮箱和授权码';
-      }
-      if (cfg.enable_backup) {
-        if (!(cfg.backup_email_to || '').trim() && !(cfg.email_from || '').trim() && !cfg.email_user.trim()) {
-          return '已开启自动备份，请填写备份收件邮箱、发件人地址或发件邮箱';
-        }
-        if (cfg.backup_encrypt && !cfg.backup_password) {
-          return '已开启 .backup 加密，请填写备份加密密码';
-        }
-      }
-      if (cfg.enable_cf_ddns) {
-        if (!(cfg.cf_ddns_domain || '').trim()) {
-          return '已开启 Cloudflare DDNS，请填写完整域名';
-        }
-        if (cfg.cf_ddns_record_v4 === false && cfg.cf_ddns_record_v6 === false) {
-          return 'Cloudflare DDNS 至少需启用 IPv4 (A) 或 IPv6 (AAAA) 之一';
-        }
-      }
-      if (cfg.enable_ssh_config && (cfg.ssh_public_key || '').includes('\n')) {
-        return 'SSH 公钥必须为单行 OpenSSH 格式';
-      }
-      if (cfg.enable_lan_routes) {
-        for (const r of cfg.lan_routes || []) {
-          if (!r.dst_address.trim() || !r.gateway.trim()) {
-            return '已开启旁路路由，请补全每条路由的目标网段与下一跳网关';
-          }
-        }
-        for (const sr of cfg.static_routes || []) {
-          if (!sr.dst_address.trim() || !sr.gateway.trim()) {
-            return '已添加自定义静态路由，请补全每条路由的目标网段与网关';
-          }
-        }
-      }
-    }
-    if (targetStep === 4) {
-      const fnErr = validateScriptFilenameInput(cfg.script_filename);
-      if (fnErr) return fnErr;
-    }
-    return null;
+  const issues = useMemo(() => collectSetupIssues(cfg), [cfg]);
+  const stepIssues = issues.filter((i) => i.step === step);
+  const shownIssues = reviewed.includes(step) ? stepIssues : [];
+  const fieldErrors = Object.fromEntries(shownIssues.map((i) => [i.target, i.message]));
+
+  const markReviewed = (ids: number[]) =>
+    setReviewed((prev) => Array.from(new Set([...prev, ...ids])));
+
+  const goTo = (next: number) => {
+    // The summary lists everything that is missing, so all earlier steps count as reviewed.
+    markReviewed(next === SETUP_STEP.summary ? ALL_STEPS.slice(0, -1) : [step]);
+    setStep(next);
+    const top = topRef.current;
+    if (top && top.getBoundingClientRect().top < 0) scrollToElement(top);
   };
+
+  const showIssue = (issue: SetupIssue) => {
+    markReviewed([step, issue.step]);
+    setStep(issue.step);
+    setFocusRequest({ target: issue.target });
+  };
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const el = document.getElementById(setupTargetId(focusRequest.target));
+    scrollToElement(el, 'center');
+    el?.focus({ preventScroll: true });
+  }, [focusRequest]);
+
+  useEffect(() => {
+    if (outputSeq > 0) scrollToElement(outputRef.current);
+  }, [outputSeq]);
 
   const handleNext = () => {
-    const err = validateStep(step);
-    if (err) {
-      onNotify('error', err);
+    if (stepIssues.length > 0) showIssue(stepIssues[0]);
+    else goTo(step + 1);
+  };
+
+  const handleGenerate = async () => {
+    if (issues.length > 0) {
+      markReviewed(ALL_STEPS);
+      showIssue(issues[0]);
       return;
     }
-    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+    markReviewed(ALL_STEPS);
+    setStep(SETUP_STEP.summary);
+    if (await onGenerate()) setOutputSeq((n) => n + 1);
   };
 
-  const handleSkipAdvancedAndGenerate = async () => {
-    for (const s of [0, 1, 2]) {
-      const err = validateStep(s);
-      if (err) {
-        setStep(s);
-        onNotify('error', err);
-        return;
-      }
-    }
-    setStep(4);
-    await onGenerate();
-  };
-
-  const handleRunGenerate = async () => {
-    for (const s of [0, 1, 2, 3, 4]) {
-      const err = validateStep(s);
-      if (err) {
-        setStep(s);
-        onNotify('error', err);
-        return;
-      }
-    }
-    await onGenerate();
-  };
+  const briefs = [
+    cfg.subnet || '未填网段',
+    (cfg.wan_mode || 'pppoe') === 'dhcp' ? 'DHCP 自动获取' : 'PPPoE 拨号',
+    cfg.admin_user || '未填用户名',
+    `${listAdvancedFeatures(cfg).length} 项已启用`,
+    result ? (resultStale ? '脚本已过期' : '脚本已生成') : '待生成',
+  ];
+  const isLast = step === SETUP_STEP.summary;
 
   return (
-    <div className="space-y-5">
-      {/* Stepper bar */}
-      <nav className="grid gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:grid-cols-5">
-        {STEPS.map((item) => {
-          const active = item.id === step;
-          const passed = item.id < step;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setStep(item.id)}
-              className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition ${
-                active
-                  ? 'border-sky-500 bg-sky-500/15 text-slate-100'
-                  : passed
-                    ? 'border-slate-800 bg-slate-950/60 text-slate-200 hover:border-slate-700'
-                    : 'border-slate-800/60 bg-slate-950/30 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-              }`}
-            >
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                  active
-                    ? 'bg-sky-500 text-white'
-                    : passed
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {passed ? <Check className="h-3.5 w-3.5" /> : item.id + 1}
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-xs font-medium">{item.label}</div>
-                <div className="text-[10px] text-slate-500">{item.tag}</div>
-              </div>
-            </button>
-          );
-        })}
-      </nav>
+    <div ref={topRef} className="scroll-mt-16 space-y-4">
+      <SetupStepper
+        current={step}
+        onSelect={goTo}
+        steps={STEPS.map((item, id) => ({
+          id,
+          label: item.label,
+          brief: briefs[id],
+          issueCount: issues.filter((i) => i.step === id).length,
+          reviewed:
+            id === SETUP_STEP.summary
+              ? Boolean(result) && !resultStale
+              : reviewed.includes(id),
+        }))}
+      />
 
-      {/* Step body */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-5">
-        {step === 0 && (
-          <>
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">第 1 步 · 内网、DHCP 与时间（基础）</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                配置局域网网段、DNS、DHCP 地址池范围与租期、WAN 物理口号，以及系统时区和 NTP 自动对时。
-              </p>
-            </div>
-            <LanDhcpFields cfg={cfg} onChange={onChange} />
-            <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 space-y-2">
-              <div className="text-xs font-semibold text-slate-200">时区与 NTP 对时</div>
-              <TimeNTPFields cfg={cfg} onChange={onChange} />
-            </div>
-          </>
-        )}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60">
+        <div className="space-y-5 p-5">
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">{STEPS[step].label}</h2>
+            <p className="mt-1 text-xs text-slate-400">{STEPS[step].desc}</p>
+          </div>
 
-        {step === 1 && (
-          <>
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">第 2 步 · 外网接入 WAN（基础）</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                选择 RouterOS 的上网方式：光猫桥接选 PPPoE 拨号，光猫/上级路由已拨号选 DHCP 客户端。
-              </p>
-            </div>
-            <WanFields cfg={cfg} onChange={onChange} />
-          </>
-        )}
+          {step === SETUP_STEP.lan && (
+            <>
+              <LanDhcpFields cfg={cfg} onChange={onChange} />
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium text-slate-200">时间</h3>
+                <TimeNTPFields cfg={cfg} onChange={onChange} />
+              </section>
+            </>
+          )}
+          {step === SETUP_STEP.wan && <WanFields cfg={cfg} onChange={onChange} errors={fieldErrors} />}
+          {step === SETUP_STEP.admin && (
+            <AdminFields cfg={cfg} onChange={onChange} errors={fieldErrors} />
+          )}
+          {step === SETUP_STEP.advanced && (
+            <SetupWizardAdvancedStep
+              cfg={cfg}
+              onChange={onChange}
+              onNotify={onNotify}
+              issues={shownIssues}
+            />
+          )}
+          {isLast && (
+            <SetupWizardSummaryStep
+              cfg={cfg}
+              issues={issues}
+              onChange={onChange}
+              onDownload={onDownload}
+              onEditStep={goTo}
+              onShowIssue={showIssue}
+            />
+          )}
+        </div>
 
-        {step === 2 && (
-          <>
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">第 3 步 · 管理员账号（基础）</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                创建拥有完整权限的管理账号并禁用默认 admin；至此基础配置已全部完成。
-              </p>
-            </div>
-            <AdminFields cfg={cfg} onChange={onChange} />
-          </>
-        )}
-
-        {step === 3 && (
-          <SetupWizardAdvancedStep cfg={cfg} onChange={onChange} onNotify={onNotify} />
-        )}
-
-        {step === 4 && (
-          <SetupWizardSummaryStep
-            cfg={cfg}
-            netCalc={netPreview.calc}
-            generating={generating}
-            onChange={onChange}
-            onDownload={onDownload}
-            onGenerate={() => void handleRunGenerate()}
-          />
-        )}
-
-        {/* Wizard footer navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
+        {/* Always reachable, however long the current step is. */}
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-b-xl border-t border-slate-800 bg-slate-900/95 px-5 py-3 backdrop-blur-md">
           <button
             type="button"
             disabled={step === 0}
-            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            onClick={() => goTo(step - 1)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             上一步
           </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {step === 2 && (
+          <div className="min-w-0 flex-1 text-xs" aria-live="polite">
+            {shownIssues.length > 0 ? (
               <button
                 type="button"
-                disabled={generating}
-                onClick={() => void handleSkipAdvancedAndGenerate()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                onClick={() => showIssue(shownIssues[0])}
+                className="inline-flex max-w-full items-center gap-1.5 text-left text-amber-300 hover:text-amber-200"
               >
-                <FastForward className="h-3.5 w-3.5" />
-                跳过高级，直接生成
-              </button>
-            )}
-            {step < STEPS.length - 1 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
-              >
-                下一步
-                <ArrowRight className="h-3.5 w-3.5" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  还有 {shownIssues.length} 项待补全：{shownIssues[0].message}
+                </span>
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={generating}
-                onClick={() => void handleRunGenerate()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5" />
-                {generating ? '生成中...' : `重新生成 ${effectiveScriptFilename(cfg)}`}
-              </button>
+              <span className="whitespace-nowrap text-slate-500">
+                第 {step + 1} / {STEPS.length} 步
+              </span>
             )}
           </div>
+
+          {step === SETUP_STEP.admin && (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => void handleGenerate()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              title="高级功能保持当前设置，直接生成脚本"
+            >
+              <FastForward className="h-3.5 w-3.5" />
+              不改高级功能，直接生成
+            </button>
+          )}
+          {isLast ? (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => void handleGenerate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {generating
+                ? '生成中...'
+                : `${result ? '重新生成' : '生成'} ${effectiveScriptFilename(cfg)}`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleNext}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
+            >
+              下一步
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </section>
 
-      {result && (
-        <SetupWizardOutputCard
-          result={result}
-          onCopy={onCopy}
-          onDownload={onDownload}
-          onNotify={onNotify}
-        />
+      {isLast && result && (
+        <div ref={outputRef} className="scroll-mt-16">
+          <SetupWizardOutputCard
+            result={result}
+            stale={resultStale}
+            generating={generating}
+            onRegenerate={() => void handleGenerate()}
+            onCopy={onCopy}
+            onDownload={onDownload}
+            onNotify={onNotify}
+          />
+        </div>
       )}
     </div>
   );
