@@ -8,11 +8,11 @@ import {
   normalizeSetupConfig,
   stableConfigSignature,
 } from '../components/ros/setupTypes';
+import { usePortMapping } from '../components/ros/usePortMapping';
 import { useSessionState } from '../components/useSessionState';
 import type {
   EditPreviewResponse,
   ROSOverview,
-  ROSPortMapping,
   ROSPortMappingConfig,
   ROSSetupConfig,
   ROSSetupResult,
@@ -27,17 +27,6 @@ interface RosPageProps {
   ) => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
-
-const emptyPortMappingConfig: ROSPortMappingConfig = {
-  gateway: '',
-  subnet: '',
-  bridge: 'br-lan',
-  wan: 'pppoe-out1',
-  dyn_wan_tag: 'pm-dnat',
-  hairpin_tag: 'pm-hairpin',
-  address_list: 'pub_ip',
-  mappings: [],
-};
 
 function downloadText(filename: string, content: string) {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -55,18 +44,11 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     'port-mapping',
     { persist: true },
   );
-  const [loadedOverview, setLoadedOverview] = useState<ROSOverview | null>(ros);
-  const [configPathInput, setConfigPathInput] = useState('');
+  const [loadedOverview, setLoadedOverview] = useSessionState<ROSOverview | null>('ros.overview', ros);
+  // Config file chosen by the user; empty means the default one.
+  const [configPath, setConfigPath] = useSessionState('ros.configPath', '', { persist: true });
   const [loadingCfg, setLoadingCfg] = useState(false);
-
-  // Port mapping state
-  const [pmCfg, setPmCfg] = useState<ROSPortMappingConfig>(emptyPortMappingConfig);
-  const [selectedRows, setSelectedRows] = useState<number[]>([]);
-  const [includeCleanupHeader, setIncludeCleanupHeader] = useState(true);
-  const [pmScript, setPmScript] = useState('');
-  const [pmRuleCount, setPmRuleCount] = useState(0);
-  const [previewModal, setPreviewModal] = useState<{ title: string; script: string } | null>(null);
-  const [showRawModal, setShowRawModal] = useState(false);
+  const pm = usePortMapping();
 
   // Setup state. Kept in memory across page switches because the form is long and holds unsaved input.
   const [setupCfg, setSetupCfg] = useSessionState<ROSSetupConfig>('ros.setup.cfg', defaultSetupConfig);
@@ -81,15 +63,9 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   const setupSignature = useMemo(() => stableConfigSignature(setupCfg), [setupCfg]);
   const setupEdited = Boolean(seededSignature) && setupSignature !== seededSignature;
 
-  const applyOverview = (ov: ROSOverview) => {
-    const mappings = ov.port_mapping?.mappings || [];
+  const applyOverview = (ov: ROSOverview, replaceMappings: boolean) => {
     setLoadedOverview(ov);
-    setConfigPathInput(ov.config_path);
-    setPmCfg({ ...emptyPortMappingConfig, ...ov.port_mapping, mappings });
-    setSelectedRows(mappings.map((_, idx) => idx));
-    setIncludeCleanupHeader(true);
-    setPmScript(ov.port_mapping_script || '');
-    setPmRuleCount(mappings.length);
+    pm.seed(ov.port_mapping, replaceMappings);
     // A background refresh must not wipe what the user has typed into the setup form.
     if (!setupEdited) {
       const incoming = normalizeSetupConfig(ov.setup);
@@ -99,17 +75,35 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   };
 
   useEffect(() => {
-    if (ros) applyOverview(ros);
+    if (!ros) return;
+    if (!configPath) {
+      applyOverview(ros, false);
+      return;
+    }
+    // The app-wide refresh only reads the default config, so re-read the file the user picked.
+    let cancelled = false;
+    api
+      .getROS(configPath)
+      .then((ov) => {
+        if (!cancelled) applyOverview(ov, false);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) onNotify('error', err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [ros]);
 
-  const handleLoadConfig = async (targetPath?: string) => {
+  const handleLoadConfig = async (path: string) => {
     setLoadingCfg(true);
     try {
-      const ov = await api.getROS(targetPath ?? configPathInput.trim());
-      applyOverview(ov);
+      const ov = await api.getROS(path);
+      applyOverview(ov, true);
+      setConfigPath(ov.config_path === ov.default_config_path ? '' : ov.config_path);
       if (ov.parse_error) onNotify('error', `配置解析失败: ${ov.parse_error}`);
-      else if (!ov.config_exists) onNotify('error', `配置文件不存在: ${ov.display_path}`);
-      else onNotify('ok', `已加载配置文件: ${ov.display_path}`);
+      else if (!ov.config_exists) onNotify('ok', `${ov.display_path} 还不存在，保存时会新建`);
+      else onNotify('ok', `已读取 ${ov.display_path}`);
     } catch (err) {
       onNotify('error', (err as Error).message);
     } finally {
@@ -117,44 +111,18 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     }
   };
 
-  const handleGeneratePortMapping = async (overrideHeader?: boolean) => {
-    const chosen = pmCfg.mappings.filter((_, idx) => selectedRows.includes(idx));
-    if (chosen.length === 0) {
-      onNotify('error', '请至少勾选一条端口映射条目');
-      return;
-    }
-    try {
-      const res = await api.generateROSPortMapping({
-        include_header: overrideHeader ?? includeCleanupHeader,
-        port_mapping: { ...pmCfg, mappings: chosen },
-      });
-      setPmScript(res.script);
-      setPmRuleCount(res.rule_count);
-      onNotify('ok', `已生成 ${res.rule_count} 条选中映射的 NAT 脚本`);
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    }
-  };
-
-  const handlePreviewSingleRow = async (row: ROSPortMapping, idx: number) => {
-    try {
-      const res = await api.generateROSPortMapping({
-        include_header: false,
-        port_mapping: { ...pmCfg, mappings: [row] },
-      });
-      const label = row.comment?.trim() || `${row.protocol}:${row.dst_port} -> ${row.to_addresses}`;
-      setPreviewModal({ title: `#${idx + 1} ${label}`, script: res.script.trim() });
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    }
-  };
-
-  const handleSavePortMappingConfig = () => {
-    const target = configPathInput.trim() || loadedOverview?.default_config_path || '';
+  const handleSavePortMapping = (path: string, portMapping: ROSPortMappingConfig) => {
+    const save = (dryRun: boolean) =>
+      api.saveROSConfig({ config_path: path, port_mapping: portMapping, dry_run: dryRun });
     onRequestDiff(
-      `保存 RouterOS 配置到 ${target || 'config'}`,
-      () => api.saveROSConfig({ config_path: target, port_mapping: pmCfg, dry_run: true }),
-      () => api.saveROSConfig({ config_path: target, port_mapping: pmCfg, dry_run: false }),
+      `保存端口映射到 ${path || '默认配置文件'}`,
+      () => save(true),
+      async () => {
+        const res = await save(false);
+        pm.markSaved();
+        setConfigPath(path === loadedOverview?.default_config_path ? '' : path);
+        return res;
+      },
     );
   };
 
@@ -204,8 +172,6 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     }
   };
 
-  const activeOverview = loadedOverview || ros;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -245,77 +211,14 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
 
       {subTab === 'port-mapping' ? (
         <PortMappingPanel
-          activeOverview={activeOverview}
-          configPathInput={configPathInput}
-          onChangeConfigPath={setConfigPathInput}
-          loadingCfg={loadingCfg}
-          onLoadConfig={(p) => void handleLoadConfig(p)}
-          pmCfg={pmCfg}
-          onChangePmCfg={setPmCfg}
-          selectedRows={selectedRows}
-          onToggleRow={(index) =>
-            setSelectedRows((prev) => {
-              const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index];
-              setIncludeCleanupHeader(next.length === pmCfg.mappings.length);
-              return next;
-            })
-          }
-          onToggleAll={() => {
-            if (selectedRows.length === pmCfg.mappings.length) {
-              setSelectedRows([]);
-              setIncludeCleanupHeader(false);
-            } else {
-              setSelectedRows(pmCfg.mappings.map((_, idx) => idx));
-              setIncludeCleanupHeader(true);
-            }
-          }}
-          onSelectAll={() => {
-            setSelectedRows(pmCfg.mappings.map((_, idx) => idx));
-            setIncludeCleanupHeader(true);
-          }}
-          onClearSelected={() => {
-            setSelectedRows([]);
-            setIncludeCleanupHeader(false);
-          }}
-          includeCleanupHeader={includeCleanupHeader}
-          onToggleCleanupHeader={setIncludeCleanupHeader}
-          pmScript={pmScript}
-          pmRuleCount={pmRuleCount}
-          onGenerate={(h) => void handleGeneratePortMapping(h)}
-          onSaveConfig={handleSavePortMappingConfig}
-          onAddRow={() =>
-            setPmCfg((prev) => {
-              setSelectedRows((sel) => [...sel, prev.mappings.length]);
-              return {
-                ...prev,
-                mappings: [
-                  ...prev.mappings,
-                  { protocol: 'tcp', dst_port: '', to_addresses: '', to_ports: '', comment: '', src_address: '' },
-                ],
-              };
-            })
-          }
-          onUpdateRow={(index, field, value) =>
-            setPmCfg((prev) => ({
-              ...prev,
-              mappings: prev.mappings.map((row, idx) => (idx === index ? { ...row, [field]: value } : row)),
-            }))
-          }
-          onRemoveRow={(index) => {
-            setPmCfg((prev) => ({
-              ...prev,
-              mappings: prev.mappings.filter((_, idx) => idx !== index),
-            }));
-            setSelectedRows((prev) => prev.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i)));
-          }}
-          onPreviewRow={(row, idx) => void handlePreviewSingleRow(row, idx)}
-          previewModal={previewModal}
-          onClosePreviewModal={() => setPreviewModal(null)}
-          showRawModal={showRawModal}
-          onOpenRawModal={() => setShowRawModal(true)}
-          onCloseRawModal={() => setShowRawModal(false)}
+          pm={pm}
+          overview={loadedOverview}
+          loadingConfig={loadingCfg}
+          onLoadConfig={(path) => void handleLoadConfig(path)}
+          onSaveConfig={handleSavePortMapping}
           onCopy={(text, label) => void handleCopy(text, label)}
           onDownload={downloadText}
+          onNotify={onNotify}
         />
       ) : (
         <RosSetupWorkspace
@@ -326,12 +229,12 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
             setSetupCfg(next);
             onNotify('ok', `已切换到配置档案「${name}」`);
           }}
-          template={activeOverview?.config_template}
+          template={loadedOverview?.config_template}
           importing={importingSetupConf}
           importedPath={importedSetupPath}
           onImport={(p) => void handleImportSetupConf(p)}
           onSaveToConf={(redactSecrets) => {
-            const target = importedSetupPath || configPathInput.trim() || loadedOverview?.default_config_path || '';
+            const target = importedSetupPath || loadedOverview?.config_path || '';
             onRequestDiff(
               `写回 ros-setup 配置到 ${target || 'config'}${redactSecrets ? '（已脱敏）' : '（含密码/Token）'}`,
               () => api.saveROSSetupConfig({ config_path: target, setup: setupCfg, redact_secrets: redactSecrets, dry_run: true }),
@@ -339,8 +242,8 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
             );
           }}
           onDownloadTemplate={() =>
-            activeOverview?.config_template &&
-            downloadText('ros-setup.conf', activeOverview.config_template)
+            loadedOverview?.config_template &&
+            downloadText('ros-setup.conf', loadedOverview.config_template)
           }
           setupResult={setupResult}
           resultStale={Boolean(setupResult) && resultSignature !== setupSignature}
