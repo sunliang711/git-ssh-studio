@@ -80,6 +80,31 @@ export interface GitConfigOp {
   values?: string[];
 }
 
+export interface GitSigningRequest {
+  target_file?: string;
+  mode: '1password' | 'local' | 'gpg' | 'disabled';
+  signing_key: string;
+  ssh_program?: string;
+  gpg_program?: string;
+  tag_gpg_sign?: boolean;
+  allowed_signers_file?: string;
+  sync_allowed_signers: boolean;
+}
+
+/** 一次保存多个 Git 配置文件的全部改动。 */
+export interface GitBatchPayload {
+  summary?: string;
+  delete_include_ifs?: string[];
+  include_ifs?: { original_condition?: string; condition: string; raw_path: string }[];
+  configs: { target_file?: string; ops: GitConfigOp[] }[];
+  signing: GitSigningRequest[];
+  allowed_signers?: {
+    file_path?: string;
+    entries: { principal: string; key_type: string; public_key: string; comment?: string }[];
+  };
+  dry_run: boolean;
+}
+
 export interface GitIncludeRule {
   raw_path: string;
   path: string;
@@ -155,6 +180,8 @@ export interface GitSimulateResult {
   commit_sign: boolean;
   ssh_program: string;
   sources: Record<string, string>;
+  /** 普通目录（不是仓库）时为 false，此时按目录或远程地址区分的身份不会生效。 */
+  in_repo: boolean;
 }
 
 export interface SSHIncludeEntry {

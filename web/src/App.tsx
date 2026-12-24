@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
+import { useGitDrafts } from './components/git/useGitDrafts';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
 import { DoctorPage } from './pages/DoctorPage';
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
   const [doctor, setDoctor] = useState<DoctorResponse | null>(null);
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [git, setGit] = useState<GitOverview | null>(null);
+  const gitDrafts = useGitDrafts(git);
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [ros, setRos] = useState<ROSOverview | null>(null);
@@ -150,7 +152,7 @@ export const App: React.FC = () => {
           />
         )}
         {tab === 'git' && (
-          <GitPage git={git} onRequestDiff={handleRequestDiff} onNotify={notify} />
+          <GitPage git={git} controller={gitDrafts} onRequestDiff={handleRequestDiff} />
         )}
         {tab === 'ssh' && (
           <SshPage ssh={ssh} onRequestDiff={handleRequestDiff} onNotify={notify} />

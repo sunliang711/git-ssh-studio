@@ -18,6 +18,7 @@ interface SelectProps {
   mono?: boolean;
   className?: string;
   disabled?: boolean;
+  ariaLabel?: string;
 }
 
 export const Select: React.FC<SelectProps> = ({
@@ -29,6 +30,7 @@ export const Select: React.FC<SelectProps> = ({
   mono = false,
   className = '',
   disabled = false,
+  ariaLabel,
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState<number>(-1);
@@ -90,6 +92,7 @@ export const Select: React.FC<SelectProps> = ({
         ref={triggerRef}
         type="button"
         role="combobox"
+        aria-label={ariaLabel}
         aria-expanded={open}
         aria-controls={listboxId}
         disabled={disabled}

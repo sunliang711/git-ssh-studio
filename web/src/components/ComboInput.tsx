@@ -20,6 +20,7 @@ interface ComboInputProps {
   minDropdownWidth?: number;
   id?: string;
   invalid?: boolean;
+  ariaLabel?: string;
 }
 
 export const ComboInput: React.FC<ComboInputProps> = ({
@@ -34,6 +35,7 @@ export const ComboInput: React.FC<ComboInputProps> = ({
   minDropdownWidth,
   id,
   invalid = false,
+  ariaLabel,
 }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -66,6 +68,7 @@ export const ComboInput: React.FC<ComboInputProps> = ({
       <input
         id={id}
         role="combobox"
+        aria-label={ariaLabel}
         aria-invalid={invalid}
         aria-expanded={open}
         aria-controls={listId}

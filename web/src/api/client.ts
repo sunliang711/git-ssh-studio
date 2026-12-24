@@ -5,7 +5,7 @@ import type {
   FSDirBrowseResult,
   FSDirEntry,
   FSPickDirResult,
-  GitConfigOp,
+  GitBatchPayload,
   GitOverview,
   GitSimulateResult,
   HostOption,
@@ -46,61 +46,13 @@ export const api = {
     request<{ restored: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
 
   getGit: () => request<GitOverview>('/api/git'),
-  updateGitConfig: (payload: {
-    target_file?: string;
-    summary?: string;
-    ops: GitConfigOp[];
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/git/config', { method: 'POST', body: JSON.stringify(payload) }),
   simulateGit: (input: string) =>
     request<GitSimulateResult>('/api/git/simulate', {
       method: 'POST',
       body: JSON.stringify({ input }),
     }),
-  updateGitGlobal: (payload: {
-    name: string;
-    email: string;
-    editor: string;
-    pull_rebase: string;
-    push_default: string;
-    commit_sign: boolean;
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/git/global', { method: 'POST', body: JSON.stringify(payload) }),
-  switchGitSigning: (payload: {
-    target_file?: string;
-    mode: string;
-    signing_key: string;
-    ssh_program?: string;
-    gpg_program?: string;
-    tag_gpg_sign?: boolean;
-    allowed_signers_file?: string;
-    sync_allowed_signers: boolean;
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/git/signing', { method: 'POST', body: JSON.stringify(payload) }),
-  upsertIncludeIf: (payload: {
-    original_condition?: string;
-    condition: string;
-    raw_path: string;
-    name?: string;
-    email?: string;
-    signing_key?: string;
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/git/includeif', { method: 'POST', body: JSON.stringify(payload) }),
-  deleteIncludeIf: (condition: string, dry_run: boolean) =>
-    request<EditPreviewResponse>('/api/git/includeif', {
-      method: 'DELETE',
-      body: JSON.stringify({ condition, dry_run }),
-    }),
-  updateAllowedSigners: (payload: {
-    file_path?: string;
-    entries: { principal: string; key_type: string; public_key: string; comment?: string }[];
-    dry_run: boolean;
-  }) => request<EditPreviewResponse>('/api/git/allowed-signers', { method: 'POST', body: JSON.stringify(payload) }),
-  setCredentialHelpers: (helpers: string[], dry_run: boolean) =>
-    request<EditPreviewResponse>('/api/git/credential-helpers', {
-      method: 'POST',
-      body: JSON.stringify({ helpers, dry_run }),
-    }),
+  saveGitBatch: (payload: GitBatchPayload) =>
+    request<EditPreviewResponse>('/api/git/batch', { method: 'POST', body: JSON.stringify(payload) }),
 
   getSSH: () => request<SSHOverview>('/api/ssh'),
   resolveSSH: (alias: string) =>
