@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronUp,
   CopyPlus,
   Eye,
   EyeOff,
+  FileDiff,
   FolderOpen,
   FolderSearch,
   Lock,
@@ -21,16 +25,15 @@ import { Modal } from '../Modal';
 import { Select } from '../Select';
 import { FolderPickerModal } from './FolderPickerModal';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
+import { diffProfileChanges } from './setupProfileDiff';
 import {
   cloneSetupConfig,
   defaultSetupConfig,
   normalizeSetupConfig,
-  stableConfigSignature,
 } from './setupTypes';
 
 interface ProfileBaseline {
   name: string;
-  signature: string;
   password: string;
   config: ROSSetupConfig;
 }
@@ -72,6 +75,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [nativePicking, setNativePicking] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [baseline, setBaseline] = useState<ProfileBaseline | null>(null);
+  const [diffExpanded, setDiffExpanded] = useState(true);
 
   // Unlock modal state when selecting an encrypted profile.
   const [pendingUnlock, setPendingUnlock] = useState<ROSSetupProfile | null>(null);
@@ -103,10 +107,10 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     const cloned = cloneSetupConfig(loadedCfg);
     setBaseline({
       name,
-      signature: stableConfigSignature(cloned),
       password,
       config: cloned,
     });
+    setDiffExpanded(true);
   };
 
   const loadList = async () => {
@@ -286,13 +290,15 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const isSaveAsNew = Boolean(targetName && !targetExisting);
   const isOverwriteOther = Boolean(targetName && targetExisting && selectedName && targetName !== selectedName);
 
-  const currentSignature = useMemo(() => stableConfigSignature(cfg), [cfg]);
   const hasBaseline = Boolean(baseline && selectedName && baseline.name === selectedName);
-  const isDirty = Boolean(
-    hasBaseline &&
-      baseline &&
-      (currentSignature !== baseline.signature || savePassword !== baseline.password),
+  const changes = useMemo(
+    () =>
+      hasBaseline && baseline
+        ? diffProfileChanges(baseline.config, cfg, baseline.password, savePassword)
+        : [],
+    [hasBaseline, baseline, cfg, savePassword],
   );
+  const isDirty = changes.length > 0;
   const isTargetCurrent = Boolean(hasBaseline && targetName === selectedName);
   const canSave = Boolean(!busy && targetName && (!isTargetCurrent || isDirty));
 
@@ -338,10 +344,20 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
             </span>
           )}
           {hasBaseline && isDirty && (
-            <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+            <button
+              type="button"
+              onClick={() => setDiffExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 hover:bg-amber-500/25"
+              title="展开或收起具体变更条目"
+            >
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              「{selectedName}」有未保存修改
-            </span>
+              「{selectedName}」有 {changes.length} 项未保存修改
+              {diffExpanded ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
           )}
         </div>
 
@@ -590,6 +606,73 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       </div>
 
       <SecretWhitespaceHint value={savePassword} onTrim={(v) => setSavePassword(v)} />
+
+      {hasBaseline && isDirty && (
+        <div className="rounded-lg border border-amber-500/35 bg-amber-500/5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setDiffExpanded((v) => !v)}
+              className="flex flex-wrap items-center gap-2 text-left text-amber-200 hover:text-amber-100"
+            >
+              <FileDiff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span className="font-medium">
+                {isTargetCurrent
+                  ? `「${selectedName}」待保存变更（${changes.length} 项）`
+                  : `相对原档案「${selectedName}」的变更（${changes.length} 项）`}
+              </span>
+              {!isTargetCurrent && targetName && (
+                <span className="text-[11px] text-emerald-300/90">
+                  · 将写入「{targetName}」
+                </span>
+              )}
+              {diffExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5 text-amber-300/80" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-amber-300/80" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDiffExpanded((v) => !v)}
+              className="text-[11px] text-amber-300/90 hover:text-amber-200"
+            >
+              {diffExpanded ? '收起明细' : '查看明细'}
+            </button>
+          </div>
+
+          {diffExpanded && (
+            <div className="max-h-60 divide-y divide-slate-800/80 overflow-y-auto border-t border-amber-500/20 bg-slate-950/60">
+              {changes.map((item) => (
+                <div
+                  key={item.id}
+                  className="grid gap-1.5 px-3 py-2 sm:grid-cols-[minmax(180px,auto)_1fr] sm:items-center sm:gap-3"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded border border-slate-700/80 bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-slate-400">
+                      {item.group}
+                    </span>
+                    <span className="font-medium text-slate-200">{item.label}</span>
+                    {item.isSecret && (
+                      <Lock className="h-3 w-3 text-slate-500" aria-label="凭据已脱敏展示" />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                    <span className="rounded bg-rose-500/10 px-1.5 py-0.5 text-rose-300/90 line-through break-all">
+                      {item.before}
+                    </span>
+                    <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" />
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300 break-all">
+                      {item.after}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {pickingFolder && (
         <FolderPickerModal

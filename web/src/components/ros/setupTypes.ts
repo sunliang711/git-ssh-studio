@@ -193,6 +193,10 @@ function canonicalizeValue(val: unknown): unknown {
   return val;
 }
 
+export function canonicalEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(canonicalizeValue(a)) === JSON.stringify(canonicalizeValue(b));
+}
+
 export function stableConfigSignature(cfg: ROSSetupConfig): string {
   return JSON.stringify(canonicalizeValue(normalizeSetupConfig(cfg)));
 }
