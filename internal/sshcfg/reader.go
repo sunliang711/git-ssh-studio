@@ -138,22 +138,28 @@ func (r *Reader) collectFromFile(filePath, layer string, tracked bool, visited m
 			Index:        i,
 			Note:         commentText(b.leadingComments),
 		}
+		// OpenSSH uses the first value of a repeated option.
+		setFirst := func(dst *string, value string) {
+			if *dst == "" {
+				*dst = value
+			}
+		}
 		for _, opt := range b.options {
 			switch strings.ToLower(opt.Key) {
 			case "hostname":
-				entry.HostName = opt.Value
+				setFirst(&entry.HostName, opt.Value)
 			case "user":
-				entry.User = opt.Value
+				setFirst(&entry.User, opt.Value)
 			case "port":
-				entry.Port = opt.Value
+				setFirst(&entry.Port, opt.Value)
 			case "forwardagent":
-				entry.ForwardAgent = opt.Value
+				setFirst(&entry.ForwardAgent, opt.Value)
 			case "identityfile":
-				entry.IdentityFile = opt.Value
+				setFirst(&entry.IdentityFile, opt.Value)
 			case "identityagent":
-				entry.IdentityAgent = opt.Value
+				setFirst(&entry.IdentityAgent, opt.Value)
 			case "proxyjump":
-				entry.ProxyJump = opt.Value
+				setFirst(&entry.ProxyJump, opt.Value)
 			}
 		}
 		if b.kind == "host" && primary != "" && primary != "*" && !strings.ContainsAny(primary, "*?") {
