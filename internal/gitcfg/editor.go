@@ -102,21 +102,27 @@ func (e *Editor) UpdateGlobal(req GlobalUpdateRequest) (*EditPreviewResponse, er
 
 // SwitchSigning switches commit/tag signing between 1Password, local SSH key, GPG, and disabled.
 func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, error) {
-	targetAbs, mode, err := e.resolveWritableGitConfig(req.TargetFile)
-	if err != nil {
+	w := e.newWorkset()
+	if err := w.switchSigning(req, nil); err != nil {
 		return nil, err
 	}
-	orig, err := readOrEmpty(targetAbs)
+	return w.commit("切换 Git 提交签名模式为 "+req.Mode, req.DryRun)
+}
+
+func (w *workset) switchSigning(req SwitchSigningRequest, extraEmails []string) error {
+	e := w.editor
+	target, _, err := w.openGitConfig(req.TargetFile)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	orig := target.content
 
 	var updated string
 	switch req.Mode {
 	case "1password":
 		key := strings.TrimSpace(req.SigningKey)
 		if key == "" {
-			return nil, errors.New("1Password 模式需要提供 SSH 公钥 (signingkey)")
+			return errors.New("1Password 模式需要提供 SSH 公钥 (signingkey)")
 		}
 		prog := strings.TrimSpace(req.SSHProgram)
 		if prog == "" {
@@ -147,7 +153,7 @@ func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, 
 	case "disabled":
 		updated = upsertIniKey(orig, "commit", "gpgsign", "false")
 	default:
-		return nil, fmt.Errorf("不支持的签名模式: %q", req.Mode)
+		return fmt.Errorf("不支持的签名模式: %q", req.Mode)
 	}
 
 	if req.TagGpgSign != nil {
@@ -170,43 +176,48 @@ func (e *Editor) SwitchSigning(req SwitchSigningRequest) (*EditPreviewResponse, 
 		}
 	}
 
-	changes := make([]safefs.FileChange, 0, 2)
-	chg, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updated, mode)
-	if err != nil {
-		return nil, err
-	}
-	changes = append(changes, chg)
+	target.content = updated
 
 	if req.SyncAllowedSigners && (req.Mode == "1password" || req.Mode == "local") {
+		// An unreadable public key only skips the sync; switching the signing mode still goes ahead.
 		pubLine, err := e.resolvePublicKeyLine(req.Mode, req.SigningKey)
-		if err == nil && pubLine != "" {
-			resolvedAllowed := e.Paths.ExpandHome(allowedFile)
-			syncContent, err := e.syncAllowedSignersContent(resolvedAllowed, pubLine)
-			if err == nil {
-				ac, err := e.SafeFS.BuildChange(resolvedAllowed, e.Paths.CollapseHome(resolvedAllowed), syncContent, 0o644)
-				if err == nil {
-					changes = append(changes, ac)
-				}
-			}
+		if err != nil || pubLine == "" {
+			return nil
 		}
+		synced, err := e.syncAllowedSignersContent(pubLine, extraEmails)
+		if err != nil {
+			return nil
+		}
+		signers, err := w.open(e.Paths.ExpandHome(allowedFile), 0o644, false)
+		if err != nil {
+			return err
+		}
+		signers.content = synced
 	}
-
-	return e.commitChanges("切换 Git 提交签名模式为 "+req.Mode, changes, req.DryRun, e.verifyGitConfig(targetAbs))
+	return nil
 }
 
 // UpsertIncludeIf adds or updates an [includeIf] block and its target profile file.
 func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, error) {
+	w := e.newWorkset()
+	if err := w.upsertIncludeIf(req); err != nil {
+		return nil, err
+	}
+	return w.commit("更新 Git includeIf 规则: "+strings.TrimSpace(req.Condition), req.DryRun)
+}
+
+func (w *workset) upsertIncludeIf(req IncludeIfRequest) error {
 	cond := strings.TrimSpace(req.Condition)
 	rawPath := strings.TrimSpace(req.RawPath)
 	if cond == "" || rawPath == "" {
-		return nil, errors.New("条件 (condition) 和目标路径 (path) 不能为空")
+		return errors.New("条件 (condition) 和目标路径 (path) 不能为空")
 	}
 
-	origMain, err := readOrEmpty(e.Paths.GitConfig)
+	mainCfg, _, err := w.openGitConfig("")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	updatedMain := origMain
+	updatedMain := mainCfg.content
 	newSection := fmt.Sprintf(`includeIf "%s"`, cond)
 	if req.OriginalCondition != "" && req.OriginalCondition != cond {
 		oldSection := fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition)
@@ -216,18 +227,14 @@ func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, er
 			updatedMain = renameIniSection(updatedMain, oldSection, newSection)
 		}
 	}
-	updatedMain = upsertIniKey(updatedMain, newSection, "path", rawPath)
+	mainCfg.content = upsertIniKey(updatedMain, newSection, "path", rawPath)
 
-	targetAbs, targetMode, err := e.resolveWritableGitConfig(rawPath)
+	// Opening the target also creates it on commit when it does not exist yet.
+	target, _, err := w.openGitConfig(rawPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	origTarget, err := readOrEmpty(targetAbs)
-	if err != nil {
-		return nil, err
-	}
-	updatedTarget := origTarget
+	updatedTarget := target.content
 	if name := strings.TrimSpace(req.Name); name != "" {
 		updatedTarget = upsertIniKey(updatedTarget, "user", "name", name)
 	}
@@ -239,66 +246,56 @@ func (e *Editor) UpsertIncludeIf(req IncludeIfRequest) (*EditPreviewResponse, er
 	} else if req.OriginalCondition != "" && (req.Name != "" || req.Email != "") {
 		updatedTarget = commentOrDeleteIniKey(updatedTarget, "user", "signingkey", false)
 	}
-
-	changes := make([]safefs.FileChange, 0, 2)
-	cMain, err := e.SafeFS.BuildChange(e.Paths.GitConfig, e.Paths.CollapseHome(e.Paths.GitConfig), updatedMain, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	changes = append(changes, cMain)
-
-	targetExists := fileExists(targetAbs)
-	if updatedTarget != origTarget || !targetExists {
-		cTarget, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updatedTarget, targetMode)
-		if err != nil {
-			return nil, err
-		}
-		changes = append(changes, cTarget)
-	}
-	return e.commitChanges("更新 Git includeIf 规则: "+cond, changes, req.DryRun, func() error {
-		if err := e.verifyGitConfig(e.Paths.GitConfig)(); err != nil {
-			return err
-		}
-		if fileExists(targetAbs) {
-			return e.verifyGitConfig(targetAbs)()
-		}
-		return nil
-	})
+	target.content = updatedTarget
+	return nil
 }
 
 // DeleteIncludeIf removes an [includeIf] section from ~/.gitconfig without deleting external target files.
 func (e *Editor) DeleteIncludeIf(condition string, dryRun bool) (*EditPreviewResponse, error) {
+	w := e.newWorkset()
+	if err := w.deleteIncludeIf(condition); err != nil {
+		return nil, err
+	}
+	return w.commit("删除 Git includeIf 规则: "+strings.TrimSpace(condition), dryRun)
+}
+
+func (w *workset) deleteIncludeIf(condition string) error {
 	condition = strings.TrimSpace(condition)
 	if condition == "" {
-		return nil, errors.New("condition 不能为空")
+		return errors.New("condition 不能为空")
 	}
-	orig, err := readOrEmpty(e.Paths.GitConfig)
+	mainCfg, _, err := w.openGitConfig("")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	updated := removeIniSection(orig, fmt.Sprintf(`includeIf "%s"`, condition))
-	chg, err := e.SafeFS.BuildChange(e.Paths.GitConfig, e.Paths.CollapseHome(e.Paths.GitConfig), updated, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	return e.commitChanges("删除 Git includeIf 规则: "+condition, []safefs.FileChange{chg}, dryRun, e.verifyGitConfig(e.Paths.GitConfig))
+	mainCfg.content = removeIniSection(mainCfg.content, fmt.Sprintf(`includeIf "%s"`, condition))
+	return nil
 }
 
 // UpdateAllowedSigners overwrites allowed_signers cleanly from structured entries.
 func (e *Editor) UpdateAllowedSigners(req AllowedSignersRequest) (*EditPreviewResponse, error) {
+	w := e.newWorkset()
+	if err := w.updateAllowedSigners(req); err != nil {
+		return nil, err
+	}
+	return w.commit("更新 Git allowed_signers", req.DryRun)
+}
+
+func (w *workset) updateAllowedSigners(req AllowedSignersRequest) error {
+	e := w.editor
 	ov, err := e.Reader.Overview()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	target := strings.TrimSpace(req.FilePath)
 	if target != "" {
 		target = filepath.Clean(e.Paths.ExpandHome(target))
 		if e.Paths.IsSensitivePath(target) {
-			return nil, fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(target))
+			return fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(target))
 		}
 		relHome, err := filepath.Rel(e.Paths.HomeDir, target)
 		if err != nil || relHome == ".." || strings.HasPrefix(relHome, ".."+string(filepath.Separator)) {
-			return nil, fmt.Errorf("allowed_signers 路径必须在用户主目录下: %s", target)
+			return fmt.Errorf("allowed_signers 路径必须在用户主目录下: %s", target)
 		}
 	} else {
 		target = ov.Signing.AllowedSignersFile
@@ -312,7 +309,7 @@ func (e *Editor) UpdateAllowedSigners(req AllowedSignersRequest) (*EditPreviewRe
 		kt := strings.TrimSpace(entry.KeyType)
 		pk := strings.TrimSpace(entry.PublicKey)
 		if p == "" || kt == "" || pk == "" {
-			return nil, errors.New("allowed_signers 每条记录都必须包含邮箱、密钥类型与公钥")
+			return errors.New("allowed_signers 每条记录都必须包含邮箱、密钥类型与公钥")
 		}
 		sb.WriteString(p)
 		sb.WriteByte(' ')
@@ -325,11 +322,12 @@ func (e *Editor) UpdateAllowedSigners(req AllowedSignersRequest) (*EditPreviewRe
 		}
 		sb.WriteByte('\n')
 	}
-	chg, err := e.SafeFS.BuildChange(target, e.Paths.CollapseHome(target), sb.String(), 0o644)
+	signers, err := w.open(target, 0o644, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return e.commitChanges("更新 Git allowed_signers", []safefs.FileChange{chg}, req.DryRun, nil)
+	signers.content = sb.String()
+	return nil
 }
 
 // SetCredentialHelpers replaces global credential.helper lines in ~/.gitconfig.
@@ -400,7 +398,7 @@ func (e *Editor) resolvePublicKeyLine(mode, signingKey string) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-func (e *Editor) syncAllowedSignersContent(allowedPath, pubLine string) (string, error) {
+func (e *Editor) syncAllowedSignersContent(pubLine string, extraEmails []string) (string, error) {
 	fields := strings.Fields(pubLine)
 	if len(fields) < 2 {
 		return "", errors.New("invalid public key format")
@@ -422,6 +420,9 @@ func (e *Editor) syncAllowedSignersContent(allowedPath, pubLine string) (string,
 	addPrincipal(ov.GlobalUser.Email)
 	for _, r := range ov.IncludeIfRules {
 		addPrincipal(r.Identity.Email)
+	}
+	for _, email := range extraEmails {
+		addPrincipal(email)
 	}
 	for _, existing := range ov.AllowedSigners {
 		addPrincipal(existing.Principal)

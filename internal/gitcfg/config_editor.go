@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"git-ssh-studio/internal/safefs"
 )
 
 // ConfigOp describes a single lossless mutation on a Git INI config file.
@@ -30,28 +28,39 @@ type UpdateConfigRequest struct {
 
 // UpdateConfig applies structured set/delete/replace_all operations losslessly to a managed Git config file.
 func (e *Editor) UpdateConfig(req UpdateConfigRequest) (*EditPreviewResponse, error) {
+	w := e.newWorkset()
+	if err := w.updateConfig(req); err != nil {
+		return nil, err
+	}
+	summary := strings.TrimSpace(req.Summary)
+	if summary == "" {
+		target := req.TargetFile
+		if target == "" {
+			target = e.Paths.GitConfig
+		}
+		summary = "更新 Git 配置: " + e.Paths.CollapseHome(target)
+	}
+	return w.commit(summary, req.DryRun)
+}
+
+func (w *workset) updateConfig(req UpdateConfigRequest) error {
 	if len(req.Ops) == 0 {
-		return nil, errors.New("至少需要一个配置变更操作")
+		return errors.New("至少需要一个配置变更操作")
 	}
-	targetAbs, mode, err := e.resolveWritableGitConfig(req.TargetFile)
+	target, _, err := w.openGitConfig(req.TargetFile)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	orig, err := readOrEmpty(targetAbs)
-	if err != nil {
-		return nil, err
-	}
-
-	updated := orig
+	updated := target.content
 	for _, op := range req.Ops {
 		sec := strings.TrimSpace(op.Section)
 		key := strings.TrimSpace(op.Key)
 		if sec == "" || key == "" {
-			return nil, errors.New("section 和 key 不能为空")
+			return errors.New("section 和 key 不能为空")
 		}
 		if strings.ContainsAny(sec, " \t\r\n[]\"") || strings.ContainsAny(key, " \t\r\n=[]") {
-			return nil, fmt.Errorf("无效的配置键名: %s.%s", sec, key)
+			return fmt.Errorf("无效的配置键名: %s.%s", sec, key)
 		}
 		header := formatIniSectionHeader(sec, op.Subsection)
 
@@ -67,19 +76,11 @@ func (e *Editor) UpdateConfig(req UpdateConfigRequest) (*EditPreviewResponse, er
 			}
 			updated = replaceAllIniKey(updated, header, key, formatted)
 		default:
-			return nil, fmt.Errorf("不支持的操作类型: %q", op.Action)
+			return fmt.Errorf("不支持的操作类型: %q", op.Action)
 		}
 	}
-
-	chg, err := e.SafeFS.BuildChange(targetAbs, e.Paths.CollapseHome(targetAbs), updated, mode)
-	if err != nil {
-		return nil, err
-	}
-	summary := strings.TrimSpace(req.Summary)
-	if summary == "" {
-		summary = "更新 Git 配置: " + e.Paths.CollapseHome(targetAbs)
-	}
-	return e.commitChanges(summary, []safefs.FileChange{chg}, req.DryRun, e.verifyGitConfig(targetAbs))
+	target.content = updated
+	return nil
 }
 
 func (e *Editor) resolveWritableGitConfig(rawTarget string) (string, os.FileMode, error) {

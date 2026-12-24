@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,7 +89,15 @@ func (r *Reader) Simulate(input string) (*SimulateResult, error) {
 
 	expanded := r.Paths.ExpandHome(input)
 	if info, err := os.Stat(expanded); err == nil && info.IsDir() {
-		return r.simulateDir(expanded, input, "repo")
+		res, err := r.simulateDir(expanded, input, "repo")
+		if err != nil {
+			return nil, err
+		}
+		res.InRepo = r.gitCmd(expanded, "rev-parse", "--git-dir").Run() == nil
+		return res, nil
+	}
+	if filepath.IsAbs(expanded) {
+		return nil, fmt.Errorf("目录不存在: %s", input)
 	}
 
 	// Treat as remote URL: run git config inside a temporary repo with origin pointing to input.
@@ -108,6 +117,7 @@ func (r *Reader) Simulate(input string) (*SimulateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	res.InRepo = true
 	res.RemoteURL = input
 	return res, nil
 }

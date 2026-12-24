@@ -65,6 +65,20 @@ func (a *App) handleGitUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (a *App) handleGitBatch(w http.ResponseWriter, r *http.Request) {
+	var req gitcfg.BatchRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.GitEditor.ApplyBatch(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (a *App) handleGitSimulate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Input string `json:"input"`

@@ -115,6 +115,8 @@ type SimulateResult struct {
 	CommitSign  bool              `json:"commit_sign"`
 	SSHProgram  string            `json:"ssh_program"`
 	Sources     map[string]string `json:"sources"`
+	// InRepo is false for a plain directory, where gitdir: and hasconfig: conditions never match.
+	InRepo bool `json:"in_repo"`
 }
 
 // EditPreviewResponse returns proposed unified diffs or applied backup info.
