@@ -555,6 +555,34 @@ func (a *App) handleROSStartDrop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+func (a *App) handleFSBrowseDirs(w http.ResponseWriter, r *http.Request) {
+	rawPath := r.URL.Query().Get("path")
+	showHidden := r.URL.Query().Get("show_hidden") == "1" || r.URL.Query().Get("show_hidden") == "true"
+	res, err := a.Paths.BrowseDirectories(rawPath, showHidden)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ParentDir string `json:"parent_dir"`
+		Name      string `json:"name"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	entry, err := a.Paths.CreateSubdirectory(req.ParentDir, req.Name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, entry)
+}
+
 func (a *App) handleROSGetDrop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.ROSDrop.Status())
 }

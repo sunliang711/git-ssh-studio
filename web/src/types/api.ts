@@ -557,6 +557,28 @@ export interface ROSProfilesResponse {
   is_custom_work_dir: boolean;
 }
 
+export interface FSDirEntry {
+  name: string;
+  path: string;
+  display_path: string;
+  has_profiles_file?: boolean;
+}
+
+export interface FSDirShortcut {
+  label: string;
+  path: string;
+  display_path: string;
+}
+
+export interface FSDirBrowseResult {
+  current_dir: string;
+  display_dir: string;
+  parent_dir?: string;
+  has_profiles_file: boolean;
+  shortcuts: FSDirShortcut[];
+  entries: FSDirEntry[];
+}
+
 export interface ROSDropURL {
   interface: string;
   ip: string;

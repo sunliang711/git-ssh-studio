@@ -1,11 +1,39 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bookmark, CopyPlus, Eye, EyeOff, FolderOpen, Lock, RotateCcw, Save, Trash2, Unlock, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bookmark,
+  Check,
+  CopyPlus,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  FolderSearch,
+  Lock,
+  RotateCcw,
+  Save,
+  Trash2,
+  Unlock,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { api } from '../../api/client';
 import type { ROSProfilesResponse, ROSSetupConfig, ROSSetupProfile } from '../../types/api';
 import { Modal } from '../Modal';
 import { Select } from '../Select';
+import { FolderPickerModal } from './FolderPickerModal';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
-import { defaultSetupConfig, normalizeSetupConfig } from './setupTypes';
+import {
+  cloneSetupConfig,
+  defaultSetupConfig,
+  normalizeSetupConfig,
+  stableConfigSignature,
+} from './setupTypes';
+
+interface ProfileBaseline {
+  name: string;
+  signature: string;
+  password: string;
+  config: ROSSetupConfig;
+}
 
 interface SetupProfilesCardProps {
   cfg: ROSSetupConfig;
@@ -41,6 +69,8 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [workDirInput, setWorkDirInput] = useState('');
   const [migrateOnSwitch, setMigrateOnSwitch] = useState(false);
   const [workDirBusy, setWorkDirBusy] = useState(false);
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const [baseline, setBaseline] = useState<ProfileBaseline | null>(null);
 
   // Unlock modal state when selecting an encrypted profile.
   const [pendingUnlock, setPendingUnlock] = useState<ROSSetupProfile | null>(null);
@@ -64,7 +94,18 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     if (selectedName && !nextProfiles.some((p) => p.name === selectedName)) {
       setSelectedName('');
       setSavePassword('');
+      setBaseline(null);
     }
+  };
+
+  const setLoadedBaseline = (name: string, loadedCfg: ROSSetupConfig, password: string) => {
+    const cloned = cloneSetupConfig(loadedCfg);
+    setBaseline({
+      name,
+      signature: stableConfigSignature(cloned),
+      password,
+      config: cloned,
+    });
   };
 
   const loadList = async () => {
@@ -109,6 +150,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       applyProfilesResponse(res);
       setSelectedName(name);
       setProfileName(name);
+      setLoadedBaseline(name, cfg, encrypted ? savePassword : '');
       const verb = isNew && selectedName ? '已另存为新档案' : isNew ? '已新建档案' : '已覆盖保存档案';
       onNotify(
         'ok',
@@ -131,10 +173,12 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       setUnlockError('');
       return;
     }
+    const normalized = normalizeSetupConfig(hit.setup ?? defaultSetupConfig);
     setSelectedName(hit.name);
     setProfileName(hit.name);
     setSavePassword('');
-    onLoadProfile(normalizeSetupConfig(hit.setup ?? defaultSetupConfig), hit.name);
+    setLoadedBaseline(hit.name, normalized, '');
+    onLoadProfile(normalized, hit.name);
   };
 
   const handleConfirmUnlock = async (e?: React.FormEvent) => {
@@ -152,13 +196,15 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         password: unlockPassword,
       });
       const unlocked = res.profile;
+      const normalized = normalizeSetupConfig(unlocked.setup ?? defaultSetupConfig);
       setSelectedName(unlocked.name);
       setProfileName(unlocked.name);
       // Keep the password in memory so re-saving this profile stays encrypted by default.
       setSavePassword(unlockPassword);
+      setLoadedBaseline(unlocked.name, normalized, unlockPassword);
       setPendingUnlock(null);
       setUnlockPassword('');
-      onLoadProfile(normalizeSetupConfig(unlocked.setup ?? defaultSetupConfig), unlocked.name);
+      onLoadProfile(normalized, unlocked.name);
     } catch (err) {
       setUnlockError((err as Error).message);
     } finally {
@@ -175,6 +221,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       onNotify('ok', `已删除档案「${selectedName}」`);
       setSelectedName('');
       setSavePassword('');
+      setBaseline(null);
     } catch (err) {
       onNotify('error', (err as Error).message);
     } finally {
@@ -215,17 +262,37 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const targetExisting = targetName ? profiles.find((p) => p.name === targetName) : undefined;
   const isSaveAsNew = Boolean(targetName && !targetExisting);
   const isOverwriteOther = Boolean(targetName && targetExisting && selectedName && targetName !== selectedName);
-  const saveButtonLabel = isSaveAsNew
-    ? selectedName
-      ? savePassword
-        ? '加密另存为'
-        : '脱敏另存为'
+
+  const currentSignature = useMemo(() => stableConfigSignature(cfg), [cfg]);
+  const hasBaseline = Boolean(baseline && selectedName && baseline.name === selectedName);
+  const isDirty = Boolean(
+    hasBaseline &&
+      baseline &&
+      (currentSignature !== baseline.signature || savePassword !== baseline.password),
+  );
+  const isTargetCurrent = Boolean(hasBaseline && targetName === selectedName);
+  const canSave = Boolean(!busy && targetName && (!isTargetCurrent || isDirty));
+
+  const handleRevertToBaseline = () => {
+    if (!baseline) return;
+    setSavePassword(baseline.password);
+    setProfileName(baseline.name);
+    onLoadProfile(cloneSetupConfig(baseline.config), `${baseline.name}（已还原）`);
+  };
+
+  const saveButtonLabel = isTargetCurrent && !isDirty
+    ? '已保存 · 无变更'
+    : isSaveAsNew
+      ? selectedName
+        ? savePassword
+          ? '加密另存为'
+          : '脱敏另存为'
+        : savePassword
+          ? '加密新建'
+          : '脱敏新建'
       : savePassword
-        ? '加密新建'
-        : '脱敏新建'
-    : savePassword
-      ? '加密覆盖保存'
-      : '脱敏覆盖保存';
+        ? '加密覆盖保存'
+        : '脱敏覆盖保存';
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
@@ -247,9 +314,26 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
               自定义目录
             </span>
           )}
+          {hasBaseline && isDirty && (
+            <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              「{selectedName}」有未保存修改
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {hasBaseline && isDirty && (
+            <button
+              type="button"
+              onClick={handleRevertToBaseline}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-500/20"
+              title={`放弃本次编辑，还原到上次加载/保存的「${selectedName}」配置`}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              还原
+            </button>
+          )}
           <button
             type="button"
             onClick={openWorkDirEditor}
@@ -289,6 +373,16 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
               placeholder="例如 ~/Dropbox/ros-setup 或 ~/Library/CloudStorage/Dropbox/ros-setup"
               className="min-w-64 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
             />
+            <button
+              type="button"
+              disabled={workDirBusy}
+              onClick={() => setPickingFolder(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              title="在图形界面里浏览并选择本地或云盘目录"
+            >
+              <FolderSearch className="h-3.5 w-3.5 text-sky-400" />
+              浏览...
+            </button>
             <button
               type="button"
               disabled={workDirBusy || !workDirInput.trim()}
@@ -376,13 +470,25 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={busy || !targetName}
+            disabled={!canSave}
             onClick={() => void handleSave()}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-white disabled:opacity-50 ${
-              isSaveAsNew ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-sky-600 hover:bg-sky-500'
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
+              isTargetCurrent && !isDirty
+                ? 'bg-slate-700 text-slate-300'
+                : isSaveAsNew
+                  ? 'bg-emerald-600 hover:bg-emerald-500'
+                  : isTargetCurrent && isDirty
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-sky-600 hover:bg-sky-500'
             }`}
           >
-            {savePassword ? <Lock className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+            {isTargetCurrent && !isDirty ? (
+              <Check className="h-3.5 w-3.5 text-emerald-400" />
+            ) : savePassword ? (
+              <Lock className="h-3.5 w-3.5" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
             {saveButtonLabel}
           </button>
           <button
@@ -452,6 +558,14 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       </div>
 
       <SecretWhitespaceHint value={savePassword} onTrim={(v) => setSavePassword(v)} />
+
+      {pickingFolder && (
+        <FolderPickerModal
+          initialPath={workDirInput.trim() || workDirInfo?.display_work_dir || '~'}
+          onSelect={(displayPath) => setWorkDirInput(displayPath)}
+          onClose={() => setPickingFolder(false)}
+        />
+      )}
 
       {pendingUnlock && (
         <Modal

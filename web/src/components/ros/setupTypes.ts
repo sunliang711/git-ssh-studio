@@ -176,6 +176,31 @@ export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null):
   return merged;
 }
 
+function canonicalizeValue(val: unknown): unknown {
+  if (Array.isArray(val)) {
+    return val.map(canonicalizeValue);
+  }
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(val as Record<string, unknown>).sort()) {
+      const child = (val as Record<string, unknown>)[k];
+      if (child !== undefined) {
+        out[k] = canonicalizeValue(child);
+      }
+    }
+    return out;
+  }
+  return val;
+}
+
+export function stableConfigSignature(cfg: ROSSetupConfig): string {
+  return JSON.stringify(canonicalizeValue(normalizeSetupConfig(cfg)));
+}
+
+export function cloneSetupConfig(cfg: ROSSetupConfig): ROSSetupConfig {
+  return JSON.parse(JSON.stringify(normalizeSetupConfig(cfg))) as ROSSetupConfig;
+}
+
 export function effectiveScriptFilename(cfg: ROSSetupConfig): string {
   const name = (cfg.script_filename || '').trim();
   return name || 'setup.rsc';

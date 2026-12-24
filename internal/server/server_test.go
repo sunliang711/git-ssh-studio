@@ -209,4 +209,24 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		!bytes.Contains(recWorkDir.Body.Bytes(), []byte(`"display_work_dir":"~/Dropbox/ros-profiles-test"`)) {
 		t.Fatalf("unexpected work-dir response: %s", recWorkDir.Body.String())
 	}
+
+	// 8. Directory browser & mkdir endpoints.
+	mkdirPayload, _ := json.Marshal(map[string]string{
+		"parent_dir": "~/Dropbox/ros-profiles-test",
+		"name":       "sub-lab",
+	})
+	reqMkdir := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/fs/mkdir", bytes.NewReader(mkdirPayload))
+	reqMkdir.Header.Set("Origin", "http://127.0.0.1:17890")
+	recMkdir := httptest.NewRecorder()
+	h.ServeHTTP(recMkdir, reqMkdir)
+	if recMkdir.Code != http.StatusOK {
+		t.Fatalf("POST /api/fs/mkdir failed: %d %s", recMkdir.Code, recMkdir.Body.String())
+	}
+
+	reqDirs := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:17890/api/fs/dirs?path=~/Dropbox/ros-profiles-test", nil)
+	recDirs := httptest.NewRecorder()
+	h.ServeHTTP(recDirs, reqDirs)
+	if recDirs.Code != http.StatusOK || !bytes.Contains(recDirs.Body.Bytes(), []byte(`"sub-lab"`)) {
+		t.Fatalf("GET /api/fs/dirs failed: %d %s", recDirs.Code, recDirs.Body.String())
+	}
 }

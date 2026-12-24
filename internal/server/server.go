@@ -126,6 +126,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/ros/profiles/{name}", a.handleROSDeleteProfile)
 	mux.HandleFunc("POST /api/ros/config", a.handleROSSaveConfig)
 
+	// Local directory browser (for ros-setup profile work_dir)
+	mux.HandleFunc("GET /api/fs/dirs", a.handleFSBrowseDirs)
+	mux.HandleFunc("POST /api/fs/mkdir", a.handleFSMkdir)
+
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())
 
