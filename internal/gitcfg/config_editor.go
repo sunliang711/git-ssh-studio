@@ -237,16 +237,15 @@ func replaceAllIniKey(content, section, key string, values []string) string {
 	}
 
 	lines := splitPreservingLines(cleaned)
+	limit := newKeyLimit(lines, section)
 	inTarget := false
-	sectionStart := -1
 	lastSectionLine := -1
 
-	for i, line := range lines {
+	for i, line := range lines[:limit] {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			if sectionsMatch(normalizeSectionName(trimmed), section) {
 				inTarget = true
-				sectionStart = i
 				lastSectionLine = i
 			} else {
 				inTarget = false
@@ -267,7 +266,7 @@ func replaceAllIniKey(content, section, key string, values []string) string {
 		}
 	}
 
-	if sectionStart >= 0 {
+	if lastSectionLine >= 0 {
 		idx := lastSectionLine + 1
 		out := make([]string, 0, len(lines)+len(newLines))
 		out = append(out, lines[:idx]...)
@@ -276,10 +275,5 @@ func replaceAllIniKey(content, section, key string, values []string) string {
 		return joinLines(out)
 	}
 
-	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
-		lines = append(lines, "")
-	}
-	lines = append(lines, "["+section+"]")
-	lines = append(lines, newLines...)
-	return joinLines(lines)
+	return joinLines(insertIniSection(lines, limit, section, newLines...))
 }

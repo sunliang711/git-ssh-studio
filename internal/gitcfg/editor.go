@@ -474,10 +474,49 @@ func splitIniSection(s string) (sec, sub string, hasSub bool) {
 	return sec, sub, true
 }
 
+// newKeyLimit returns the line index that new keys of section must stay above. Git lets later lines
+// win, so a default written below an [includeIf] block would override that identity's own value.
+// The includeIf blocks themselves have no such limit.
+func newKeyLimit(lines []string, section string) int {
+	isIncludeIf := func(s string) bool {
+		sec, _, _ := splitIniSection(s)
+		return strings.EqualFold(sec, "includeIf")
+	}
+	if isIncludeIf(section) {
+		return len(lines)
+	}
+	for i, line := range lines {
+		if !isIncludeIf(normalizeSectionName(line)) {
+			continue
+		}
+		// Unindented comments right above the block describe it, so they stay attached.
+		for i > 0 && (strings.HasPrefix(lines[i-1], "#") || strings.HasPrefix(lines[i-1], ";")) {
+			i--
+		}
+		return i
+	}
+	return len(lines)
+}
+
+// insertIniSection adds a new section at limit, separated by blank lines from its neighbours.
+func insertIniSection(lines []string, limit int, section string, body ...string) []string {
+	out := make([]string, 0, len(lines)+len(body)+3)
+	out = append(out, lines[:limit]...)
+	if limit > 0 && strings.TrimSpace(lines[limit-1]) != "" {
+		out = append(out, "")
+	}
+	out = append(out, "["+section+"]")
+	out = append(out, body...)
+	if limit < len(lines) {
+		out = append(out, "")
+	}
+	return append(out, lines[limit:]...)
+}
+
 func upsertIniKey(content, section, key, value string) string {
 	lines := splitPreservingLines(content)
+	limit := newKeyLimit(lines, section)
 	inTarget := false
-	sectionStart := -1
 	lastSectionLine := -1
 	keyLine := -1
 	commentedKeyLine := -1
@@ -488,8 +527,9 @@ func upsertIniKey(content, section, key, value string) string {
 			sec := normalizeSectionName(trimmed)
 			if sectionsMatch(sec, section) {
 				inTarget = true
-				sectionStart = i
-				lastSectionLine = i
+				if i < limit {
+					lastSectionLine = i
+				}
 			} else {
 				inTarget = false
 			}
@@ -498,12 +538,12 @@ func upsertIniKey(content, section, key, value string) string {
 		if !inTarget {
 			continue
 		}
-		if trimmed != "" {
+		if trimmed != "" && i < limit {
 			lastSectionLine = i
 		}
 		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
 			uncommented := strings.TrimSpace(strings.TrimLeft(trimmed, "#;"))
-			if k, _, ok := strings.Cut(uncommented, "="); ok && strings.EqualFold(strings.TrimSpace(k), key) {
+			if k, _, ok := strings.Cut(uncommented, "="); ok && i < limit && strings.EqualFold(strings.TrimSpace(k), key) {
 				commentedKeyLine = i
 			}
 			continue
@@ -527,18 +567,10 @@ func upsertIniKey(content, section, key, value string) string {
 		lines = insertLineAt(lines, commentedKeyLine+1, formatted)
 		return joinLines(lines)
 	}
-	if sectionStart >= 0 {
-		insertIdx := lastSectionLine + 1
-		lines = insertLineAt(lines, insertIdx, formatted)
-		return joinLines(lines)
+	if lastSectionLine >= 0 {
+		return joinLines(insertLineAt(lines, lastSectionLine+1, formatted))
 	}
-
-	// Section does not exist yet: append at the bottom.
-	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
-		lines = append(lines, "")
-	}
-	lines = append(lines, "["+section+"]", formatted)
-	return joinLines(lines)
+	return joinLines(insertIniSection(lines, limit, section, formatted))
 }
 
 func commentOrDeleteIniKey(content, section, key string, commentOut bool) string {
@@ -615,7 +647,7 @@ func removeIniSection(content, section string) string {
 }
 
 func replaceCredentialHelpers(content string, helpers []string) string {
-	// Remove all existing [credential] sections and active helper lines, then append one clean section if non-empty.
+	// Remove all existing [credential] sections and active helper lines, then add one clean section if non-empty.
 	lines := splitPreservingLines(content)
 	inCred := false
 	out := make([]string, 0, len(lines))
@@ -633,20 +665,14 @@ func replaceCredentialHelpers(content string, helpers []string) string {
 		}
 		out = append(out, line)
 	}
-	if len(helpers) > 0 {
-		for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
-			out = out[:len(out)-1]
+	var body []string
+	for _, h := range helpers {
+		if h = strings.TrimSpace(h); h != "" {
+			body = append(body, "\thelper = "+h)
 		}
-		if len(out) > 0 {
-			out = append(out, "")
-		}
-		out = append(out, "[credential]")
-		for _, h := range helpers {
-			h = strings.TrimSpace(h)
-			if h != "" {
-				out = append(out, "\thelper = "+h)
-			}
-		}
+	}
+	if len(body) > 0 {
+		out = insertIniSection(out, newKeyLimit(out, "credential"), "credential", body...)
 	}
 	return joinLines(out)
 }

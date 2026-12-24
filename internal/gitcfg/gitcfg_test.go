@@ -220,9 +220,9 @@ func TestCredentialHelperCleanupAndIncludeIfUpsert(t *testing.T) {
 	rawBytes, _ := os.ReadFile(ed.Paths.GitConfig)
 	rawStr := string(rawBytes)
 	fixedIdx := strings.Index(rawStr, `[includeIf "hasconfig:remote.*.url:git@gitlab.finex18.com:*/**"]`)
-	credIdx := strings.Index(rawStr, `[credential]`)
-	if fixedIdx < 0 || credIdx < 0 || fixedIdx > credIdx {
-		t.Fatalf("expected renamed includeIf to stay in place before [credential], got:\n%s", rawStr)
+	gpgIdx := strings.Index(rawStr, `[gpg]`)
+	if fixedIdx < 0 || gpgIdx < 0 || fixedIdx > gpgIdx {
+		t.Fatalf("expected renamed includeIf to stay in place before [gpg], got:\n%s", rawStr)
 	}
 }
 
