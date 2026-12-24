@@ -236,6 +236,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  renameROSProfile: (payload: { name: string; new_name: string; password?: string }) =>
+    request<ROSProfilesResponse>('/api/ros/profiles/rename', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   deleteROSProfile: (name: string) =>
     request<ROSProfilesResponse>(
       `/api/ros/profiles/${encodeURIComponent(name)}`,

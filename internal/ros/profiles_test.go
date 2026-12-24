@@ -316,3 +316,73 @@ func TestProfileWorkDirAndMigration(t *testing.T) {
 		t.Fatalf("expected real target %s to receive updated profile, got: %s", realTarget, string(rawReal))
 	}
 }
+
+func TestRenameAndDeleteProfile(t *testing.T) {
+	svc := newTestROSService(t)
+	const password = "test-archive-password"
+	cfg := SetupConfig{Subnet: "10.1.1.0/24", PPPoEPassword: "pppoe-secret"}
+	for _, req := range []SaveSetupProfileRequest{
+		{Name: "plain", Setup: cfg},
+		{Name: "vault", Password: password, Setup: cfg},
+	} {
+		if _, err := svc.SaveProfile(req); err != nil {
+			t.Fatalf("SaveProfile %s failed: %v", req.Name, err)
+		}
+	}
+	before, err := os.ReadFile(svc.Paths.ROSProfilesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		label string
+		req   RenameSetupProfileRequest
+		want  error // nil means any error
+	}{
+		{"unknown profile", RenameSetupProfileRequest{Name: "missing", NewName: "x"}, ErrProfileNotFound},
+		{"name taken", RenameSetupProfileRequest{Name: "plain", NewName: "vault"}, ErrProfileExists},
+		{"encrypted without password", RenameSetupProfileRequest{Name: "vault", NewName: "x"}, ErrProfilePasswordRequired},
+		{"encrypted with wrong password", RenameSetupProfileRequest{Name: "vault", NewName: "x", Password: "wrong"}, ErrProfileDecryptFailed},
+		{"empty name", RenameSetupProfileRequest{Name: "plain", NewName: "  "}, nil},
+		{"slash in name", RenameSetupProfileRequest{Name: "plain", NewName: "a/b"}, nil},
+	} {
+		_, err := svc.RenameProfile(tc.req)
+		if err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
+			t.Fatalf("%s: expected error %v, got %v", tc.label, tc.want, err)
+		}
+	}
+	after, err := os.ReadFile(svc.Paths.ROSProfilesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("rejected renames must not modify the profiles file")
+	}
+
+	if _, err := svc.RenameProfile(RenameSetupProfileRequest{Name: "plain", NewName: " office "}); err != nil {
+		t.Fatalf("rename plain failed: %v", err)
+	}
+	list, err := svc.RenameProfile(RenameSetupProfileRequest{Name: "vault", NewName: "home", Password: password})
+	if err != nil {
+		t.Fatalf("rename encrypted failed: %v", err)
+	}
+	if len(list) != 2 || list[0].Name != "home" || list[1].Name != "office" {
+		t.Fatalf("unexpected profiles after rename: %+v", list)
+	}
+	unlocked, err := svc.UnlockProfile("home", password)
+	if err != nil {
+		t.Fatalf("unlock renamed profile failed: %v", err)
+	}
+	if unlocked.Setup.PPPoEPassword != cfg.PPPoEPassword {
+		t.Fatal("renamed encrypted profile lost its secrets")
+	}
+
+	// Encrypted profiles can be deleted without knowing the password.
+	left, err := svc.DeleteProfile("home")
+	if err != nil {
+		t.Fatalf("DeleteProfile failed: %v", err)
+	}
+	if len(left) != 1 || left[0].Name != "office" {
+		t.Fatalf("unexpected profiles after delete: %+v", left)
+	}
+}

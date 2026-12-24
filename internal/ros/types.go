@@ -324,6 +324,14 @@ type UnlockSetupProfileRequest struct {
 	Password string `json:"password"`
 }
 
+// RenameSetupProfileRequest renames a saved profile. Password is only needed for
+// encrypted profiles, whose ciphertext is bound to the profile name.
+type RenameSetupProfileRequest struct {
+	Name     string `json:"name"`
+	NewName  string `json:"new_name"`
+	Password string `json:"password,omitempty"`
+}
+
 // ProfileListResult returns saved ros-setup profiles along with active work directory metadata.
 type ProfileListResult struct {
 	Profiles            []SetupProfile `json:"profiles"`

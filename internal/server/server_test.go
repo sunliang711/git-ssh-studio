@@ -211,6 +211,28 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		t.Fatalf("unexpected work-dir response: %s", recWorkDir.Body.String())
 	}
 
+	for _, step := range []struct {
+		path string
+		body map[string]any
+		code int
+		want string
+	}{
+		{"/api/ros/profiles", map[string]any{"name": "old-box", "setup": map[string]any{}}, http.StatusOK, `"name":"old-box"`},
+		{"/api/ros/profiles", map[string]any{"name": "taken", "setup": map[string]any{}}, http.StatusOK, `"name":"taken"`},
+		{"/api/ros/profiles/rename", map[string]any{"name": "old-box", "new_name": "taken"}, http.StatusConflict, "taken"},
+		{"/api/ros/profiles/rename", map[string]any{"name": "missing", "new_name": "x"}, http.StatusNotFound, "missing"},
+		{"/api/ros/profiles/rename", map[string]any{"name": "old-box", "new_name": "new-box"}, http.StatusOK, `"name":"new-box"`},
+	} {
+		payload, _ := json.Marshal(step.body)
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890"+step.path, bytes.NewReader(payload))
+		req.Header.Set("Origin", "http://127.0.0.1:17890")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != step.code || !bytes.Contains(rec.Body.Bytes(), []byte(step.want)) {
+			t.Fatalf("POST %s %v: got %d %s", step.path, step.body, rec.Code, rec.Body.String())
+		}
+	}
+
 	// 8. Directory browser & mkdir endpoints.
 	mkdirPayload, _ := json.Marshal(map[string]string{
 		"parent_dir": "~/Dropbox/ros-profiles-test",

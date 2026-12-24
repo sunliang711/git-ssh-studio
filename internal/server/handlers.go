@@ -508,6 +508,19 @@ func (a *App) handleROSSetProfileWorkDir(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, state)
 }
 
+func writeROSProfileError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ros.ErrProfileNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, ros.ErrProfileExists):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, ros.ErrProfilePasswordRequired), errors.Is(err, ros.ErrProfileDecryptFailed):
+		writeError(w, http.StatusUnauthorized, err.Error())
+	default:
+		writeError(w, http.StatusBadRequest, err.Error())
+	}
+}
+
 func (a *App) handleROSUnlockProfile(w http.ResponseWriter, r *http.Request) {
 	var req ros.UnlockSetupProfileRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -516,17 +529,28 @@ func (a *App) handleROSUnlockProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	profile, err := a.ROS.UnlockProfile(req.Name, req.Password)
 	if err != nil {
-		switch {
-		case errors.Is(err, ros.ErrProfileNotFound):
-			writeError(w, http.StatusNotFound, err.Error())
-		case errors.Is(err, ros.ErrProfilePasswordRequired), errors.Is(err, ros.ErrProfileDecryptFailed):
-			writeError(w, http.StatusUnauthorized, err.Error())
-		default:
-			writeError(w, http.StatusBadRequest, err.Error())
-		}
+		writeROSProfileError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
+}
+
+func (a *App) handleROSRenameProfile(w http.ResponseWriter, r *http.Request) {
+	var req ros.RenameSetupProfileRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := a.ROS.RenameProfile(req); err != nil {
+		writeROSProfileError(w, err)
+		return
+	}
+	state, err := a.ROS.ProfileState()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
 }
 
 func (a *App) handleROSDeleteProfile(w http.ResponseWriter, r *http.Request) {

@@ -30,7 +30,10 @@ const (
 // ErrProfileNotFound is returned when a requested profile name does not exist.
 var ErrProfileNotFound = errors.New("未找到配置档案")
 
-// ErrProfilePasswordRequired is returned when loading an encrypted profile with an empty password.
+// ErrProfileExists is returned when renaming onto a name that is already taken.
+var ErrProfileExists = errors.New("已存在同名配置档案")
+
+// ErrProfilePasswordRequired is returned when opening an encrypted profile with an empty password.
 var ErrProfilePasswordRequired = errors.New("该档案已加密，请输入解密密码")
 
 // ErrProfileDecryptFailed is returned when the supplied password cannot decrypt an encrypted profile.
@@ -42,6 +45,17 @@ type profileFilePayload struct {
 
 type localSettingsPayload struct {
 	ROSWorkDir string `json:"ros_work_dir,omitempty"`
+}
+
+func normalizeProfileName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", fmt.Errorf("档案名称不能为空")
+	}
+	if strings.ContainsAny(name, "\r\n/\\") {
+		return "", fmt.Errorf("档案名称不能包含换行或斜杠")
+	}
+	return name, nil
 }
 
 func redactSetupSecrets(cfg SetupConfig) SetupConfig {
@@ -341,12 +355,9 @@ func (s *Service) ListProfiles() ([]SetupProfile, error) {
 // When req.Password is non-empty, all fields (including secrets) are encrypted with AES-256-GCM
 // without redaction. When req.Password is empty, secret fields are redacted before saving.
 func (s *Service) SaveProfile(req SaveSetupProfileRequest) ([]SetupProfile, error) {
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return nil, fmt.Errorf("档案名称不能为空")
-	}
-	if strings.ContainsAny(name, "\r\n/\\") {
-		return nil, fmt.Errorf("档案名称不能包含换行或斜杠")
+	name, err := normalizeProfileName(req.Name)
+	if err != nil {
+		return nil, err
 	}
 
 	profiles, err := s.ListProfiles()
@@ -444,6 +455,56 @@ func (s *Service) UnlockProfile(name, password string) (*SetupProfile, error) {
 		}, nil
 	}
 	return nil, fmt.Errorf("%w: %q", ErrProfileNotFound, target)
+}
+
+// RenameProfile renames a saved ros-setup profile without changing its settings.
+// Encrypted profiles are re-encrypted under the new name because the name is part
+// of the authenticated data, so the correct password is required.
+func (s *Service) RenameProfile(req RenameSetupProfileRequest) ([]SetupProfile, error) {
+	oldName := strings.TrimSpace(req.Name)
+	newName, err := normalizeProfileName(req.NewName)
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := s.ListProfiles()
+	if err != nil {
+		return nil, err
+	}
+	idx := -1
+	for i := range profiles {
+		switch profiles[i].Name {
+		case oldName:
+			idx = i
+		case newName:
+			return nil, fmt.Errorf("%w: %q", ErrProfileExists, newName)
+		}
+	}
+	if idx < 0 {
+		return nil, fmt.Errorf("%w: %q", ErrProfileNotFound, oldName)
+	}
+	if newName == oldName {
+		return profiles, nil
+	}
+
+	entry := &profiles[idx]
+	if entry.Encrypted {
+		if req.Password == "" {
+			return nil, ErrProfilePasswordRequired
+		}
+		cfg, err := decryptSetupConfig(*entry, req.Password)
+		if err != nil {
+			return nil, err
+		}
+		entry.KDFSalt, entry.KDFIters, entry.Nonce, entry.Ciphertext, err = encryptSetupConfig(newName, req.Password, cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+	entry.Name = newName
+	if err := s.writeProfiles(profiles); err != nil {
+		return nil, err
+	}
+	return s.ListProfiles()
 }
 
 // DeleteProfile removes a saved ros-setup profile by exact name.

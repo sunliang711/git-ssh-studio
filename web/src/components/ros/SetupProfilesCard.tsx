@@ -9,7 +9,6 @@ import {
   FolderOpen,
   Lock,
   Save,
-  Trash2,
   Undo2,
 } from 'lucide-react';
 import { api } from '../../api/client';
@@ -17,6 +16,7 @@ import type { ROSProfilesResponse, ROSSetupConfig, ROSSetupProfile } from '../..
 import { Select } from '../Select';
 import { useSessionState } from '../useSessionState';
 import { ProfileDiffList } from './ProfileDiffList';
+import { ProfileList, describeProfile } from './ProfileList';
 import { ProfileUnlockModal } from './ProfileUnlockModal';
 import { ProfileWorkDirEditor, type ProfileWorkDirInfo } from './ProfileWorkDirEditor';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
@@ -41,13 +41,6 @@ const DEFAULT_PROFILES_FILE = '~/.local/state/gsctl/ros-profiles.json';
 
 const secondaryBtnCls =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40';
-
-function describeProfile(p: ROSSetupProfile): string {
-  const subnet = p.subnet_hint || p.setup?.subnet || '未填网段';
-  if (p.encrypted) return `${subnet} · 已加密`;
-  if (p.include_secrets) return `${subnet} · 含凭据（旧版未加密）`;
-  return `${subnet} · 已脱敏`;
-}
 
 export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   cfg,
@@ -75,12 +68,12 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setBaseline(null);
   };
 
-  const applyProfilesResponse = (res: ROSProfilesResponse) => {
+  const applyProfilesResponse = (res: ROSProfilesResponse, currentName = selectedName) => {
     const { profiles: list, ...info } = res;
     const nextProfiles = list || [];
     setProfiles(nextProfiles);
     setWorkDirInfo(info);
-    if (selectedName && !nextProfiles.some((p) => p.name === selectedName)) clearSelection();
+    if (currentName && !nextProfiles.some((p) => p.name === currentName)) clearSelection();
   };
 
   const markLoaded = (name: string, loadedCfg: ROSSetupConfig, password: string) => {
@@ -182,15 +175,31 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     onLoadProfile(normalized, profile.name);
   };
 
-  const handleDelete = async () => {
-    if (!selectedName) return;
-    if (!window.confirm(`确定删除档案「${selectedName}」吗？删除后无法恢复，当前表单内容会保留。`)) return;
+  const handleRename = async (name: string, newName: string, password: string) => {
     setBusy(true);
     try {
-      const res = await api.deleteROSProfile(selectedName);
-      applyProfilesResponse(res);
-      clearSelection();
-      onNotify('ok', `已删除档案「${selectedName}」`);
+      const res = await api.renameROSProfile({ name, new_name: newName, password });
+      const isCurrent = name === selectedName;
+      applyProfilesResponse(res, isCurrent ? newName : selectedName);
+      if (isCurrent) {
+        // Only the name changes: unsaved form edits stay pending against the same baseline.
+        setSelectedName(newName);
+        setBaseline(baseline && { ...baseline, name: newName });
+      }
+      if (targetName === name) setProfileName(newName);
+      onNotify('ok', `已将档案「${name}」重命名为「${newName}」`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (name: string) => {
+    const keepNote = name === selectedName ? '，当前表单内容会保留' : '';
+    if (!window.confirm(`确定删除档案「${name}」吗？删除后无法恢复${keepNote}。`)) return;
+    setBusy(true);
+    try {
+      applyProfilesResponse(await api.deleteROSProfile(name));
+      onNotify('ok', `已删除档案「${name}」`);
     } catch (err) {
       onNotify('error', (err as Error).message);
     } finally {
@@ -319,6 +328,17 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
 
       {panelOpen && (
         <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+          {profiles.length > 0 && (
+            <ProfileList
+              profiles={profiles}
+              currentName={hasBaseline ? selectedName : ''}
+              currentPassword={baseline?.password ?? ''}
+              busy={busy}
+              onRename={handleRename}
+              onDelete={(name) => void handleDelete(name)}
+            />
+          )}
+
           <form
             className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
             onSubmit={(e) => {
@@ -404,15 +424,6 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
               >
                 <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
                 更换目录
-              </button>
-              <button
-                type="button"
-                disabled={busy || !selectedName}
-                onClick={() => void handleDelete()}
-                className={`${secondaryBtnCls} hover:bg-rose-500/20 hover:text-rose-300`}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                删除档案
               </button>
             </div>
           </div>
