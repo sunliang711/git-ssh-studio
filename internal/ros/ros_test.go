@@ -1944,6 +1944,9 @@ func TestMgmtModeSwitch(t *testing.T) {
 		`/ipv6 firewall filter add action=accept chain=input comment="allow ssh port [whitelist]" dst-port=20000 in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist` + "\n",
 		`/ipv6 firewall filter add action=accept chain=input comment="allow ssh port [bruteforce]" dst-port=20000 in-interface-list=!"LAN" protocol=tcp disabled=yes` + "\n",
 		`/system script add name="mgmt-mode"`,
+		`:global mgmtMode \"whitelist\"; /system script run mgmt-mode`,
+		`:global mgmtMode \"bruteforce\"; /system script run mgmt-mode`,
+		`:global mgmtMode \"hybrid\"; /system script run mgmt-mode`,
 		`/ipv6 firewall filter enable`,
 		`:global mgmtMode "whitelist"`,
 	} {

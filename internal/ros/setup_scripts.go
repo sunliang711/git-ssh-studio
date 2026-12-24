@@ -585,6 +585,10 @@ func buildMgmtModeSwitchScriptBlock(cfg SetupConfig, includeIPv6, cleanupExistin
 	}
 
 	var src strings.Builder
+	src.WriteString("# Switch mode (run in Terminal):\n")
+	src.WriteString("#   :global mgmtMode \"whitelist\"; /system script run mgmt-mode\n")
+	src.WriteString("#   :global mgmtMode \"bruteforce\"; /system script run mgmt-mode\n")
+	src.WriteString("#   :global mgmtMode \"hybrid\"; /system script run mgmt-mode\n")
 	src.WriteString(":global mgmtMode\n")
 	src.WriteString(":local mode $mgmtMode\n")
 	src.WriteString(":if ([:typeof $mode] = \"nothing\" || $mode = \"\") do={\n")
