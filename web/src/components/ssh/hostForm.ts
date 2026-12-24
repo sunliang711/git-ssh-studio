@@ -1,6 +1,6 @@
 import type { HostEntry, HostOption, SSHHostPayload } from '../../types/api';
 import type { ComboOption } from '../ComboInput';
-import { hostAddress, isConcrete, isConcreteAlias, type WritableTarget } from './hostModel';
+import { hostOptions, isConcreteAlias, type WritableTarget } from './hostModel';
 
 export interface HostForm {
   /** 正在编辑的主机；新增时为空。 */
@@ -137,11 +137,8 @@ export function jumpWarnings(form: HostForm, hosts: HostEntry[], targets: Writab
 
 export function jumpOptions(form: HostForm, hosts: HostEntry[]): ComboOption[] {
   const names = splitNames(form.names);
-  const options = hosts
-    .filter((h) => isConcrete(h) && !h.aliases.some((a) => names.includes(a)))
-    .map((h) => ({ value: h.primary_alias, description: hostAddress(h) }));
   return [
-    ...options.filter((o, i) => options.findIndex((x) => x.value === o.value) === i),
+    ...hostOptions(hosts.filter((h) => !h.aliases.some((a) => names.includes(a)))),
     { value: 'none', description: '不走跳板，即使公共规则里设置了' },
   ];
 }

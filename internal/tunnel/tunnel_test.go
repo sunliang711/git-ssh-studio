@@ -67,9 +67,23 @@ started_at=2026-12-11T10:00:00+0800
 		t.Fatalf("unexpected dry run preview: %+v", preview)
 	}
 
-	// Clean stale tunnels.
-	removed, err := mgr.Clean()
-	if err != nil || removed != 1 {
-		t.Fatalf("expected 1 cleaned stale tunnel, got %d, err=%v", removed, err)
+	// Settings survive a stop, and a name in use is never overwritten.
+	if err := mgr.Stop("nomad"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := mgr.ReadTunnel("nomad")
+	if err != nil || info.Status != "stopped" || info.Target != "10.2.1.10:4646" {
+		t.Fatalf("expected a stopped tunnel with its settings, got %+v, err=%v", info, err)
+	}
+	_, err = mgr.Start(StartRequest{Name: "nomad", Mode: "local", SSHHost: "macmini", Target: "127.0.0.1:1"})
+	if err == nil || !strings.Contains(err.Error(), "已经有叫 nomad") {
+		t.Fatalf("expected a duplicate name error, got %v", err)
+	}
+
+	if err := mgr.Delete("nomad"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := mgr.List(); err != nil || len(list) != 0 {
+		t.Fatalf("expected no tunnels after delete, got %+v, err=%v", list, err)
 	}
 }

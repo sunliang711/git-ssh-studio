@@ -350,13 +350,13 @@ func (a *App) handleTunnelStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"stopped": name})
 }
 
-func (a *App) handleTunnelClean(w http.ResponseWriter, r *http.Request) {
-	removed, err := a.Tunnel.Clean()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+func (a *App) handleTunnelDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := a.Tunnel.Delete(name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": name})
 }
 
 func (a *App) handleTunnelLog(w http.ResponseWriter, r *http.Request) {

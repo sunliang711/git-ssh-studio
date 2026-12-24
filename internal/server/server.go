@@ -105,7 +105,7 @@ func (a *App) Handler() http.Handler {
 	// Tunnels (sshTunnel)
 	mux.HandleFunc("GET /api/tunnels", a.handleTunnelList)
 	mux.HandleFunc("POST /api/tunnels", a.handleTunnelStart)
-	mux.HandleFunc("POST /api/tunnels/clean", a.handleTunnelClean)
+	mux.HandleFunc("DELETE /api/tunnels/{name}", a.handleTunnelDelete)
 	mux.HandleFunc("POST /api/tunnels/{name}/reconnect", a.handleTunnelReconnect)
 	mux.HandleFunc("POST /api/tunnels/{name}/stop", a.handleTunnelStop)
 	mux.HandleFunc("GET /api/tunnels/{name}/log", a.handleTunnelLog)

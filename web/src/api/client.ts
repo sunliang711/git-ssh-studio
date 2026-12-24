@@ -25,6 +25,7 @@ import type {
   SSHResolveResult,
   KnownHostScanResult,
   TunnelInfo,
+  TunnelPayload,
 } from '../types/api';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -85,26 +86,13 @@ export const api = {
     }),
 
   listTunnels: () => request<{ tunnels: TunnelInfo[] }>('/api/tunnels'),
-  startTunnel: (payload: {
-    name: string;
-    mode: 'local' | 'remote';
-    ssh_dest: string;
-    ssh_port?: string;
-    listen?: string;
-    target: string;
-    identity_file?: string;
-    jump_host?: string;
-    strict_host_key_checking?: string;
-    server_alive_interval?: number;
-    server_alive_count_max?: number;
-    verbose?: boolean;
-    dry_run: boolean;
-  }) => request<TunnelInfo>('/api/tunnels', { method: 'POST', body: JSON.stringify(payload) }),
+  startTunnel: (payload: TunnelPayload) => request<TunnelInfo>('/api/tunnels', { method: 'POST', body: JSON.stringify(payload) }),
   reconnectTunnel: (name: string) =>
     request<TunnelInfo>(`/api/tunnels/${encodeURIComponent(name)}/reconnect`, { method: 'POST' }),
   stopTunnel: (name: string) =>
     request<{ stopped: string }>(`/api/tunnels/${encodeURIComponent(name)}/stop`, { method: 'POST' }),
-  cleanTunnels: () => request<{ removed: number }>('/api/tunnels/clean', { method: 'POST' }),
+  deleteTunnel: (name: string) =>
+    request<{ deleted: string }>(`/api/tunnels/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   getTunnelLog: (name: string) =>
     request<{ log: string }>(`/api/tunnels/${encodeURIComponent(name)}/log`),
 

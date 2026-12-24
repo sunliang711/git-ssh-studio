@@ -98,6 +98,11 @@ export const App: React.FC = () => {
     void refreshAll();
   }, [refreshAll]);
 
+  const reloadTunnels = useCallback(async () => {
+    const res = await api.listTunnels();
+    setTunnels(res.tunnels || []);
+  }, []);
+
   const handleRequestDiff = async (
     title: string,
     buildPreview: () => Promise<EditPreviewResponse>,
@@ -161,7 +166,8 @@ export const App: React.FC = () => {
           <TunnelPage
             tunnels={tunnels}
             sshHosts={ssh?.hosts || []}
-            onRefresh={refreshAll}
+            onReload={reloadTunnels}
+            onRefreshAll={refreshAll}
             onNotify={notify}
           />
         )}

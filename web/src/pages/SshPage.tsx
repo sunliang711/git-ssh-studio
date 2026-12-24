@@ -3,6 +3,7 @@ import { Fingerprint, Plus, Search, Wifi } from 'lucide-react';
 import { api } from '../api/client';
 import type { EditPreviewResponse, HostEntry, SSHOverview } from '../types/api';
 import { SmallButton } from '../components/controls';
+import { copyText } from '../components/copyText';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { FingerprintPanel } from '../components/ssh/FingerprintPanel';
 import { copyHostForm, editHostForm, newHostForm, toHostPayload, type HostForm } from '../components/ssh/hostForm';
@@ -109,16 +110,6 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({ ssh, onReques
     );
   };
 
-  const copyCommand = async (h: HostEntry) => {
-    const command = `ssh ${h.primary_alias}`;
-    try {
-      await navigator.clipboard.writeText(command);
-      onNotify('ok', `已复制 ${command}`);
-    } catch {
-      onNotify('error', '浏览器不允许写入剪贴板');
-    }
-  };
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -205,7 +196,7 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({ ssh, onReques
           targets={targets}
           checks={checks}
           onProbe={(h) => void checks.probe([h.primary_alias])}
-          onCopyCommand={(h) => void copyCommand(h)}
+          onCopyCommand={(h) => void copyText(`ssh ${h.primary_alias}`, onNotify)}
           onEdit={(h) => setForm(editHostForm(h))}
           onCopy={(h) => setForm(copyHostForm(h, ssh.default_local_file))}
           onMove={requestMove}

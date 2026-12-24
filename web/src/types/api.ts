@@ -311,7 +311,8 @@ export interface KnownHostScanResult {
 
 export interface TunnelInfo {
   name: string;
-  status: 'running' | 'stale' | 'preview';
+  /** stopped 是用户自己停的，stale 是断开了。 */
+  status: 'running' | 'stopped' | 'stale' | 'preview';
   mode: 'local' | 'remote';
   ssh_dest: string;
   ssh_port?: string;
@@ -328,6 +329,23 @@ export interface TunnelInfo {
   verbose: boolean;
   started_at?: string;
   command_preview: string;
+}
+
+export interface TunnelPayload {
+  original_name?: string;
+  name: string;
+  mode: 'local' | 'remote';
+  ssh_dest: string;
+  ssh_port?: string;
+  listen: string;
+  target: string;
+  identity_file?: string;
+  jump_host?: string;
+  strict_host_key_checking?: string;
+  server_alive_interval?: number;
+  server_alive_count_max?: number;
+  verbose?: boolean;
+  dry_run: boolean;
 }
 
 export interface ROSPortMapping {

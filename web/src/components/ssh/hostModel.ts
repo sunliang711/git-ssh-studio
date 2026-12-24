@@ -1,5 +1,6 @@
 import type { HostEntry, SSHOverview } from '../../types/api';
 import { collapseHome } from '../collapseHome';
+import type { ComboOption } from '../ComboInput';
 
 /** 能直接 ssh 过去的主机；Match 条件和带通配符的名字只是一类主机的公共设置。 */
 export const isConcrete = (h: HostEntry) => h.kind === 'host' && isConcreteAlias(h.primary_alias);
@@ -17,6 +18,10 @@ export function hostAddress(h: HostEntry): string {
   const port = h.port && h.port !== '22' ? `:${h.port}` : '';
   return `${h.user ? `${h.user}@` : ''}${host}${port}`;
 }
+
+/** 供输入框选择的主机，同名的只列一次。 */
+export const hostOptions = (hosts: HostEntry[]): ComboOption[] =>
+  hosts.filter(isTestable).map((h) => ({ value: h.primary_alias, description: hostAddress(h) }));
 
 export type LayerFilter = 'all' | 'local' | 'shared';
 

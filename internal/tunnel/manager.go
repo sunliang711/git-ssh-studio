@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,11 +22,16 @@ const (
 	defaultListenBind          = "127.0.0.1"
 	defaultServerAliveInterval = 30
 	defaultServerAliveCountMax = 3
+
+	startTimeout = 20 * time.Second
+	// stoppedAtKey marks a tunnel the user stopped on purpose; bin/sshTunnel ignores it.
+	stoppedAtKey = "stopped_at"
+	timeLayout   = "2006-01-02T15:04:05-0700"
 )
 
 var validTunnelName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-// Manager reads, creates, reconnects, stops, and cleans ~/.ssh/tunnels entries.
+// Manager reads, creates, reconnects, stops, and deletes ~/.ssh/tunnels entries.
 type Manager struct {
 	Paths *paths.Paths
 }
@@ -71,6 +77,8 @@ func (m *Manager) ReadTunnel(name string) (*TunnelInfo, error) {
 	status := "stale"
 	if m.isRunning(name, sshDest, sshPort) {
 		status = "running"
+	} else if meta[stoppedAtKey] != "" {
+		status = "stopped"
 	}
 	_, logErr := os.Stat(logFile)
 
@@ -112,18 +120,16 @@ func (m *Manager) ReadTunnel(name string) (*TunnelInfo, error) {
 	}, nil
 }
 
-// Start creates (or previews with DryRun) a background SSH tunnel compatible with bin/sshTunnel.
+// Start saves and starts a background tunnel compatible with bin/sshTunnel. With OriginalName it
+// replaces that tunnel, and keeps the old one if the new settings do not connect.
 func (m *Manager) Start(req StartRequest) (*TunnelInfo, error) {
 	if !validTunnelName.MatchString(req.Name) {
-		return nil, fmt.Errorf("隧道名称只允许字母、数字、点、下划线和中划线: %q", req.Name)
+		return nil, errors.New("名称只能用字母、数字、点、下划线和中划线")
 	}
 	args, flow, normListen, normTarget, err := m.buildSSHArgs(req)
 	if err != nil {
 		return nil, err
 	}
-	logFile := m.logPath(req.Name)
-	preview := shellJoin(append([]string{"ssh"}, args...))
-
 	if req.DryRun {
 		return &TunnelInfo{
 			Name:           req.Name,
@@ -134,35 +140,89 @@ func (m *Manager) Start(req StartRequest) (*TunnelInfo, error) {
 			Listen:         normListen,
 			Target:         normTarget,
 			Flow:           flow,
-			LogFile:        logFile,
-			CommandPreview: preview,
+			LogFile:        m.logPath(req.Name),
+			CommandPreview: shellJoin(append([]string{"ssh"}, args...)),
 		}, nil
 	}
 
+	if req.Name != req.OriginalName {
+		if _, err := os.Stat(m.metadataPath(req.Name)); err == nil {
+			return nil, fmt.Errorf("已经有叫 %s 的隧道", req.Name)
+		}
+	}
+	if req.OriginalName == "" {
+		return m.launch(req)
+	}
+
+	old, err := m.ReadTunnel(req.OriginalName)
+	if err != nil {
+		return nil, err
+	}
+	if old.Status == "running" {
+		if err := m.disconnect(old); err != nil {
+			return nil, err
+		}
+	}
+	info, err := m.launch(req)
+	if err != nil {
+		if old.Status != "running" {
+			return nil, err
+		}
+		outcome := "，已恢复原来的隧道"
+		if _, restoreErr := m.Reconnect(old.Name); restoreErr != nil {
+			outcome = "，原来的隧道也没能重新连上"
+		}
+		reason, detail, _ := strings.Cut(err.Error(), "\n")
+		return nil, errors.New(reason + outcome + "\n" + detail)
+	}
+	if req.Name != req.OriginalName {
+		m.removeFiles(req.OriginalName)
+	}
+	return info, nil
+}
+
+// launch runs ssh in the background and saves the metadata once it is connected.
+func (m *Manager) launch(req StartRequest) (*TunnelInfo, error) {
+	args, _, normListen, normTarget, err := m.buildSSHArgs(req)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(m.Paths.TunnelDir, 0o700); err != nil {
 		return nil, err
 	}
 	_ = os.Chmod(m.Paths.TunnelDir, 0o700)
 
 	sock := m.controlPath(req.Name)
-	if _, err := os.Stat(sock); err == nil {
-		return nil, fmt.Errorf("隧道控制套接字已存在: %s", sock)
+	if m.isRunning(req.Name, strings.TrimSpace(req.SSHHost), strings.TrimSpace(req.SSHPort)) {
+		return nil, fmt.Errorf("已经有叫 %s 的隧道在运行", req.Name)
+	}
+	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	logFile := m.logPath(req.Name)
+	var logStart int64
+	if st, err := os.Stat(logFile); err == nil {
+		logStart = st.Size()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ssh", args...)
+	// There is no terminal to answer prompts here, so fail instead of waiting for input.
+	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-o", "BatchMode=yes"}, args...)...)
 	cmd.Env = m.sshEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
-		tail, _ := m.ReadLogTail(req.Name, 15)
-		msg := strings.TrimSpace(string(out))
-		if tail != "" {
-			msg = strings.TrimSpace(msg + "\n" + tail)
+		output := readFrom(logFile, logStart)
+		if logStart == 0 {
+			_ = os.Remove(logFile)
 		}
-		if msg == "" {
-			msg = err.Error()
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("%d 秒内没有连上 %s", int(startTimeout.Seconds()), req.SSHHost)
 		}
-		return nil, fmt.Errorf("启动隧道失败: %s", msg)
+		detail := strings.TrimSpace(string(out) + "\n" + output)
+		if detail == "" {
+			detail = err.Error()
+		}
+		return nil, errors.New(explainFailure(req, detail))
 	}
 
 	if err := m.writeMetadata(req, normListen, normTarget, logFile); err != nil {
@@ -171,7 +231,37 @@ func (m *Manager) Start(req StartRequest) (*TunnelInfo, error) {
 	return m.ReadTunnel(req.Name)
 }
 
-// Reconnect restarts a stale tunnel using its saved .env metadata.
+// explainFailure puts a plain reason in front of the original ssh output.
+func explainFailure(req StartRequest, detail string) string {
+	reasons := []struct{ match, text string }{
+		{"Address already in use", "监听的端口已经被别的程序占用，换一个端口试试"},
+		{"remote port forwarding failed", "对方机器上的监听端口打不开，可能已被占用"},
+		{"REMOTE HOST IDENTIFICATION HAS CHANGED", "对方的指纹和以前记录的不一样，先到「SSH 主机」页检查指纹"},
+		{"Host key verification failed", "还没确认过对方或跳板的指纹，先在终端里 ssh 一次并输入 yes"},
+		{"Permission denied", "登录被拒绝，检查用户名和密钥"},
+		{"Could not resolve hostname", "找不到这台主机，检查名字或地址"},
+		{"Connection refused", "对方拒绝连接，检查地址和端口"},
+		{"timed out", "连接超时，检查网络或 VPN"},
+	}
+	for _, r := range reasons {
+		if strings.Contains(detail, r.match) {
+			return r.text + "\n" + detail
+		}
+	}
+	return fmt.Sprintf("没有连上 %s\n%s", req.SSHHost, detail)
+}
+
+func readFrom(path string, offset int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	raw, _ := io.ReadAll(io.NewSectionReader(f, offset, 8<<10))
+	return string(raw)
+}
+
+// Reconnect starts a stopped or dropped tunnel using its saved .env metadata.
 func (m *Manager) Reconnect(name string) (*TunnelInfo, error) {
 	info, err := m.ReadTunnel(name)
 	if err != nil {
@@ -180,11 +270,7 @@ func (m *Manager) Reconnect(name string) (*TunnelInfo, error) {
 	if info.Status == "running" {
 		return info, nil
 	}
-	sock := m.controlPath(name)
-	if err := os.Remove(sock); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	return m.Start(StartRequest{
+	return m.launch(StartRequest{
 		Name:                  info.Name,
 		Mode:                  info.Mode,
 		SSHHost:               info.SSHHost,
@@ -200,13 +286,47 @@ func (m *Manager) Reconnect(name string) (*TunnelInfo, error) {
 	})
 }
 
-// Stop sends `-O exit` to the control socket and removes the .sock and .env files.
+// Stop closes a running tunnel and keeps its settings, so it can be started again later.
 func (m *Manager) Stop(name string) error {
 	info, err := m.ReadTunnel(name)
 	if err != nil {
 		return err
 	}
-	sock := m.controlPath(name)
+	if info.Status == "stopped" {
+		return nil
+	}
+	if info.Status == "running" {
+		if err := m.disconnect(info); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(m.metadataPath(name), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = fmt.Fprintf(f, "%s=%s\n", stoppedAtKey, time.Now().Format(timeLayout))
+	return err
+}
+
+// Delete stops a tunnel if needed and removes its settings and log.
+func (m *Manager) Delete(name string) error {
+	info, err := m.ReadTunnel(name)
+	if err != nil {
+		return err
+	}
+	if info.Status == "running" {
+		if err := m.disconnect(info); err != nil {
+			return err
+		}
+	}
+	m.removeFiles(name)
+	return nil
+}
+
+// disconnect asks the ssh process behind the control socket to exit.
+func (m *Manager) disconnect(info *TunnelInfo) error {
+	sock := m.controlPath(info.Name)
 	args := []string{"-S", sock}
 	if info.SSHPort != "" {
 		args = append(args, "-p", info.SSHPort)
@@ -217,30 +337,17 @@ func (m *Manager) Stop(name string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	cmd.Env = m.sshEnv()
-	if out, err := cmd.CombinedOutput(); err != nil && info.Status == "running" {
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("停止隧道失败: %s", strings.TrimSpace(string(out)))
 	}
 	_ = os.Remove(sock)
-	_ = os.Remove(m.metadataPath(name))
 	return nil
 }
 
-// Clean removes stale .env and .sock entries whose control sockets are no longer active.
-func (m *Manager) Clean() (int, error) {
-	list, err := m.List()
-	if err != nil {
-		return 0, err
-	}
-	removed := 0
-	for _, t := range list {
-		if t.Status == "running" {
-			continue
-		}
-		_ = os.Remove(m.controlPath(t.Name))
-		_ = os.Remove(m.metadataPath(t.Name))
-		removed++
-	}
-	return removed, nil
+func (m *Manager) removeFiles(name string) {
+	_ = os.Remove(m.controlPath(name))
+	_ = os.Remove(m.metadataPath(name))
+	_ = os.Remove(m.logPath(name))
 }
 
 // ReadLogTail returns the last N lines of a tunnel's log file.
@@ -380,7 +487,7 @@ func (m *Manager) writeMetadata(req StartRequest, listen, target, logFile string
 		fmt.Sprintf("server_alive_interval=%d", interval),
 		fmt.Sprintf("server_alive_count_max=%d", countMax),
 		"verbose=" + verboseStr,
-		"started_at=" + time.Now().Format("2006-01-02T15:04:05-0700"),
+		"started_at=" + time.Now().Format(timeLayout),
 		"",
 	}, "\n")
 	return os.WriteFile(m.metadataPath(req.Name), []byte(content), 0o600)
