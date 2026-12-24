@@ -325,6 +325,24 @@ type UnlockSetupProfileRequest struct {
 	Password string `json:"password"`
 }
 
+// ProfileListResult returns saved ros-setup profiles along with active work directory metadata.
+type ProfileListResult struct {
+	Profiles            []SetupProfile `json:"profiles"`
+	WorkDir             string         `json:"work_dir"`
+	ConfiguredWorkDir   string         `json:"configured_work_dir,omitempty"`
+	DisplayWorkDir      string         `json:"display_work_dir"`
+	DefaultWorkDir      string         `json:"default_work_dir"`
+	ProfilesFile        string         `json:"profiles_file"`
+	DisplayProfilesFile string         `json:"display_profiles_file"`
+	IsCustomWorkDir     bool           `json:"is_custom_work_dir"`
+}
+
+// SetProfileWorkDirRequest updates the local ros-setup work directory setting.
+type SetProfileWorkDirRequest struct {
+	WorkDir         string `json:"work_dir"`
+	MigrateExisting bool   `json:"migrate_existing,omitempty"`
+}
+
 // SaveSetupConfigRequest writes ros-setup key=value directives back to a .conf file.
 type SaveSetupConfigRequest struct {
 	ConfigPath     string      `json:"config_path,omitempty"`

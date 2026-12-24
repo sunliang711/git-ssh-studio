@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bookmark, CopyPlus, Eye, EyeOff, Lock, Save, Trash2, Unlock, X } from 'lucide-react';
+import { Bookmark, CopyPlus, Eye, EyeOff, FolderOpen, Lock, RotateCcw, Save, Trash2, Unlock, X } from 'lucide-react';
 import { api } from '../../api/client';
-import type { ROSSetupConfig, ROSSetupProfile } from '../../types/api';
+import type { ROSProfilesResponse, ROSSetupConfig, ROSSetupProfile } from '../../types/api';
 import { Modal } from '../Modal';
 import { Select } from '../Select';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
@@ -35,6 +35,13 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [busy, setBusy] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
+  // Work directory state (persisted locally in ~/.local/state/gsctl/settings.json).
+  const [workDirInfo, setWorkDirInfo] = useState<Omit<ROSProfilesResponse, 'profiles'> | null>(null);
+  const [editingWorkDir, setEditingWorkDir] = useState(false);
+  const [workDirInput, setWorkDirInput] = useState('');
+  const [migrateOnSwitch, setMigrateOnSwitch] = useState(false);
+  const [workDirBusy, setWorkDirBusy] = useState(false);
+
   // Unlock modal state when selecting an encrypted profile.
   const [pendingUnlock, setPendingUnlock] = useState<ROSSetupProfile | null>(null);
   const [unlockPassword, setUnlockPassword] = useState('');
@@ -42,10 +49,28 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [unlockError, setUnlockError] = useState('');
   const [unlockBusy, setUnlockBusy] = useState(false);
 
+  const applyProfilesResponse = (res: ROSProfilesResponse) => {
+    const nextProfiles = res.profiles || [];
+    setProfiles(nextProfiles);
+    setWorkDirInfo({
+      work_dir: res.work_dir,
+      configured_work_dir: res.configured_work_dir,
+      display_work_dir: res.display_work_dir,
+      default_work_dir: res.default_work_dir,
+      profiles_file: res.profiles_file,
+      display_profiles_file: res.display_profiles_file,
+      is_custom_work_dir: res.is_custom_work_dir,
+    });
+    if (selectedName && !nextProfiles.some((p) => p.name === selectedName)) {
+      setSelectedName('');
+      setSavePassword('');
+    }
+  };
+
   const loadList = async () => {
     try {
       const res = await api.listROSProfiles();
-      setProfiles(res.profiles || []);
+      applyProfilesResponse(res);
     } catch {
       // Non-blocking on initial render
     }
@@ -81,7 +106,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
         password: encrypted ? savePassword : '',
         setup: cfg,
       });
-      setProfiles(res.profiles || []);
+      applyProfilesResponse(res);
       setSelectedName(name);
       setProfileName(name);
       const verb = isNew && selectedName ? '已另存为新档案' : isNew ? '已新建档案' : '已覆盖保存档案';
@@ -146,7 +171,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setBusy(true);
     try {
       const res = await api.deleteROSProfile(selectedName);
-      setProfiles(res.profiles || []);
+      applyProfilesResponse(res);
       onNotify('ok', `已删除档案「${selectedName}」`);
       setSelectedName('');
       setSavePassword('');
@@ -154,6 +179,35 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       onNotify('error', (err as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openWorkDirEditor = () => {
+    setWorkDirInput(workDirInfo?.configured_work_dir || workDirInfo?.display_work_dir || '');
+    setMigrateOnSwitch(false);
+    setEditingWorkDir((prev) => !prev);
+  };
+
+  const handleApplyWorkDir = async (targetDir: string, migrate = false) => {
+    setWorkDirBusy(true);
+    try {
+      const res = await api.setROSProfileWorkDir({
+        work_dir: targetDir.trim(),
+        migrate_existing: migrate,
+      });
+      applyProfilesResponse(res);
+      setEditingWorkDir(false);
+      setMigrateOnSwitch(false);
+      onNotify(
+        'ok',
+        res.is_custom_work_dir
+          ? `已切换档案工作目录至 ${res.display_work_dir}（共加载 ${(res.profiles || []).length} 个档案）`
+          : `已恢复默认工作目录 ${res.display_work_dir}（共加载 ${(res.profiles || []).length} 个档案）`,
+      );
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    } finally {
+      setWorkDirBusy(false);
     }
   };
 
@@ -176,24 +230,109 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <Bookmark className="h-4 w-4 text-sky-400" />
           <span className="font-medium text-slate-200">配置档案（多台路由器预设）</span>
-          <span className="text-[11px] text-slate-500">
-            保存在本机 <code className="text-slate-400">~/.local/state/gsctl/ros-profiles.json</code>
+          <span
+            className="text-[11px] text-slate-500"
+            title={workDirInfo?.profiles_file || '~/.local/state/gsctl/ros-profiles.json'}
+          >
+            保存在{' '}
+            <code className="text-slate-400">
+              {workDirInfo?.display_profiles_file || '~/.local/state/gsctl/ros-profiles.json'}
+            </code>
           </span>
+          {workDirInfo?.is_custom_work_dir && (
+            <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-300">
+              自定义目录
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onSaveToConf(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
-          title="将当前 ros-setup 字段写回默认或已导入的明文 .conf 文件（始终脱敏密码/Token，保留 portMapping 条目，先预览 Diff）"
-        >
-          <Save className="h-3.5 w-3.5" />
-          写回 .conf（脱敏，预览 Diff）
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openWorkDirEditor}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+            title="自定义 ros-profiles.json 所在的本地/云盘同步目录（设置保存在本机）"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+            工作目录
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSaveToConf(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+            title="将当前 ros-setup 字段写回默认或已导入的明文 .conf 文件（始终脱敏密码/Token，保留 portMapping 条目，先预览 Diff）"
+          >
+            <Save className="h-3.5 w-3.5" />
+            写回 .conf（脱敏，预览 Diff）
+          </button>
+        </div>
       </div>
+
+      {editingWorkDir && (
+        <div className="space-y-2.5 rounded-lg border border-slate-700/80 bg-slate-950/70 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-slate-200">
+              设置配置档案工作目录（<code className="text-slate-300">work dir</code>）
+            </div>
+            <span className="text-[11px] text-slate-500">
+              默认：<code className="text-slate-400">{workDirInfo?.default_work_dir || '~/.local/state/gsctl'}</code>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={workDirInput}
+              onChange={(e) => setWorkDirInput(e.target.value)}
+              placeholder="例如 ~/Dropbox/ros-setup 或 ~/Library/CloudStorage/Dropbox/ros-setup"
+              className="min-w-64 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={workDirBusy || !workDirInput.trim()}
+              onClick={() => void handleApplyWorkDir(workDirInput, migrateOnSwitch)}
+              className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              {workDirBusy ? '切换中...' : '应用目录'}
+            </button>
+            {workDirInfo?.is_custom_work_dir && (
+              <button
+                type="button"
+                disabled={workDirBusy}
+                onClick={() => void handleApplyWorkDir('', false)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                <RotateCcw className="h-3 w-3" />
+                恢复默认
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={workDirBusy}
+              onClick={() => setEditingWorkDir(false)}
+              className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            >
+              取消
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={migrateOnSwitch}
+                onChange={(e) => setMigrateOnSwitch(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
+              />
+              若新目录尚无 <code className="text-slate-300">ros-profiles.json</code>，将当前目录档案复制过去（已有则拒绝覆盖）
+            </label>
+            <span className="text-slate-500">
+              目录指针保存在本机 <code className="text-slate-400">settings.json</code>，跨设备可各自指向云盘路径
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-2 sm:grid-cols-[230px_1fr_auto]">
         <Select

@@ -466,12 +466,12 @@ func (a *App) handleROSSaveSetupConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleROSListProfiles(w http.ResponseWriter, r *http.Request) {
-	profiles, err := a.ROS.ListProfiles()
+	state, err := a.ROS.ProfileState()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+	writeJSON(w, http.StatusOK, state)
 }
 
 func (a *App) handleROSSaveProfile(w http.ResponseWriter, r *http.Request) {
@@ -480,12 +480,30 @@ func (a *App) handleROSSaveProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	profiles, err := a.ROS.SaveProfile(req)
+	if _, err := a.ROS.SaveProfile(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	state, err := a.ROS.ProfileState()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (a *App) handleROSSetProfileWorkDir(w http.ResponseWriter, r *http.Request) {
+	var req ros.SetProfileWorkDirRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	state, err := a.ROS.SetProfileWorkDir(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+	writeJSON(w, http.StatusOK, state)
 }
 
 func (a *App) handleROSUnlockProfile(w http.ResponseWriter, r *http.Request) {
@@ -511,12 +529,16 @@ func (a *App) handleROSUnlockProfile(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleROSDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	profiles, err := a.ROS.DeleteProfile(name)
-	if err != nil {
+	if _, err := a.ROS.DeleteProfile(name); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+	state, err := a.ROS.ProfileState()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
 }
 
 func (a *App) handleROSStartDrop(w http.ResponseWriter, r *http.Request) {

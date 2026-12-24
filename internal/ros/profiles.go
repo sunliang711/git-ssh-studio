@@ -40,6 +40,10 @@ type profileFilePayload struct {
 	Profiles []SetupProfile `json:"profiles"`
 }
 
+type localSettingsPayload struct {
+	ROSWorkDir string `json:"ros_work_dir,omitempty"`
+}
+
 func redactSetupSecrets(cfg SetupConfig) SetupConfig {
 	cfg.PPPoEPassword = ""
 	cfg.AdminUserPassword = ""
@@ -128,8 +132,180 @@ func decryptSetupConfig(entry SetupProfile, password string) (SetupConfig, error
 	return cfg, nil
 }
 
+func (s *Service) settingsFilePath() string {
+	return filepath.Join(s.Paths.StateDir, "settings.json")
+}
+
+func (s *Service) readLocalSettings() (localSettingsPayload, error) {
+	p := s.settingsFilePath()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return localSettingsPayload{}, nil
+		}
+		return localSettingsPayload{}, fmt.Errorf("读取本机设置 %s 失败: %w", p, err)
+	}
+	var payload localSettingsPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return localSettingsPayload{}, fmt.Errorf("解析本机设置 %s 失败: %w", p, err)
+	}
+	return payload, nil
+}
+
+func writeFileAtomic0600(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("保存文件失败: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) writeLocalSettings(payload localSettingsPayload) error {
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化本机设置失败: %w", err)
+	}
+	return writeFileAtomic0600(s.settingsFilePath(), append(data, '\n'))
+}
+
+func (s *Service) resolveWorkDir() (activeDir string, configured string, isCustom bool, err error) {
+	defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
+	settings, err := s.readLocalSettings()
+	if err != nil {
+		return "", "", false, err
+	}
+	configured = strings.TrimSpace(settings.ROSWorkDir)
+	if configured == "" {
+		return defaultDir, "", false, nil
+	}
+	expanded := filepath.Clean(s.Paths.ExpandHome(configured))
+	if !filepath.IsAbs(expanded) {
+		return "", "", false, fmt.Errorf("无效的工作目录配置 %q: 必须是绝对路径或以 ~/ 开头", configured)
+	}
+	return expanded, configured, true, nil
+}
+
 func (s *Service) profilesFilePath() string {
-	return s.Paths.ROSProfilesFile
+	activeDir, _, isCustom, err := s.resolveWorkDir()
+	if err != nil || !isCustom {
+		return s.Paths.ROSProfilesFile
+	}
+	return filepath.Join(activeDir, "ros-profiles.json")
+}
+
+func resolveSymlinkTarget(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return path
+	}
+	if realPath, err := filepath.EvalSymlinks(path); err == nil && realPath != "" {
+		return realPath
+	}
+	return path
+}
+
+// ProfileState returns saved profiles along with the active ros-setup work directory metadata.
+func (s *Service) ProfileState() (*ProfileListResult, error) {
+	activeDir, configured, isCustom, err := s.resolveWorkDir()
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := s.ListProfiles()
+	if err != nil {
+		return nil, err
+	}
+	defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
+	profilesFile := s.profilesFilePath()
+	return &ProfileListResult{
+		Profiles:            profiles,
+		WorkDir:             activeDir,
+		ConfiguredWorkDir:   configured,
+		DisplayWorkDir:      s.Paths.CollapseHome(activeDir),
+		DefaultWorkDir:      s.Paths.CollapseHome(defaultDir),
+		ProfilesFile:        profilesFile,
+		DisplayProfilesFile: s.Paths.CollapseHome(profilesFile),
+		IsCustomWorkDir:     isCustom,
+	}, nil
+}
+
+// SetProfileWorkDir switches the active ros-setup profile work directory (persisted locally in settings.json).
+func (s *Service) SetProfileWorkDir(req SetProfileWorkDirRequest) (*ProfileListResult, error) {
+	oldFile := s.profilesFilePath()
+	raw := strings.TrimSpace(req.WorkDir)
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return nil, fmt.Errorf("工作目录不能包含换行或空字符")
+	}
+
+	settings, err := s.readLocalSettings()
+	if err != nil {
+		return nil, err
+	}
+
+	if raw == "" {
+		defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
+		defaultFile := s.Paths.ROSProfilesFile
+		if req.MigrateExisting {
+			if err := migrateProfilesFile(oldFile, defaultFile); err != nil {
+				return nil, err
+			}
+		}
+		_ = defaultDir
+		settings.ROSWorkDir = ""
+		if err := s.writeLocalSettings(settings); err != nil {
+			return nil, err
+		}
+		return s.ProfileState()
+	}
+
+	expanded := filepath.Clean(s.Paths.ExpandHome(raw))
+	if !filepath.IsAbs(expanded) {
+		return nil, fmt.Errorf("工作目录必须是绝对路径或以 ~/ 开头: %q", raw)
+	}
+	if info, statErr := os.Stat(expanded); statErr == nil && !info.IsDir() {
+		return nil, fmt.Errorf("目标路径不是目录: %s", expanded)
+	}
+	if err := os.MkdirAll(expanded, 0o700); err != nil {
+		return nil, fmt.Errorf("创建工作目录 %s 失败: %w", expanded, err)
+	}
+
+	newFile := filepath.Join(expanded, "ros-profiles.json")
+	if req.MigrateExisting {
+		if err := migrateProfilesFile(oldFile, newFile); err != nil {
+			return nil, err
+		}
+	}
+
+	settings.ROSWorkDir = raw
+	if err := s.writeLocalSettings(settings); err != nil {
+		return nil, err
+	}
+	return s.ProfileState()
+}
+
+func migrateProfilesFile(srcFile, dstFile string) error {
+	if filepath.Clean(srcFile) == filepath.Clean(dstFile) {
+		return nil
+	}
+	data, err := os.ReadFile(srcFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("读取当前档案文件失败: %w", err)
+	}
+	if _, err := os.Stat(dstFile); err == nil {
+		return fmt.Errorf("目标目录已存在 ros-profiles.json，未执行覆盖；如需直接使用目标目录档案，请取消勾选「迁移当前档案」")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("检查目标档案文件失败: %w", err)
+	}
+	return writeFileAtomic0600(dstFile, data)
 }
 
 // ListProfiles returns all saved ros-setup profiles sorted by name.
@@ -299,22 +475,10 @@ func (s *Service) DeleteProfile(name string) ([]SetupProfile, error) {
 }
 
 func (s *Service) writeProfiles(profiles []SetupProfile) error {
-	p := s.profilesFilePath()
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return fmt.Errorf("创建档案目录失败: %w", err)
-	}
+	p := resolveSymlinkTarget(s.profilesFilePath())
 	data, err := json.MarshalIndent(profileFilePayload{Profiles: profiles}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("序列化档案失败: %w", err)
 	}
-	data = append(data, '\n')
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("写入档案临时文件失败: %w", err)
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("保存档案失败: %w", err)
-	}
-	return nil
+	return writeFileAtomic0600(p, append(data, '\n'))
 }

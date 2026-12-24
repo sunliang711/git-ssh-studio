@@ -193,4 +193,20 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 	if recBadClean.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid known_hosts path, got %d", recBadClean.Code)
 	}
+
+	// 7. ROS profiles & work_dir endpoints.
+	workDirPayload, _ := json.Marshal(map[string]any{
+		"work_dir": "~/Dropbox/ros-profiles-test",
+	})
+	reqWorkDir := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/profiles/work-dir", bytes.NewReader(workDirPayload))
+	reqWorkDir.Header.Set("Origin", "http://127.0.0.1:17890")
+	recWorkDir := httptest.NewRecorder()
+	h.ServeHTTP(recWorkDir, reqWorkDir)
+	if recWorkDir.Code != http.StatusOK {
+		t.Fatalf("POST /api/ros/profiles/work-dir failed: %d %s", recWorkDir.Code, recWorkDir.Body.String())
+	}
+	if !bytes.Contains(recWorkDir.Body.Bytes(), []byte(`"is_custom_work_dir":true`)) ||
+		!bytes.Contains(recWorkDir.Body.Bytes(), []byte(`"display_work_dir":"~/Dropbox/ros-profiles-test"`)) {
+		t.Fatalf("unexpected work-dir response: %s", recWorkDir.Body.String())
+	}
 }

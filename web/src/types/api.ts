@@ -546,6 +546,17 @@ export interface ROSSetupProfile {
   setup?: ROSSetupConfig;
 }
 
+export interface ROSProfilesResponse {
+  profiles: ROSSetupProfile[];
+  work_dir: string;
+  configured_work_dir?: string;
+  display_work_dir: string;
+  default_work_dir: string;
+  profiles_file: string;
+  display_profiles_file: string;
+  is_custom_work_dir: boolean;
+}
+
 export interface ROSDropURL {
   interface: string;
   ip: string;

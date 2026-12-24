@@ -192,3 +192,127 @@ func TestProfileLegacyUnencryptedCompatibility(t *testing.T) {
 		t.Fatalf("unexpected legacy profile: %+v", list)
 	}
 }
+
+func TestProfileWorkDirAndMigration(t *testing.T) {
+	svc := newTestROSService(t)
+
+	// 1. Default state points to ~/.local/state/gsctl.
+	initial, err := svc.ProfileState()
+	if err != nil {
+		t.Fatalf("ProfileState failed: %v", err)
+	}
+	if initial.IsCustomWorkDir || initial.DisplayWorkDir != "~/.local/state/gsctl" {
+		t.Fatalf("unexpected default work dir state: %+v", initial)
+	}
+
+	// Save a profile in default dir first.
+	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
+		Name:  "default-box",
+		Setup: SetupConfig{Subnet: "10.1.1.0/24"},
+	}); err != nil {
+		t.Fatalf("SaveProfile in default dir failed: %v", err)
+	}
+
+	// 2. Switch to custom ~/Dropbox/ros-setup with MigrateExisting=true.
+	switched, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
+		WorkDir:         "~/Dropbox/ros-setup",
+		MigrateExisting: true,
+	})
+	if err != nil {
+		t.Fatalf("SetProfileWorkDir migrate failed: %v", err)
+	}
+	if !switched.IsCustomWorkDir || switched.DisplayWorkDir != "~/Dropbox/ros-setup" {
+		t.Fatalf("unexpected switched work dir state: %+v", switched)
+	}
+	if len(switched.Profiles) != 1 || switched.Profiles[0].Name != "default-box" {
+		t.Fatalf("expected migrated profile in custom dir, got %+v", switched.Profiles)
+	}
+
+	customFile := filepath.Join(svc.Paths.HomeDir, "Dropbox", "ros-setup", "ros-profiles.json")
+	if _, err := os.Stat(customFile); err != nil {
+		t.Fatalf("expected custom profiles file %s: %v", customFile, err)
+	}
+
+	// Save a new profile into custom dir only.
+	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
+		Name:  "dropbox-box",
+		Setup: SetupConfig{Subnet: "10.2.0.0/16"},
+	}); err != nil {
+		t.Fatalf("SaveProfile in custom dir failed: %v", err)
+	}
+
+	// 3. Resetting back to default loads default dir profiles (without dropbox-box).
+	restored, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: ""})
+	if err != nil {
+		t.Fatalf("reset work dir failed: %v", err)
+	}
+	if restored.IsCustomWorkDir {
+		t.Fatalf("expected IsCustomWorkDir=false after reset")
+	}
+	if len(restored.Profiles) != 1 || restored.Profiles[0].Name != "default-box" {
+		t.Fatalf("expected default dir to keep only default-box, got %+v", restored.Profiles)
+	}
+
+	// 4. Attempting MigrateExisting=true onto a dir that already has ros-profiles.json refuses overwrite.
+	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
+		WorkDir:         "~/Dropbox/ros-setup",
+		MigrateExisting: true,
+	}); err == nil {
+		t.Fatal("expected error refusing to overwrite existing ros-profiles.json in target dir")
+	}
+
+	// Switching without MigrateExisting loads existing profiles from target dir.
+	reloaded, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
+		WorkDir:         "~/Dropbox/ros-setup",
+		MigrateExisting: false,
+	})
+	if err != nil {
+		t.Fatalf("switch without migrate failed: %v", err)
+	}
+	if len(reloaded.Profiles) != 2 {
+		t.Fatalf("expected 2 profiles from Dropbox dir, got %d", len(reloaded.Profiles))
+	}
+
+	// 5. Reject invalid relative or non-dir paths.
+	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: "relative/path"}); err == nil {
+		t.Fatal("expected error for relative work dir")
+	}
+	notDir := filepath.Join(svc.Paths.HomeDir, "regular-file")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: notDir}); err == nil {
+		t.Fatal("expected error when work dir is a regular file")
+	}
+
+	// 6. Symlink preservation when ros-profiles.json is symlinked.
+	symDir := filepath.Join(svc.Paths.HomeDir, "sym-work")
+	realTarget := filepath.Join(svc.Paths.HomeDir, "real-profiles.json")
+	if err := os.MkdirAll(symDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(realTarget, []byte(`{"profiles":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	symLink := filepath.Join(symDir, "ros-profiles.json")
+	if err := os.Symlink(realTarget, symLink); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: symDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
+		Name:  "sym-box",
+		Setup: SetupConfig{Subnet: "10.3.0.0/24"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	linfo, err := os.Lstat(symLink)
+	if err != nil || linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected symlink %s to be preserved, got %v (err=%v)", symLink, linfo, err)
+	}
+	rawReal, err := os.ReadFile(realTarget)
+	if err != nil || !strings.Contains(string(rawReal), "sym-box") {
+		t.Fatalf("expected real target %s to receive updated profile, got: %s", realTarget, string(rawReal))
+	}
+}

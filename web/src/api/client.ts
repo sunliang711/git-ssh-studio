@@ -10,6 +10,7 @@ import type {
   ROSOneTimeDropStatus,
   ROSPortMappingConfig,
   ROSPortMappingResult,
+  ROSProfilesResponse,
   ROSSetupConfig,
   ROSSetupProfile,
   ROSSetupResult,
@@ -212,13 +213,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  listROSProfiles: () => request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles'),
+  listROSProfiles: () => request<ROSProfilesResponse>('/api/ros/profiles'),
   saveROSProfile: (payload: {
     name: string;
     password?: string;
     setup: ROSSetupConfig;
   }) =>
-    request<{ profiles: ROSSetupProfile[] }>('/api/ros/profiles', {
+    request<ROSProfilesResponse>('/api/ros/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  setROSProfileWorkDir: (payload: { work_dir: string; migrate_existing?: boolean }) =>
+    request<ROSProfilesResponse>('/api/ros/profiles/work-dir', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -228,7 +234,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteROSProfile: (name: string) =>
-    request<{ profiles: ROSSetupProfile[] }>(
+    request<ROSProfilesResponse>(
       `/api/ros/profiles/${encodeURIComponent(name)}`,
       { method: 'DELETE' },
     ),
