@@ -414,7 +414,6 @@ export interface ROSSetupConfig {
   ssh_known_hosts_validation?: boolean;
 
   enable_firewall?: boolean;
-  lan_list_name?: string;
   enable_ddns?: boolean;
   enable_upnp_drop?: boolean;
 

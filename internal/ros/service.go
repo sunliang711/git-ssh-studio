@@ -220,7 +220,6 @@ func MergeSetupConfig(base, over SetupConfig) SetupConfig {
 		SSHHostKeyType:          pickStr(over.SSHHostKeyType, base.SSHHostKeyType),
 		SSHKnownHostsValidation: pickBoolPtr(over.SSHKnownHostsValidation, base.SSHKnownHostsValidation),
 		EnableFirewall:          pickBoolPtr(over.EnableFirewall, base.EnableFirewall),
-		LanListName:             pickStr(over.LanListName, base.LanListName),
 		EnableDDNS:              pickBoolPtr(over.EnableDDNS, base.EnableDDNS),
 		EnableUPnPDrop:          pickBoolPtr(over.EnableUPnPDrop, base.EnableUPnPDrop),
 		EnableUPnP:              over.EnableUPnP || base.EnableUPnP,

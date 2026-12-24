@@ -148,10 +148,9 @@ type SetupConfig struct {
 	SSHKnownHostsValidation *bool  `json:"ssh_known_hosts_validation,omitempty"`
 
 	// 高级 · IPv4 基础防火墙 & IP Cloud DDNS
-	EnableFirewall *bool  `json:"enable_firewall,omitempty"`
-	LanListName    string `json:"lan_list_name,omitempty"`
-	EnableDDNS     *bool  `json:"enable_ddns,omitempty"`
-	EnableUPnPDrop *bool  `json:"enable_upnp_drop,omitempty"`
+	EnableFirewall *bool `json:"enable_firewall,omitempty"`
+	EnableDDNS     *bool `json:"enable_ddns,omitempty"`
+	EnableUPnPDrop *bool `json:"enable_upnp_drop,omitempty"`
 
 	// 高级 · UPnP 开关与白名单
 	EnableUPnP          bool   `json:"enable_upnp,omitempty"`

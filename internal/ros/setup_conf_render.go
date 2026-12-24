@@ -89,7 +89,6 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"sshKnownHostsValidation", boolStr(BoolOr(cfg.SSHKnownHostsValidation, false)), cfg.SSHKnownHostsValidation != nil},
 
 		{"enableFirewall", boolStr(BoolOr(cfg.EnableFirewall, true)), true},
-		{"lanListName", cfg.LanListName, true},
 		{"enableDDNS", boolStr(BoolOr(cfg.EnableDDNS, true)), true},
 		{"enableUPnPDrop", boolStr(BoolOr(cfg.EnableUPnPDrop, true)), true},
 

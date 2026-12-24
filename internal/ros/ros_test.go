@@ -541,7 +541,6 @@ wwwLanOnly=true
 		t.Fatalf("firewall cleanup snippet failed: %v", err)
 	}
 	for _, want := range []string{
-		`/ip firewall address-list remove [find list="lan"]`,
 		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
 		`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]`,
 		`/ip upnp interfaces remove [find]`,
@@ -563,12 +562,19 @@ wwwLanOnly=true
 	if strings.Contains(fwClean.Script, `port from lan`) {
 		t.Fatalf("firewall snippet should skip redundant LAN-only port rules:\n%s", fwClean.Script)
 	}
+	if strings.Contains(fwClean.Script, `list="lan"`) || strings.Contains(fwClean.Script, `list=lan`) {
+		t.Fatalf("firewall snippet should not emit unused lan address-list:\n%s", fwClean.Script)
+	}
 	// UPnP list population must appear before reject upnp input rule, and firewall accept before /ip service set.
 	if strings.Index(fwClean.Script, `list=upnplist`) > strings.Index(fwClean.Script, `comment="reject upnp"`) {
 		t.Fatalf("upnplist should be populated before reject upnp rule:\n%s", fwClean.Script)
 	}
 	if strings.Index(fwClean.Script, `comment="allow ssh port"`) > strings.Index(fwClean.Script, `/ip service set ssh port=20000`) {
 		t.Fatalf("firewall allow ssh rule must precede /ip service set ssh:\n%s", fwClean.Script)
+	}
+	// Legacy .conf files containing deprecated lanListName still parse cleanly in strict mode.
+	if _, err := ParseConfig("lanListName=local\nsubnet=10.1.0.0/24\n", true); err != nil {
+		t.Fatalf("legacy lanListName should be accepted by ParseConfig: %v", err)
 	}
 }
 

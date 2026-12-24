@@ -239,15 +239,11 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleFirewall:
-		netCalc, err := CalculateNetwork(cfg.Subnet)
-		if err != nil {
-			return nil, err
-		}
 		listsBlock, err := buildInterfaceListsBlock(cfg, true, true)
 		if err != nil {
 			return nil, err
 		}
-		secBlock, err := buildSecurityAndFirewallBlock(cfg, netCalc, securityFirewallOpts{
+		secBlock, err := buildSecurityAndFirewallBlock(cfg, securityFirewallOpts{
 			includeUPnP:        true,
 			includeIPv6Sync:    true,
 			includeL2Hardening: true,
@@ -263,7 +259,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 
 		warnings := []string{
 			"已按「清理旧规则 → UPnP/白名单 → IPv4 input/forward 与 FastTrack → /ip service 端口」与全量脚本完全一致的顺序整块生成。",
-			"清理仅匹配本工具规则的 comment 与地址列表（lan/mgmt_whitelist/upnplist），不会删除您手工添加的其它防火墙规则；若有手工规则请确保排在 drop other traffic 之前。",
+			"清理仅匹配本工具规则的 comment 与地址列表（mgmt_whitelist/upnplist），不会删除您手工添加的其它防火墙规则；若有手工规则请确保排在 drop other traffic 之前。",
 		}
 		if wl, wlErr := parseMgmtWhitelist(cfg.MgmtWhitelist); wlErr == nil && wl.hasEntries() {
 			if wl.hasV4() {
@@ -286,7 +282,6 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			Title:    "服务、防火墙与加速（整块重建）",
 			Script:   strings.TrimSpace(b.String()) + "\n",
 			Warnings: warnings,
-			Network:  &netCalc,
 		}, nil
 
 	case ModuleFastTrack:
@@ -1119,22 +1114,16 @@ func buildCloudDDNSBlock() string {
 	return "/ip cloud set ddns-enabled=yes ddns-update-interval=2m update-time=yes\n"
 }
 
-func buildSecurityAndFirewallBlock(cfg SetupConfig, netCalc NetworkCalc, opts securityFirewallOpts) (string, error) {
+func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (string, error) {
 	enableFW := BoolOr(cfg.EnableFirewall, true)
 	enableFT := BoolOr(cfg.EnableFastTrack, true)
 	enableSvcs := BoolOr(cfg.EnableServices, true)
-
-	qLanList, err := QuoteROS(cfg.LanListName)
-	if err != nil {
-		return "", err
-	}
 
 	var b strings.Builder
 
 	// 1. Always clean existing managed firewall rules & address lists first so full setup
 	// and standalone snippet share one idempotent whole-block path.
 	if enableFW {
-		fmt.Fprintf(&b, "/ip firewall address-list remove [find list=%s]\n", qLanList)
 		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
 	} else if enableSvcs {
@@ -1156,7 +1145,6 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, netCalc NetworkCalc, opts se
 
 	// 3. IPv4 input chain (accepts LAN traffic first, then WAN service rules & drop tail).
 	if enableFW {
-		fmt.Fprintf(&b, "/ip firewall address-list add address=%s-%s list=%s\n", netCalc.HostMin, netCalc.HostMax, qLanList)
 		b.WriteString(`/ip firewall filter add action=accept chain=input comment="established related" connection-state=established,related` + "\n")
 		b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop invalid" connection-state=invalid` + "\n")
 		b.WriteString(`/ip firewall filter add action=drop chain=input comment="drop blacklist" src-address-list=blacklist` + "\n")

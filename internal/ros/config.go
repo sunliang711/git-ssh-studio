@@ -424,7 +424,7 @@ func setSetupField(cfg *SetupConfig, key, val string) error {
 		}
 		cfg.EnableFirewall = BoolPtr(b)
 	case "lanListName":
-		cfg.LanListName = val
+		// Deprecated: kept for backward-compatible parsing of legacy .conf files; no longer generated.
 	case "enableDDNS":
 		b, err := parseConfigBool(key, val)
 		if err != nil {

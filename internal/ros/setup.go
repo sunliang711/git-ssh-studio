@@ -77,7 +77,6 @@ sshStrongCrypto=true
 
 # --- 高级 · 基础防火墙与 DDNS ---
 enableFirewall=true
-lanListName=lan
 enableDDNS=true
 enableUPnPDrop=true
 
@@ -332,7 +331,6 @@ func WithSetupDefaults(cfg SetupConfig) SetupConfig {
 	if cfg.EnableFirewall == nil {
 		cfg.EnableFirewall = BoolPtr(true)
 	}
-	cfg.LanListName = def(cfg.LanListName, "lan")
 	if cfg.EnableDDNS == nil {
 		cfg.EnableDDNS = BoolPtr(true)
 	}
@@ -603,7 +601,7 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	enableFT := BoolOr(cfg.EnableFastTrack, true)
 	enableSvcs := BoolOr(cfg.EnableServices, true)
 	if enableFW || enableFT || enableSvcs {
-		secBlock, err := buildSecurityAndFirewallBlock(cfg, netCalc, securityFirewallOpts{
+		secBlock, err := buildSecurityAndFirewallBlock(cfg, securityFirewallOpts{
 			includeUPnP:        false,
 			includeIPv6Sync:    false,
 			includeL2Hardening: false,

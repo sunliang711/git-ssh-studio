@@ -68,7 +68,7 @@ export const SecurityFirewallFields: React.FC<SecurityFirewallFieldsProps> = ({
           </StatusBadge>
         </div>
 
-        {enableFirewall && <FirewallFields cfg={cfg} onChange={onChange} snippetMode={snippetMode} />}
+        {enableFirewall && <FirewallFields cfg={cfg} onChange={onChange} />}
 
         <div className="rounded-lg border border-slate-800/80 bg-slate-900/50 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">

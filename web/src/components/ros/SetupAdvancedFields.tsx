@@ -376,36 +376,9 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   );
 };
 
-export const FirewallFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode }) => {
+export const FirewallFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="text-xs text-slate-300">内网地址列表名 (address-list)</label>
-          <input
-            value={cfg.lan_list_name || 'lan'}
-            onChange={(e) => onChange({ lan_list_name: e.target.value })}
-            onBlur={() => trimConfigField(cfg, 'lan_list_name', onChange)}
-            placeholder="lan"
-            className={inputCls}
-          />
-          <p className="mt-1 text-[11px] text-slate-500">
-            按当前网段 ({cfg.subnet}) 自动写入该列表（例如 shros 上常用 local，默认 lan）
-          </p>
-        </div>
-        {snippetMode && (
-          <div>
-            <label className="text-xs text-slate-300">用于计算 LAN 范围的内网网段</label>
-            <input
-              value={cfg.subnet}
-              onChange={(e) => onChange({ subnet: e.target.value })}
-              placeholder="10.1.0.0/24"
-              className={inputCls}
-            />
-          </div>
-        )}
-      </div>
-
       <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
         <input
           type="checkbox"

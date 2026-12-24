@@ -154,7 +154,6 @@ const FIELD_META: readonly FieldDiffMeta[] = [
 
   // 防火墙与加速
   { key: 'enable_firewall', group: '防火墙与加速', label: 'IPv4 基础防火墙', kind: 'bool' },
-  { key: 'lan_list_name', group: '防火墙与加速', label: '内网地址列表名' },
   { key: 'enable_ddns', group: '防火墙与加速', label: 'IP Cloud DDNS', kind: 'bool' },
   { key: 'enable_upnp_drop', group: '防火墙与加速', label: '限制非白名单 UPnP', kind: 'bool' },
   { key: 'enable_fasttrack', group: '防火墙与加速', label: 'FastTrack 转发加速', kind: 'bool' },

@@ -83,7 +83,6 @@ export const defaultSetupConfig: ROSSetupConfig = {
   ssh_known_hosts_validation: undefined,
 
   enable_firewall: true,
-  lan_list_name: 'lan',
   enable_ddns: true,
   enable_upnp_drop: true,
 
@@ -168,6 +167,8 @@ export function normalizeSetupConfig(incoming?: Partial<ROSSetupConfig> | null):
     ...defaultSetupConfig,
     ...(incoming || {}),
   };
+  // Strip deprecated legacy field so old profiles remain clean and diff-free.
+  delete (merged as unknown as Record<string, unknown>).lan_list_name;
   if (incoming && incoming.enable_email === undefined) {
     merged.enable_email = Boolean(
       merged.email_user?.trim() && merged.email_password && merged.email_host?.trim(),
@@ -440,7 +441,6 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     '',
     '# --- 高级 · 基础防火墙与 DDNS ---',
     `enableFirewall=${cfg.enable_firewall !== false}`,
-    `lanListName=${cfg.lan_list_name || 'lan'}`,
     `enableDDNS=${cfg.enable_ddns !== false}`,
     `enableUPnPDrop=${cfg.enable_upnp_drop !== false}`,
     '',
