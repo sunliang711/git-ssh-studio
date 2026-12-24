@@ -2,6 +2,7 @@ package sshcfg
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -156,6 +157,99 @@ func renderBlockLines(kind string, aliases []string, opts []HostOption) []string
 		out = append(out, fmt.Sprintf("    %s %s", k, v))
 	}
 	return out
+}
+
+// mergeBlockOptions applies opts to an existing block while keeping its comments, order, key spelling
+// and indentation. Repeated keys such as IdentityFile keep the order given in opts.
+func mergeBlockOptions(rawLines []string, opts []HostOption) []string {
+	want := make(map[string][]string)
+	for _, o := range opts {
+		if k, v := strings.ToLower(strings.TrimSpace(o.Key)), strings.TrimSpace(o.Value); k != "" && v != "" {
+			want[k] = append(want[k], v)
+		}
+	}
+	inFile := make(map[string]int)
+	indent := ""
+	for _, line := range rawLines[1:] {
+		if opt, ok := parseDirective(strings.TrimSpace(line)); ok {
+			inFile[strings.ToLower(opt.Key)]++
+			if indent == "" {
+				indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			}
+		}
+	}
+	if indent == "" {
+		indent = "    "
+	}
+
+	out := []string{rawLines[0]}
+	used := make(map[string]int)
+	for _, line := range rawLines[1:] {
+		opt, ok := parseDirective(strings.TrimSpace(line))
+		if !ok {
+			out = append(out, line)
+			continue
+		}
+		key := strings.ToLower(opt.Key)
+		left := want[key][used[key]:]
+		extra := inFile[key] > len(left)
+		inFile[key]--
+		if len(left) == 0 || (left[0] != opt.Value && extra) {
+			continue
+		}
+		if left[0] != opt.Value {
+			line = indent + opt.Key + " " + left[0]
+		}
+		used[key]++
+		out = append(out, line)
+	}
+
+	seen := make(map[string]int)
+	for _, o := range opts {
+		key, val := strings.ToLower(strings.TrimSpace(o.Key)), strings.TrimSpace(o.Value)
+		if key == "" || val == "" {
+			continue
+		}
+		seen[key]++
+		if seen[key] <= used[key] {
+			continue
+		}
+		// Next to the same key if there is one, otherwise after the last option.
+		at, sameKey := 0, false
+		for i, line := range out[1:] {
+			opt, ok := parseDirective(strings.TrimSpace(line))
+			if !ok {
+				continue
+			}
+			same := strings.EqualFold(opt.Key, key)
+			if same || !sameKey {
+				at = i + 1
+			}
+			sameKey = sameKey || same
+		}
+		out = slices.Insert(out, at+1, indent+strings.TrimSpace(o.Key)+" "+val)
+	}
+	return out
+}
+
+// splitBanner separates a group banner (divider lines and the group name) from the comments that
+// describe the host itself.
+func splitBanner(comments []string) (banner, own []string) {
+	end := 0
+	for i, c := range comments {
+		if !isSectionDivider(strings.TrimSpace(c)) {
+			continue
+		}
+		end = i + 1
+		if end < len(comments) && strings.HasPrefix(strings.TrimSpace(comments[end]), "#") {
+			end++
+		}
+	}
+	own = comments[end:]
+	for len(own) > 0 && strings.TrimSpace(own[0]) == "" {
+		own = own[1:]
+	}
+	return comments[:end], own
 }
 
 func renderSSHDoc(doc parsedDoc) string {

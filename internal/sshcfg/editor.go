@@ -24,7 +24,8 @@ type Editor struct {
 type UpsertHostRequest struct {
 	OriginalAlias string       `json:"original_alias,omitempty"`
 	OriginalFile  string       `json:"original_file,omitempty"`
-	TargetFile    string       `json:"target_file"` // e.g. ~/.ssh/config.local or shared.conf
+	OriginalIndex *int         `json:"original_index,omitempty"` // HostEntry.Index; tells same-named blocks apart
+	TargetFile    string       `json:"target_file"`              // e.g. ~/.ssh/config.local or shared.conf
 	Aliases       []string     `json:"aliases"`
 	Group         string       `json:"group,omitempty"`
 	Options       []HostOption `json:"options"`
@@ -35,6 +36,7 @@ type UpsertHostRequest struct {
 type DeleteHostRequest struct {
 	File   string `json:"file"`
 	Alias  string `json:"alias"`
+	Index  *int   `json:"index,omitempty"`
 	DryRun bool   `json:"dry_run"`
 }
 
@@ -43,6 +45,7 @@ type MoveHostRequest struct {
 	FromFile string `json:"from_file"`
 	ToFile   string `json:"to_file"`
 	Alias    string `json:"alias"`
+	Index    *int   `json:"index,omitempty"`
 	Group    string `json:"group,omitempty"`
 	DryRun   bool   `json:"dry_run"`
 }
@@ -78,69 +81,142 @@ func (e *Editor) UpsertHost(req UpsertHostRequest) (*EditResult, error) {
 		cleanAliases = append(cleanAliases, a)
 	}
 
-	// If moving across files at edit time, delegate cleanly to remove+insert.
-	var changes []safefs.FileChange
-	if req.OriginalFile != "" && req.OriginalAlias != "" && filepath.Clean(e.Paths.ExpandHome(req.OriginalFile)) != targetFile {
-		origFile := e.resolveWritableTarget(req.OriginalFile)
-		if origFile == "" {
-			return nil, errors.New("原配置文件不在可写层级内")
+	doc, err := e.loadDoc(targetFile)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.OriginalAlias == "" {
+		if err := e.checkAliasesFree(doc, -1, cleanAliases, targetFile); err != nil {
+			return nil, err
 		}
-		origContent, err := readOrEmpty(origFile)
+		lines := renderBlockLines("host", cleanAliases, req.Options)
+		doc = insertBlockIntoGroup(doc, parsedBlock{
+			kind:       "host",
+			headerLine: lines[0],
+			aliases:    cleanAliases,
+			group:      strings.TrimSpace(req.Group),
+			rawLines:   lines,
+			options:    req.Options,
+		})
+		chg, err := e.buildDocChange(targetFile, doc)
 		if err != nil {
 			return nil, err
 		}
-		docOrig := parseSSHConfig(origContent)
-		docOrig, _ = removeBlockByAlias(docOrig, req.OriginalAlias)
-		cOrig, err := e.SafeFS.BuildChange(origFile, e.Paths.CollapseHome(origFile), renderSSHDoc(docOrig), fileModeForSSH(origFile, e.Paths))
+		return e.commit("新增 SSH 主机 "+cleanAliases[0], []safefs.FileChange{chg}, req.DryRun)
+	}
+
+	sourceFile := targetFile
+	sourceDoc := doc
+	if req.OriginalFile != "" {
+		if sourceFile = e.resolveWritableTarget(req.OriginalFile); sourceFile == "" {
+			return nil, errors.New("原配置文件不在可写层级内")
+		}
+	}
+	sameFile := sourceFile == targetFile
+	if !sameFile {
+		if sourceDoc, err = e.loadDoc(sourceFile); err != nil {
+			return nil, err
+		}
+	}
+	idx, err := e.findBlock(sourceDoc, req.OriginalAlias, req.OriginalIndex, sourceFile)
+	if err != nil {
+		return nil, err
+	}
+
+	block := sourceDoc.blocks[idx]
+	if block.kind == "host" {
+		added, self := cleanAliases, -1
+		if sameFile {
+			self = idx
+			added = slices.DeleteFunc(slices.Clone(cleanAliases), func(a string) bool { return blockHasAlias(block, a) })
+		}
+		if err := e.checkAliasesFree(doc, self, added, targetFile); err != nil {
+			return nil, err
+		}
+	}
+	block.rawLines = mergeBlockOptions(block.rawLines, req.Options)
+	block.options = req.Options
+	// A Match header is a condition, not a list of names, so only its options are editable here.
+	if block.kind == "host" && !slices.Equal(block.aliases, cleanAliases) {
+		block.aliases = cleanAliases
+		block.headerLine = "Host " + strings.Join(cleanAliases, " ")
+		block.rawLines[0] = block.headerLine
+	}
+
+	summary := "更新 SSH 主机 " + strings.TrimSpace(strings.TrimPrefix(block.headerLine, "Host "))
+	group := strings.TrimSpace(req.Group)
+	if sameFile && strings.EqualFold(group, block.group) {
+		doc.blocks[idx] = block
+		chg, err := e.buildDocChange(targetFile, doc)
+		if err != nil {
+			return nil, err
+		}
+		return e.commit(summary, []safefs.FileChange{chg}, req.DryRun)
+	}
+
+	_, block.leadingComments = splitBanner(block.leadingComments)
+	block.group = group
+	sourceDoc = removeBlockAt(sourceDoc, idx)
+	var changes []safefs.FileChange
+	if sameFile {
+		doc = sourceDoc
+	} else {
+		cOrig, err := e.buildDocChange(sourceFile, sourceDoc)
 		if err != nil {
 			return nil, err
 		}
 		changes = append(changes, cOrig)
 	}
-
-	targetOrig, err := readOrEmpty(targetFile)
+	cTarget, err := e.buildDocChange(targetFile, insertBlockIntoGroup(doc, block))
 	if err != nil {
 		return nil, err
 	}
-	doc := parseSSHConfig(targetOrig)
-	newLines := renderBlockLines("host", cleanAliases, req.Options)
-	newBlock := parsedBlock{
-		kind:       "host",
-		headerLine: newLines[0],
-		aliases:    cleanAliases,
-		group:      strings.TrimSpace(req.Group),
-		rawLines:   newLines,
-		options:    req.Options,
-	}
+	return e.commit(summary, append(changes, cTarget), req.DryRun)
+}
 
-	matchAlias := req.OriginalAlias
-	if matchAlias == "" || (req.OriginalFile != "" && filepath.Clean(e.Paths.ExpandHome(req.OriginalFile)) != targetFile) {
-		matchAlias = cleanAliases[0]
+func (e *Editor) loadDoc(file string) (parsedDoc, error) {
+	content, err := readOrEmpty(file)
+	if err != nil {
+		return parsedDoc{}, err
 	}
+	return parseSSHConfig(content), nil
+}
 
-	replaced := false
-	for i := range doc.blocks {
-		if blockHasAlias(doc.blocks[i], matchAlias) {
-			newBlock.leadingComments = doc.blocks[i].leadingComments
-			if newBlock.group == "" {
-				newBlock.group = doc.blocks[i].group
+func (e *Editor) buildDocChange(file string, doc parsedDoc) (safefs.FileChange, error) {
+	return e.SafeFS.BuildChange(file, e.Paths.CollapseHome(file), renderSSHDoc(doc), fileModeForSSH(file, e.Paths))
+}
+
+// findBlock locates the block to change. With an index, the block at that position must still carry
+// the alias; otherwise the file changed since the caller read it.
+func (e *Editor) findBlock(doc parsedDoc, alias string, index *int, file string) (int, error) {
+	if index != nil {
+		if *index >= 0 && *index < len(doc.blocks) && blockHasAlias(doc.blocks[*index], alias) {
+			return *index, nil
+		}
+		return -1, fmt.Errorf("%s 已经被改过，请刷新页面后重试", e.Paths.CollapseHome(file))
+	}
+	idx := slices.IndexFunc(doc.blocks, func(b parsedBlock) bool { return blockHasAlias(b, alias) })
+	if idx < 0 {
+		return -1, fmt.Errorf("未在 %s 中找到主机 %s", e.Paths.CollapseHome(file), alias)
+	}
+	return idx, nil
+}
+
+// checkAliasesFree rejects names already used by another Host block in the same file, because only
+// the first of two same-named blocks would take full effect. self is the block being edited, or -1.
+func (e *Editor) checkAliasesFree(doc parsedDoc, self int, aliases []string, file string) error {
+	for i, b := range doc.blocks {
+		if i == self || b.kind != "host" {
+			continue
+		}
+		for _, a := range aliases {
+			if blockHasAlias(b, a) {
+				return fmt.Errorf("%s 里已经有叫 %s 的主机", e.Paths.CollapseHome(file), a)
 			}
-			doc.blocks[i] = newBlock
-			replaced = true
-			break
 		}
 	}
-	if !replaced {
-		doc = insertBlockIntoGroup(doc, newBlock)
-	}
-
-	cTarget, err := e.SafeFS.BuildChange(targetFile, e.Paths.CollapseHome(targetFile), renderSSHDoc(doc), fileModeForSSH(targetFile, e.Paths))
-	if err != nil {
-		return nil, err
-	}
-	changes = append(changes, cTarget)
-
-	return e.commit("更新 SSH 主机 "+cleanAliases[0], changes, req.DryRun)
+	return nil
 }
 
 // DeleteHost deletes a Host block from a target layer file.
@@ -149,16 +225,15 @@ func (e *Editor) DeleteHost(req DeleteHostRequest) (*EditResult, error) {
 	if targetFile == "" {
 		return nil, errors.New("目标配置文件不在可写层级内")
 	}
-	orig, err := readOrEmpty(targetFile)
+	doc, err := e.loadDoc(targetFile)
 	if err != nil {
 		return nil, err
 	}
-	doc := parseSSHConfig(orig)
-	doc, removed := removeBlockByAlias(doc, req.Alias)
-	if !removed {
-		return nil, fmt.Errorf("未在 %s 中找到主机 %s", e.Paths.CollapseHome(targetFile), req.Alias)
+	idx, err := e.findBlock(doc, req.Alias, req.Index, targetFile)
+	if err != nil {
+		return nil, err
 	}
-	chg, err := e.SafeFS.BuildChange(targetFile, e.Paths.CollapseHome(targetFile), renderSSHDoc(doc), fileModeForSSH(targetFile, e.Paths))
+	chg, err := e.buildDocChange(targetFile, removeBlockAt(doc, idx))
 	if err != nil {
 		return nil, err
 	}
@@ -175,41 +250,34 @@ func (e *Editor) MoveHost(req MoveHostRequest) (*EditResult, error) {
 	if fromFile == toFile {
 		return nil, errors.New("源文件和目标文件相同")
 	}
-	fromOrig, err := readOrEmpty(fromFile)
+	fromDoc, err := e.loadDoc(fromFile)
 	if err != nil {
 		return nil, err
 	}
-	fromDoc := parseSSHConfig(fromOrig)
-	var movedBlock parsedBlock
-	found := false
-	for _, b := range fromDoc.blocks {
-		if blockHasAlias(b, req.Alias) {
-			movedBlock = b
-			found = true
-			break
+	idx, err := e.findBlock(fromDoc, req.Alias, req.Index, fromFile)
+	if err != nil {
+		return nil, err
+	}
+	toDoc, err := e.loadDoc(toFile)
+	if err != nil {
+		return nil, err
+	}
+	moved := fromDoc.blocks[idx]
+	if moved.kind == "host" {
+		if err := e.checkAliasesFree(toDoc, -1, moved.aliases, toFile); err != nil {
+			return nil, err
 		}
 	}
-	if !found {
-		return nil, fmt.Errorf("未在 %s 中找到主机 %s", e.Paths.CollapseHome(fromFile), req.Alias)
-	}
-	fromDoc, _ = removeBlockByAlias(fromDoc, req.Alias)
-
-	toOrig, err := readOrEmpty(toFile)
-	if err != nil {
-		return nil, err
-	}
-	toDoc := parseSSHConfig(toOrig)
-	movedBlock.leadingComments = nil
+	_, moved.leadingComments = splitBanner(moved.leadingComments)
 	if req.Group != "" {
-		movedBlock.group = req.Group
+		moved.group = req.Group
 	}
-	toDoc = insertBlockIntoGroup(toDoc, movedBlock)
 
-	cFrom, err := e.SafeFS.BuildChange(fromFile, e.Paths.CollapseHome(fromFile), renderSSHDoc(fromDoc), fileModeForSSH(fromFile, e.Paths))
+	cFrom, err := e.buildDocChange(fromFile, removeBlockAt(fromDoc, idx))
 	if err != nil {
 		return nil, err
 	}
-	cTo, err := e.SafeFS.BuildChange(toFile, e.Paths.CollapseHome(toFile), renderSSHDoc(toDoc), fileModeForSSH(toFile, e.Paths))
+	cTo, err := e.buildDocChange(toFile, insertBlockIntoGroup(toDoc, moved))
 	if err != nil {
 		return nil, err
 	}
@@ -314,71 +382,79 @@ func (e *Editor) resolveWritableTarget(raw string) string {
 		return e.Paths.DefaultLocalSSHConfig
 	}
 	abs := filepath.Clean(e.Paths.ExpandHome(raw))
-	allowed := []string{
-		filepath.Clean(e.Paths.DefaultLocalSSHConfig),
-	}
-	if e.Paths.InitLocalSSHConfig != "" {
-		allowed = append(allowed, filepath.Clean(e.Paths.InitLocalSSHConfig))
-	}
-	if e.Paths.InitSharedSSHConfig != "" {
-		allowed = append(allowed, filepath.Clean(e.Paths.InitSharedSSHConfig))
-	}
-	for _, inc := range e.Paths.ReadSSHIncludes() {
-		allowed = append(allowed, filepath.Clean(inc.Path))
-	}
-	if slices.Contains(allowed, abs) {
+	if slices.Contains(writableFiles(e.Paths, e.Paths.ReadSSHIncludes()), abs) {
 		return abs
 	}
 	return ""
 }
 
-func insertBlockIntoGroup(doc parsedDoc, block parsedBlock) parsedDoc {
-	if block.group == "" {
-		doc.blocks = append(doc.blocks, block)
-		return doc
-	}
-	lastInGroup := -1
-	for i, b := range doc.blocks {
-		if strings.EqualFold(b.group, block.group) {
-			lastInGroup = i
+// writableFiles lists the layer files this app may edit. Files pulled in by a nested Include and
+// the config generated by OrbStack are read-only.
+func writableFiles(p *paths.Paths, includes []paths.SSHIncludeEntry) []string {
+	files := []string{filepath.Clean(p.DefaultLocalSSHConfig)}
+	add := func(path string) {
+		if path != "" && path != p.OrbStackSSHConfig {
+			files = append(files, filepath.Clean(path))
 		}
 	}
-	if lastInGroup >= 0 {
-		insertAt := lastInGroup + 1
-		out := make([]parsedBlock, 0, len(doc.blocks)+1)
-		out = append(out, doc.blocks[:insertAt]...)
-		out = append(out, block)
-		out = append(out, doc.blocks[insertAt:]...)
-		doc.blocks = out
-		return doc
+	add(p.InitLocalSSHConfig)
+	add(p.InitSharedSSHConfig)
+	for _, inc := range includes {
+		add(inc.Path)
 	}
-	// New group banner.
-	block.leadingComments = []string{
-		"##################################################",
-		"# " + block.group,
+	return files
+}
+
+// insertBlockIntoGroup places a block at the end of its group. OpenSSH keeps the first value it
+// finds, so the block always goes above a trailing "Host *", whose defaults would otherwise win.
+func insertBlockIntoGroup(doc parsedDoc, block parsedBlock) parsedDoc {
+	limit := len(doc.blocks)
+	for limit > 0 && isCatchAll(doc.blocks[limit-1]) {
+		limit--
 	}
-	doc.blocks = append(doc.blocks, block)
+	at := -1
+	if block.group == "" {
+		// A banner covers everything below it, so ungrouped hosts must stay above the first one.
+		at = slices.IndexFunc(doc.blocks, func(b parsedBlock) bool { return b.group != "" })
+		if at < 0 {
+			at = limit
+		}
+	} else {
+		for i, b := range doc.blocks {
+			if strings.EqualFold(b.group, block.group) {
+				at = i + 1
+			}
+		}
+		if at < 0 {
+			at = limit
+			block.leadingComments = append([]string{
+				"##################################################",
+				"# " + block.group,
+			}, block.leadingComments...)
+		}
+	}
+	doc.blocks = slices.Insert(slices.Clone(doc.blocks), min(at, limit), block)
 	return doc
 }
 
-func removeBlockByAlias(doc parsedDoc, alias string) (parsedDoc, bool) {
-	removed := false
-	out := make([]parsedBlock, 0, len(doc.blocks))
-	for i := 0; i < len(doc.blocks); i++ {
-		b := doc.blocks[i]
-		if !removed && blockHasAlias(b, alias) {
-			removed = true
-			if hasSectionDivider(b.leadingComments) && i+1 < len(doc.blocks) &&
-				b.group != "" && strings.EqualFold(doc.blocks[i+1].group, b.group) &&
-				!hasSectionDivider(doc.blocks[i+1].leadingComments) {
-				doc.blocks[i+1].leadingComments = b.leadingComments
-			}
-			continue
-		}
-		out = append(out, b)
+func isCatchAll(b parsedBlock) bool {
+	return len(b.aliases) == 1 && (b.aliases[0] == "*" || b.kind == "match" && strings.EqualFold(b.aliases[0], "all"))
+}
+
+// removeBlockAt drops a block, handing its group banner to the next host of the same group.
+func removeBlockAt(doc parsedDoc, idx int) parsedDoc {
+	b := doc.blocks[idx]
+	doc.blocks = slices.Delete(slices.Clone(doc.blocks), idx, idx+1)
+	banner, _ := splitBanner(b.leadingComments)
+	if len(banner) == 0 || idx >= len(doc.blocks) {
+		return doc
 	}
-	doc.blocks = out
-	return doc, removed
+	next := &doc.blocks[idx]
+	if b.group != "" && strings.EqualFold(next.group, b.group) && !hasSectionDivider(next.leadingComments) {
+		_, own := splitBanner(next.leadingComments)
+		next.leadingComments = append(slices.Clone(banner), own...)
+	}
+	return doc
 }
 
 func blockHasAlias(b parsedBlock, alias string) bool {

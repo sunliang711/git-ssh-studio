@@ -43,6 +43,9 @@ type HostEntry struct {
 	ProxyJump    string       `json:"proxy_jump,omitempty"`
 	Options      []HostOption `json:"options"`
 	OverriddenBy string       `json:"overridden_by,omitempty"`
+	Index        int          `json:"index"` // position among the blocks of File
+	ReadOnly     bool         `json:"read_only"`
+	Note         string       `json:"note,omitempty"` // comments right above the block
 }
 
 // OrphanFile flags an SSH config file present on disk that is not currently included.

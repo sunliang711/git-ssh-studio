@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"git-ssh-studio/internal/paths"
@@ -32,6 +33,11 @@ func (r *Reader) Overview() (*Overview, error) {
 
 	for _, inc := range includes {
 		r.collectFromFile(inc.Path, inc.Layer, inc.Tracked, visited, seenAlias, &ov.Hosts)
+	}
+
+	writable := writableFiles(r.Paths, includes)
+	for i := range ov.Hosts {
+		ov.Hosts[i].ReadOnly = !slices.Contains(writable, ov.Hosts[i].File)
 	}
 
 	// Detect orphan files that are present on disk but not in the Include chain.
@@ -113,7 +119,7 @@ func (r *Reader) collectFromFile(filePath, layer string, tracked bool, visited m
 		}
 	}
 
-	for _, b := range doc.blocks {
+	for i, b := range doc.blocks {
 		primary := ""
 		if len(b.aliases) > 0 {
 			primary = b.aliases[0]
@@ -129,6 +135,8 @@ func (r *Reader) collectFromFile(filePath, layer string, tracked bool, visited m
 			Tracked:      tracked,
 			Group:        b.group,
 			Options:      append([]HostOption{}, b.options...),
+			Index:        i,
+			Note:         commentText(b.leadingComments),
 		}
 		for _, opt := range b.options {
 			switch strings.ToLower(opt.Key) {
@@ -157,6 +165,18 @@ func (r *Reader) collectFromFile(filePath, layer string, tracked bool, visited m
 		}
 		*hosts = append(*hosts, entry)
 	}
+}
+
+// commentText returns the comments describing a host itself, without the group banner.
+func commentText(comments []string) string {
+	_, own := splitBanner(comments)
+	var lines []string
+	for _, c := range own {
+		if text := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(c), "#")); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ResolveHost runs `ssh -F <wrapper> -G <alias>` to compute exact OpenSSH resolution.
