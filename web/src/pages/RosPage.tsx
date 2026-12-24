@@ -3,7 +3,12 @@ import { Network, Settings2 } from 'lucide-react';
 import { api } from '../api/client';
 import { PortMappingPanel } from '../components/ros/PortMappingPanel';
 import { RosSetupWorkspace } from '../components/ros/RosSetupWorkspace';
-import { defaultSetupConfig, normalizeSetupConfig } from '../components/ros/setupTypes';
+import {
+  defaultSetupConfig,
+  normalizeSetupConfig,
+  stableConfigSignature,
+} from '../components/ros/setupTypes';
+import { useSessionState } from '../components/useSessionState';
 import type {
   EditPreviewResponse,
   ROSOverview,
@@ -45,7 +50,11 @@ function downloadText(filename: string, content: string) {
 }
 
 export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }) => {
-  const [subTab, setSubTab] = useState<'port-mapping' | 'setup'>('port-mapping');
+  const [subTab, setSubTab] = useSessionState<'port-mapping' | 'setup'>(
+    'ros.subTab',
+    'port-mapping',
+    { persist: true },
+  );
   const [loadedOverview, setLoadedOverview] = useState<ROSOverview | null>(ros);
   const [configPathInput, setConfigPathInput] = useState('');
   const [loadingCfg, setLoadingCfg] = useState(false);
@@ -59,12 +68,14 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   const [previewModal, setPreviewModal] = useState<{ title: string; script: string } | null>(null);
   const [showRawModal, setShowRawModal] = useState(false);
 
-  // Setup state
-  const [setupCfg, setSetupCfg] = useState<ROSSetupConfig>(defaultSetupConfig);
-  const [setupResult, setSetupResult] = useState<ROSSetupResult | null>(null);
+  // Setup state. Kept in memory across page switches because the form is long and holds unsaved input.
+  const [setupCfg, setSetupCfg] = useSessionState<ROSSetupConfig>('ros.setup.cfg', defaultSetupConfig);
+  // Signature of the config last filled in from the server; empty until the first overview arrives.
+  const [seededSignature, setSeededSignature] = useSessionState('ros.setup.seeded', '');
+  const [setupResult, setSetupResult] = useSessionState<ROSSetupResult | null>('ros.setup.result', null);
   const [generatingSetup, setGeneratingSetup] = useState(false);
   const [importingSetupConf, setImportingSetupConf] = useState(false);
-  const [importedSetupPath, setImportedSetupPath] = useState('');
+  const [importedSetupPath, setImportedSetupPath] = useSessionState('ros.setup.importedPath', '');
 
   const applyOverview = (ov: ROSOverview) => {
     const mappings = ov.port_mapping?.mappings || [];
@@ -75,7 +86,12 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     setIncludeCleanupHeader(true);
     setPmScript(ov.port_mapping_script || '');
     setPmRuleCount(mappings.length);
-    setSetupCfg(normalizeSetupConfig(ov.setup));
+    // A background refresh must not wipe what the user has typed into the setup form.
+    if (!seededSignature || stableConfigSignature(setupCfg) === seededSignature) {
+      const incoming = normalizeSetupConfig(ov.setup);
+      setSetupCfg(incoming);
+      setSeededSignature(stableConfigSignature(incoming));
+    }
   };
 
   useEffect(() => {

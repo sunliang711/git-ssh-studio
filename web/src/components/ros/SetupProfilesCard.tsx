@@ -23,6 +23,7 @@ import { api } from '../../api/client';
 import type { ROSProfilesResponse, ROSSetupConfig, ROSSetupProfile } from '../../types/api';
 import { Modal } from '../Modal';
 import { Select } from '../Select';
+import { useSessionState } from '../useSessionState';
 import { FolderPickerModal } from './FolderPickerModal';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
 import { diffProfileChanges } from './setupProfileDiff';
@@ -59,9 +60,9 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   onNotify,
 }) => {
   const [profiles, setProfiles] = useState<ROSSetupProfile[]>([]);
-  const [selectedName, setSelectedName] = useState('');
-  const [profileName, setProfileName] = useState('');
-  const [savePassword, setSavePassword] = useState('');
+  const [selectedName, setSelectedName] = useSessionState('ros.profile.selected', '');
+  const [profileName, setProfileName] = useSessionState('ros.profile.name', '');
+  const [savePassword, setSavePassword] = useSessionState('ros.profile.password', '');
   const [showSavePassword, setShowSavePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -74,7 +75,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [workDirBusy, setWorkDirBusy] = useState(false);
   const [nativePicking, setNativePicking] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
-  const [baseline, setBaseline] = useState<ProfileBaseline | null>(null);
+  const [baseline, setBaseline] = useSessionState<ProfileBaseline | null>('ros.profile.baseline', null);
   const [diffExpanded, setDiffExpanded] = useState(true);
 
   // Unlock modal state when selecting an encrypted profile.
