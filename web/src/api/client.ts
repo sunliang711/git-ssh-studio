@@ -4,6 +4,7 @@ import type {
   EditPreviewResponse,
   FSDirBrowseResult,
   FSDirEntry,
+  FSPickDirResult,
   GitConfigOp,
   GitOverview,
   GitSimulateResult,
@@ -251,6 +252,11 @@ export const api = {
     request<FSDirEntry>('/api/fs/mkdir', {
       method: 'POST',
       body: JSON.stringify({ parent_dir, name }),
+    }),
+  pickDir: (initial_path?: string, prompt?: string) =>
+    request<FSPickDirResult>('/api/fs/pick-dir', {
+      method: 'POST',
+      body: JSON.stringify({ initial_path, prompt }),
     }),
   startROSDrop: (payload: { script: string; filename?: string; ttl_seconds?: number }) =>
     request<ROSOneTimeDropStatus>('/api/ros/setup/drop', {

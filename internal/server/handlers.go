@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"git-ssh-studio/internal/gitcfg"
 	"git-ssh-studio/internal/ros"
@@ -581,6 +583,24 @@ func (a *App) handleFSMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, entry)
+}
+
+func (a *App) handleFSPickDir(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		InitialPath string `json:"initial_path"`
+		Prompt      string `json:"prompt"`
+	}
+	if r.Body != nil {
+		_ = decodeJSON(w, r, &req)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	res, err := a.Paths.PickDirectory(ctx, req.InitialPath, req.Prompt)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *App) handleROSGetDrop(w http.ResponseWriter, r *http.Request) {

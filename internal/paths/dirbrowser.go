@@ -43,19 +43,17 @@ func isExistingDir(dir string) bool {
 	return err == nil && info.IsDir()
 }
 
-// BrowseDirectories lists subdirectories under rawPath (falling back to the nearest
-// existing ancestor or HomeDir when rawPath does not exist yet).
-func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseResult, error) {
+func (p *Paths) resolveExistingStartDir(rawPath string) (string, error) {
 	raw := strings.TrimSpace(rawPath)
 	if strings.ContainsAny(raw, "\r\n\x00") {
-		return nil, fmt.Errorf("目录路径包含非法字符")
+		return "", fmt.Errorf("目录路径包含非法字符")
 	}
 
 	target := p.HomeDir
 	if raw != "" {
 		expanded := p.ExpandHome(raw)
 		if !filepath.IsAbs(expanded) {
-			return nil, fmt.Errorf("目录路径必须是绝对路径或以 ~/ 开头: %q", raw)
+			return "", fmt.Errorf("目录路径必须是绝对路径或以 ~/ 开头: %q", raw)
 		}
 		target = filepath.Clean(expanded)
 	}
@@ -70,6 +68,16 @@ func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseRe
 	}
 	if !isExistingDir(target) {
 		target = p.HomeDir
+	}
+	return target, nil
+}
+
+// BrowseDirectories lists subdirectories under rawPath (falling back to the nearest
+// existing ancestor or HomeDir when rawPath does not exist yet).
+func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseResult, error) {
+	target, err := p.resolveExistingStartDir(rawPath)
+	if err != nil {
+		return nil, err
 	}
 
 	dirEntries, err := os.ReadDir(target)

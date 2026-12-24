@@ -129,6 +129,7 @@ func (a *App) Handler() http.Handler {
 	// Local directory browser (for ros-setup profile work_dir)
 	mux.HandleFunc("GET /api/fs/dirs", a.handleFSBrowseDirs)
 	mux.HandleFunc("POST /api/fs/mkdir", a.handleFSMkdir)
+	mux.HandleFunc("POST /api/fs/pick-dir", a.handleFSPickDir)
 
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())

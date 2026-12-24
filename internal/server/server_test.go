@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -228,5 +229,17 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 	h.ServeHTTP(recDirs, reqDirs)
 	if recDirs.Code != http.StatusOK || !bytes.Contains(recDirs.Body.Bytes(), []byte(`"sub-lab"`)) {
 		t.Fatalf("GET /api/fs/dirs failed: %d %s", recDirs.Code, recDirs.Body.String())
+	}
+
+	p.PickDirFunc = func(_ context.Context, startDir, _ string) (string, bool, bool, string) {
+		return filepath.Join(home, "Dropbox", "ros-profiles-test", "sub-lab"), false, true, ""
+	}
+	pickPayload, _ := json.Marshal(map[string]string{"initial_path": "~/Dropbox/ros-profiles-test"})
+	reqPick := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/fs/pick-dir", bytes.NewReader(pickPayload))
+	reqPick.Header.Set("Origin", "http://127.0.0.1:17890")
+	recPick := httptest.NewRecorder()
+	h.ServeHTTP(recPick, reqPick)
+	if recPick.Code != http.StatusOK || !bytes.Contains(recPick.Body.Bytes(), []byte(`"display_path":"~/Dropbox/ros-profiles-test/sub-lab"`)) {
+		t.Fatalf("POST /api/fs/pick-dir failed: %d %s", recPick.Code, recPick.Body.String())
 	}
 }

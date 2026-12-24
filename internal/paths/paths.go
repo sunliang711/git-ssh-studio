@@ -3,6 +3,7 @@ package paths
 
 import (
 	"bufio"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,9 @@ type Paths struct {
 	LegacySSHLocal        string `json:"legacy_ssh_local"`
 	ROSConfigFile         string `json:"ros_config_file"`
 	ROSProfilesFile       string `json:"ros_profiles_file"`
+
+	// PickDirFunc overrides the native OS directory picker in tests.
+	PickDirFunc func(ctx context.Context, startDir, prompt string) (selected string, canceled bool, supported bool, reason string) `json:"-"`
 }
 
 // Discover resolves paths relative to the current user's home directory (or homeOverride in tests).

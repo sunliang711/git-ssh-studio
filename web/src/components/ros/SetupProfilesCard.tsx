@@ -69,6 +69,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [workDirInput, setWorkDirInput] = useState('');
   const [migrateOnSwitch, setMigrateOnSwitch] = useState(false);
   const [workDirBusy, setWorkDirBusy] = useState(false);
+  const [nativePicking, setNativePicking] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [baseline, setBaseline] = useState<ProfileBaseline | null>(null);
 
@@ -258,6 +259,28 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     }
   };
 
+  const handleBrowseWorkDir = async () => {
+    setNativePicking(true);
+    try {
+      const res = await api.pickDir(
+        workDirInput.trim() || workDirInfo?.display_work_dir || '~',
+        '选择 ros-setup 配置档案工作目录',
+      );
+      if (res.supported) {
+        if (!res.canceled && res.display_path) {
+          setWorkDirInput(res.display_path);
+        }
+        return;
+      }
+      // Fall back to the built-in web directory browser when native dialog is unavailable.
+      setPickingFolder(true);
+    } catch {
+      setPickingFolder(true);
+    } finally {
+      setNativePicking(false);
+    }
+  };
+
   const targetName = profileName.trim();
   const targetExisting = targetName ? profiles.find((p) => p.name === targetName) : undefined;
   const isSaveAsNew = Boolean(targetName && !targetExisting);
@@ -375,13 +398,22 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
             />
             <button
               type="button"
-              disabled={workDirBusy}
-              onClick={() => setPickingFolder(true)}
+              disabled={workDirBusy || nativePicking}
+              onClick={() => void handleBrowseWorkDir()}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              title="在图形界面里浏览并选择本地或云盘目录"
+              title="打开系统原生文件夹选择框（不可用时自动切换为网页内目录浏览）"
             >
               <FolderSearch className="h-3.5 w-3.5 text-sky-400" />
-              浏览...
+              {nativePicking ? '等待选择...' : '浏览...'}
+            </button>
+            <button
+              type="button"
+              disabled={workDirBusy || nativePicking}
+              onClick={() => setPickingFolder(true)}
+              className="rounded-lg border border-slate-700 px-2 py-1.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-50"
+              title="改用网页内置目录选择器（支持新建子目录，适合 SSH 端口转发等无桌面会话）"
+            >
+              网页浏览
             </button>
             <button
               type="button"

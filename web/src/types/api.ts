@@ -579,6 +579,14 @@ export interface FSDirBrowseResult {
   entries: FSDirEntry[];
 }
 
+export interface FSPickDirResult {
+  supported: boolean;
+  canceled?: boolean;
+  path?: string;
+  display_path?: string;
+  fallback_reason?: string;
+}
+
 export interface ROSDropURL {
   interface: string;
   ip: string;
