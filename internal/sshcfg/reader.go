@@ -22,6 +22,9 @@ func (r *Reader) Overview() (*Overview, error) {
 		WrapperPath:      r.Paths.SSHConfig,
 		DefaultLocalFile: r.Paths.DefaultLocalSSHConfig,
 		Includes:         includes,
+		Hosts:            []HostEntry{},
+		OrphanFiles:      []OrphanFile{},
+		PublicKeys:       []string{},
 	}
 
 	seenAlias := make(map[string]string) // alias -> first file DisplayPath
@@ -118,14 +121,14 @@ func (r *Reader) collectFromFile(filePath, layer string, tracked bool, visited m
 		entry := HostEntry{
 			Kind:         b.kind,
 			Header:       b.headerLine,
-			Aliases:      b.aliases,
+			Aliases:      append([]string{}, b.aliases...),
 			PrimaryAlias: primary,
 			File:         clean,
 			DisplayFile:  display,
 			Layer:        layer,
 			Tracked:      tracked,
 			Group:        b.group,
-			Options:      b.options,
+			Options:      append([]HostOption{}, b.options...),
 		}
 		for _, opt := range b.options {
 			switch strings.ToLower(opt.Key) {

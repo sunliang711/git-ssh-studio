@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitPage } from './pages/GitPage';
@@ -138,32 +139,34 @@ export const App: React.FC = () => {
       onClearBanner={clearBanner}
       doctorIssues={doctor ? doctor.report.counts : null}
     >
-      {tab === 'doctor' && (
-        <DoctorPage
-          doctor={doctor}
-          backups={backups}
-          onRefreshAll={refreshAll}
-          onNotify={notify}
-          onNavigate={setTab}
-        />
-      )}
-      {tab === 'git' && (
-        <GitPage git={git} onRequestDiff={handleRequestDiff} onNotify={notify} />
-      )}
-      {tab === 'ssh' && (
-        <SshPage ssh={ssh} onRequestDiff={handleRequestDiff} onNotify={notify} />
-      )}
-      {tab === 'tunnels' && (
-        <TunnelPage
-          tunnels={tunnels}
-          sshHosts={ssh?.hosts || []}
-          onRefresh={refreshAll}
-          onNotify={notify}
-        />
-      )}
-      {tab === 'ros' && (
-        <RosPage ros={ros} onRequestDiff={handleRequestDiff} onNotify={notify} />
-      )}
+      <ErrorBoundary key={tab}>
+        {tab === 'doctor' && (
+          <DoctorPage
+            doctor={doctor}
+            backups={backups}
+            onRefreshAll={refreshAll}
+            onNotify={notify}
+            onNavigate={setTab}
+          />
+        )}
+        {tab === 'git' && (
+          <GitPage git={git} onRequestDiff={handleRequestDiff} onNotify={notify} />
+        )}
+        {tab === 'ssh' && (
+          <SshPage ssh={ssh} onRequestDiff={handleRequestDiff} onNotify={notify} />
+        )}
+        {tab === 'tunnels' && (
+          <TunnelPage
+            tunnels={tunnels}
+            sshHosts={ssh?.hosts || []}
+            onRefresh={refreshAll}
+            onNotify={notify}
+          />
+        )}
+        {tab === 'ros' && (
+          <RosPage ros={ros} onRequestDiff={handleRequestDiff} onNotify={notify} />
+        )}
+      </ErrorBoundary>
 
       <DiffModal
         title={pendingDiff?.title || ''}

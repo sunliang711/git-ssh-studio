@@ -272,9 +272,9 @@ func (r *Reader) readGitFileAll(path string) map[string][]string {
 func (r *Reader) readIncludeIfRules() []IncludeIfRule {
 	raw, err := os.ReadFile(r.Paths.GitConfig)
 	if err != nil {
-		return nil
+		return []IncludeIfRule{}
 	}
-	var rules []IncludeIfRule
+	rules := []IncludeIfRule{}
 	var currentCond string
 	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
 	for scanner.Scan() {
@@ -325,9 +325,9 @@ func (r *Reader) readIncludeIfRules() []IncludeIfRule {
 func (r *Reader) readAllowedSigners(path string) []AllowedSigner {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return []AllowedSigner{}
 	}
-	var list []AllowedSigner
+	list := []AllowedSigner{}
 	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -355,9 +355,9 @@ func (r *Reader) readAllowedSigners(path string) []AllowedSigner {
 func (r *Reader) readCredentialHelpers() []CredentialHelper {
 	out, err := r.gitCmd("", "config", "--list", "--show-origin", "--show-scope", "--includes").Output()
 	if err != nil {
-		return nil
+		return []CredentialHelper{}
 	}
-	var helpers []CredentialHelper
+	helpers := []CredentialHelper{}
 	scanner := bufio.NewScanner(strings.NewReader(string(out)))
 	for scanner.Scan() {
 		parts := strings.SplitN(scanner.Text(), "\t", 3)
@@ -381,9 +381,9 @@ func (r *Reader) readCredentialHelpers() []CredentialHelper {
 func (r *Reader) readLocalPubKeys() []PubKeyCandidate {
 	matches, err := filepath.Glob(filepath.Join(r.Paths.SSHDir, "*.pub"))
 	if err != nil {
-		return nil
+		return []PubKeyCandidate{}
 	}
-	var res []PubKeyCandidate
+	res := []PubKeyCandidate{}
 	for _, p := range matches {
 		raw, err := os.ReadFile(p)
 		if err != nil {
@@ -410,7 +410,7 @@ func (r *Reader) readLocalPubKeys() []PubKeyCandidate {
 }
 
 func (r *Reader) readOnePasswordKeys() []PubKeyCandidate {
-	var candidates []PubKeyCandidate
+	candidates := []PubKeyCandidate{}
 	seen := make(map[string]bool)
 
 	if socketExists(r.Paths.OnePasswordSock) {

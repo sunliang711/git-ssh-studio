@@ -146,11 +146,11 @@ func (p *Paths) CollapseHome(abs string) string {
 func (p *Paths) ReadSSHIncludes() []SSHIncludeEntry {
 	f, err := os.Open(p.SSHConfig)
 	if err != nil {
-		return nil
+		return []SSHIncludeEntry{}
 	}
 	defer func() { _ = f.Close() }()
 
-	var entries []SSHIncludeEntry
+	entries := []SSHIncludeEntry{}
 	scanner := bufio.NewScanner(f)
 	order := 0
 	for scanner.Scan() {

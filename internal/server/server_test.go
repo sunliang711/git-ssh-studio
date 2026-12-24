@@ -265,3 +265,31 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/fs/pick-dir failed: %d %s", recPick.Code, recPick.Body.String())
 	}
 }
+
+// A machine without Git or SSH config must still return [] (never null) for list fields,
+// otherwise the web UI crashes on the first .length / .map call.
+func TestOverviewListsAreNeverNullOnEmptyHome(t *testing.T) {
+	p, err := paths.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewApp(p).Handler()
+
+	for _, ep := range []string{"/api/git", "/api/ssh"} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:17890"+ep, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s returned %d: %s", ep, rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for field, value := range body {
+			if value == nil {
+				t.Errorf("GET %s: field %q is null, want an empty list", ep, field)
+			}
+		}
+	}
+}
