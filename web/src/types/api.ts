@@ -403,6 +403,7 @@ export interface ROSSetupConfig {
   mgmt_guard_max_attempts?: number;
   mgmt_guard_window?: string;
   mgmt_guard_ban_duration?: string;
+  mgmt_whitelist?: string;
   extra_services?: ROSExtraServiceConfig[];
 
   enable_ssh_config?: boolean;

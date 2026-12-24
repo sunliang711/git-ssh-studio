@@ -203,15 +203,38 @@ func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) [
 	if BoolOr(cfg.EnableFirewall, true) && BoolOr(cfg.EnableUPnPDrop, true) && cfg.EnableUPnP && strings.TrimSpace(cfg.UPnPWhitelist) == "" {
 		warnings = append(warnings, "已开启 UPnP 与防火墙「限制非白名单 UPnP 请求」，但 upnplist 白名单为空，内网设备将无法发起 UPnP 映射。")
 	}
-	if BoolOr(cfg.EnableServices, true) && !BoolOr(cfg.WWWLanOnly, true) {
-		if BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
-			warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问且为明文 HTTP，未纳入连接限频以防浏览器并发误封；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
-		} else {
-			warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+	if BoolOr(cfg.EnableServices, true) {
+		wl, wlErr := parseMgmtWhitelist(cfg.MgmtWhitelist)
+		hasPublicPort := !BoolOr(cfg.SSHLanOnly, false) || !BoolOr(cfg.WWWLanOnly, true) || !BoolOr(cfg.WinboxLanOnly, false)
+		if !hasPublicPort && !BoolOr(cfg.DisableLegacySvcs, true) {
+			for _, svc := range cfg.ExtraServices {
+				if svc.Enabled && !BoolOr(svc.LanOnly, true) {
+					hasPublicPort = true
+					break
+				}
+			}
 		}
-	}
-	if BoolOr(cfg.EnableServices, true) && !BoolOr(cfg.WinboxLanOnly, false) {
-		warnings = append(warnings, fmt.Sprintf("Winbox 管理端口 (%s) 当前允许公网访问。", cfg.WinboxPort))
+		if wlErr == nil && wl.hasEntries() && hasPublicPort {
+			if wl.hasV4() {
+				warnings = append(warnings, "已配置公网管理白名单 (mgmt_whitelist)：非 LAN 管理端口仅放行白名单来源（并跳过全网防爆破），请确保保留至少一个稳定出口 IP 或跳板机以免锁门。")
+			} else {
+				warnings = append(warnings, "已填写公网管理白名单，但未包含 IPv4 地址或域名；IPv4 公网管理端口已保持关闭（仅限内网 LAN 访问）。")
+			}
+			if cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) && BoolOr(cfg.IPv6DropNonLAN, true) && !wl.hasV6() {
+				warnings = append(warnings, "已填写公网管理白名单，但未包含 IPv6 地址或域名；IPv6 公网管理端口已保持关闭（仅限内网 LAN 访问）。")
+			}
+		} else {
+			if !BoolOr(cfg.WWWLanOnly, true) {
+				if BoolOr(cfg.EnableMgmtBruteForceGuard, true) {
+					warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问且为明文 HTTP，未纳入连接限频以防浏览器并发误封；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+				} else {
+					warnings = append(warnings, fmt.Sprintf("Web 管理端口 (%s) 当前允许公网访问；如只需内网管理，建议勾选「仅允许内网 LAN」。", cfg.WWWPort))
+				}
+			}
+			if !BoolOr(cfg.WinboxLanOnly, false) {
+				warnings = append(warnings, fmt.Sprintf("Winbox 管理端口 (%s) 当前允许公网访问。", cfg.WinboxPort))
+			}
+		}
 	}
 	if cfg.EnableSSHConfig && cfg.SSHKnownHostsValidation != nil && !rosVersionAtLeast(ver, ROSVersion725) {
 		warnings = append(warnings, fmt.Sprintf("目标版本 %s+ 低于 7.25，已自动跳过 known-hosts-validation 参数以防脚本报错。", ver))

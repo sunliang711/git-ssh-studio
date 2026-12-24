@@ -205,7 +205,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               activeMod === 'wan' ||
               activeMod === 'time_ntp' ||
               activeMod === 'ssh' ||
-              activeMod === 'services' ||
               activeMod === 'firewall' ||
               activeMod === 'fasttrack' ||
               activeMod === 'ipv6' ||
@@ -222,6 +221,12 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
                 />
                 先清理同名旧配置/旧规则（适合重复执行或调试）
               </label>
+            )}
+
+            {activeMod === 'services' && (
+              <span className="text-[11px] text-slate-400">
+                已默认内置首步清理旧的管理端口放行、防爆破规则与 <code className="text-slate-300">mgmt_whitelist</code>，随后生成与全量脚本一致的外网规则。
+              </span>
             )}
 
             {(activeMod === 'admin' || activeMod === 'email' || activeMod === 'logging' || activeMod === 'conntrack') && (

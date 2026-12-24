@@ -34,17 +34,34 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
     onChange({ disable_legacy_svcs: false, extra_services: next });
   };
 
+  const publicPorts: string[] = [];
   const guardedPorts: string[] = [];
-  if (!cfg.ssh_lan_only && cfg.ssh_port.trim()) guardedPorts.push(`SSH:${cfg.ssh_port.trim()}`);
-  if (!cfg.winbox_lan_only && cfg.winbox_port.trim()) guardedPorts.push(`Winbox:${cfg.winbox_port.trim()}`);
+  if (!cfg.ssh_lan_only && cfg.ssh_port.trim()) {
+    const label = `SSH:${cfg.ssh_port.trim()}`;
+    publicPorts.push(label);
+    guardedPorts.push(label);
+  }
+  if (cfg.www_lan_only === false && cfg.www_port.trim()) {
+    publicPorts.push(`WWW:${cfg.www_port.trim()}`);
+  }
+  if (!cfg.winbox_lan_only && cfg.winbox_port.trim()) {
+    const label = `Winbox:${cfg.winbox_port.trim()}`;
+    publicPorts.push(label);
+    guardedPorts.push(label);
+  }
   if (!disableAll) {
     for (const svc of extraList) {
-      if (svc.enabled && svc.lan_only === false && svc.name !== 'reverse-proxy') {
+      if (svc.enabled && svc.lan_only === false) {
         const p = (svc.port || '').trim();
-        guardedPorts.push(p ? `${svc.name}:${p}` : svc.name);
+        const label = p ? `${svc.name}:${p}` : svc.name;
+        publicPorts.push(label);
+        if (svc.name !== 'reverse-proxy') {
+          guardedPorts.push(label);
+        }
       }
     }
   }
+  const hasWhitelist = Boolean((cfg.mgmt_whitelist || '').trim());
 
   return (
     <div className="space-y-4">
@@ -238,6 +255,41 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
         </label>
       </div>
 
+      {(publicPorts.length > 0 || hasWhitelist) && (
+        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-medium text-slate-200">
+                公网来源白名单（可选 · <code className="text-slate-300">mgmt_whitelist</code>）
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                仅对未勾选「仅允许内网 LAN」的端口在 WAN 侧生效；内网 LAN 由 <code className="text-slate-300">allow lan traffic</code> 始终放行。
+              </div>
+            </div>
+            {publicPorts.length > 0 && (
+              <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-300">
+                非 LAN 端口: {publicPorts.join(', ')}
+              </span>
+            )}
+          </div>
+          <textarea
+            rows={3}
+            value={cfg.mgmt_whitelist || ''}
+            onChange={(e) => onChange({ mgmt_whitelist: e.target.value })}
+            placeholder={`留空则允许全公网访问上述非 LAN 端口（受下方防爆破保护）；填写示例：\n1.2.3.4/32|office\n240e:1234::/48|home-v6\nddns.example.com|jump`}
+            className={inputCls}
+          />
+          <p className="text-[11px] text-slate-500">
+            支持 IPv4 / IPv6 / CIDR / DDNS 域名（每行或逗号分隔，可选 <code className="text-slate-400">|备注</code>）。填写后将按地址族分流写入 <code className="text-slate-400">mgmt_whitelist</code>；若未填 IPv6 或域名，IPv6 公网管理端口保持关闭。
+          </p>
+          {hasWhitelist && (
+            <p className="text-[11px] text-amber-300">
+              防锁门提醒：公网出口 IP 或 DDNS 变动会导致白名单拦截远程管理，建议保留至少一个固定跳板机或云服务器 IP。
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="flex cursor-pointer items-center gap-2 text-slate-200">
@@ -249,7 +301,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
             />
             <span className="font-medium">公网管理端口防爆破阶梯限频（仅限 WAN · 自动加入 blacklist）</span>
           </label>
-          {cfg.enable_mgmt_brute_force_guard !== false && guardedPorts.length > 0 && (
+          {cfg.enable_mgmt_brute_force_guard !== false && !hasWhitelist && guardedPorts.length > 0 && (
             <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-300">
               保护: {guardedPorts.join(', ')}
             </span>
@@ -258,7 +310,11 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
 
         {cfg.enable_mgmt_brute_force_guard !== false && (
           <div className="space-y-2.5">
-            {guardedPorts.length === 0 ? (
+            {hasWhitelist ? (
+              <p className="text-[11px] text-emerald-300/90">
+                已填写公网来源白名单，公网仅放行白名单地址，已自动跳过全网阶梯防爆破规则。
+              </p>
+            ) : guardedPorts.length === 0 ? (
               <p className="text-[11px] text-slate-500">
                 当前所有非 Web 管理端口均勾了「仅允许内网 LAN」，暂无需生成外网限频规则；一旦放开 SSH 或 Winbox 到公网将自动保护。
               </p>
@@ -308,7 +364,7 @@ export const ServicesFields: React.FC<FieldsProps> = ({ cfg, onChange }) => {
               </div>
             )}
 
-            {cfg.www_lan_only === false && (
+            {!hasWhitelist && cfg.www_lan_only === false && (
               <p className="text-[11px] text-amber-300">
                 提示：www (HTTP) 因浏览器打开页面会并发建立多条 TCP 连接，已自动排除在阶梯限频外；公网建议使用 VPN 或 SSH 端口转发。
               </p>

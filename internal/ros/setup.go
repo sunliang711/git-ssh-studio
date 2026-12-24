@@ -65,6 +65,7 @@ enableMgmtBruteForceGuard=true
 mgmtGuardMaxAttempts=4
 mgmtGuardWindow=1m
 mgmtGuardBanDuration=1h
+# mgmtWhitelist=1.2.3.4/32|office,ddns.example.com|jump
 
 # --- 高级 · SSH 公钥与参数 (可选) ---
 enableSSHConfig=false

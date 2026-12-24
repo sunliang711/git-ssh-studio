@@ -265,13 +265,30 @@ func buildConntrackBlock(cfg SetupConfig) (string, error) {
 	return fmt.Sprintf("/ip firewall connection tracking set udp-timeout=%s\n", udpTimeout), nil
 }
 
-type upnpEntry struct {
+type whitelistEntry struct {
 	address string
 	comment string
 }
 
-func parseUPnPWhitelist(raw string) ([]upnpEntry, error) {
-	var out []upnpEntry
+type mgmtWhitelistSpec struct {
+	v4Entries []whitelistEntry
+	v6Entries []whitelistEntry
+}
+
+func (w mgmtWhitelistSpec) hasEntries() bool {
+	return len(w.v4Entries) > 0 || len(w.v6Entries) > 0
+}
+
+func (w mgmtWhitelistSpec) hasV4() bool {
+	return len(w.v4Entries) > 0
+}
+
+func (w mgmtWhitelistSpec) hasV6() bool {
+	return len(w.v6Entries) > 0
+}
+
+func splitWhitelistEntries(raw string) []whitelistEntry {
+	var out []whitelistEntry
 	normalized := strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), ",", "\n")
 	for _, line := range strings.Split(normalized, "\n") {
 		item := strings.TrimSpace(line)
@@ -289,14 +306,102 @@ func parseUPnPWhitelist(raw string) ([]upnpEntry, error) {
 				comment = strings.Join(fields[1:], " ")
 			}
 		}
-		if _, err := netip.ParseAddr(addr); err != nil {
-			if _, errPfx := netip.ParsePrefix(addr); errPfx != nil {
-				return nil, fmt.Errorf("无效的 UPnP 白名单地址 %q（示例: 10.1.1.29 或 10.1.1.29/32）", addr)
+		if addr != "" {
+			out = append(out, whitelistEntry{address: addr, comment: comment})
+		}
+	}
+	return out
+}
+
+func appendAddressListEntries(b *strings.Builder, cmdPrefix, listName string, entries []whitelistEntry, extraSuffix string) error {
+	for _, e := range entries {
+		if e.comment != "" {
+			qComment, err := QuoteROS(e.comment)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(b, "%s add address=%s list=%s comment=%s%s\n", cmdPrefix, e.address, listName, qComment, extraSuffix)
+		} else {
+			fmt.Fprintf(b, "%s add address=%s list=%s%s\n", cmdPrefix, e.address, listName, extraSuffix)
+		}
+	}
+	return nil
+}
+
+func parseUPnPWhitelist(raw string) ([]whitelistEntry, error) {
+	entries := splitWhitelistEntries(raw)
+	for _, e := range entries {
+		if _, err := netip.ParseAddr(e.address); err != nil {
+			if _, errPfx := netip.ParsePrefix(e.address); errPfx != nil {
+				return nil, fmt.Errorf("无效的 UPnP 白名单地址 %q（示例: 10.1.1.29 或 10.1.1.29/32）", e.address)
 			}
 		}
-		out = append(out, upnpEntry{address: addr, comment: comment})
 	}
-	return out, nil
+	return entries, nil
+}
+
+func isValidWhitelistDomain(s string) bool {
+	if len(s) == 0 || len(s) > 253 || !strings.ContainsRune(s, '.') {
+		return false
+	}
+	if strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
+		return false
+	}
+	labels := strings.Split(s, ".")
+	allDigits := true
+	for _, lbl := range labels {
+		if len(lbl) == 0 || len(lbl) > 63 {
+			return false
+		}
+		if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(lbl); i++ {
+			c := lbl[i]
+			if c < '0' || c > '9' {
+				allDigits = false
+			}
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	// Reject malformed dotted-numeric IPv4 like "1.2.3.999".
+	if allDigits {
+		return false
+	}
+	return true
+}
+
+func parseMgmtWhitelist(raw string) (mgmtWhitelistSpec, error) {
+	var spec mgmtWhitelistSpec
+	for _, e := range splitWhitelistEntries(raw) {
+		if addr, err := netip.ParseAddr(e.address); err == nil {
+			normalized := whitelistEntry{address: addr.String(), comment: e.comment}
+			if addr.Is4() {
+				spec.v4Entries = append(spec.v4Entries, normalized)
+			} else {
+				spec.v6Entries = append(spec.v6Entries, normalized)
+			}
+			continue
+		}
+		if pfx, err := netip.ParsePrefix(e.address); err == nil {
+			normalized := whitelistEntry{address: pfx.String(), comment: e.comment}
+			if pfx.Addr().Is4() {
+				spec.v4Entries = append(spec.v4Entries, normalized)
+			} else {
+				spec.v6Entries = append(spec.v6Entries, normalized)
+			}
+			continue
+		}
+		if isValidWhitelistDomain(e.address) {
+			spec.v4Entries = append(spec.v4Entries, e)
+			spec.v6Entries = append(spec.v6Entries, e)
+			continue
+		}
+		return mgmtWhitelistSpec{}, fmt.Errorf("无效的管理白名单地址 %q（支持 IPv4/IPv6、CIDR 或域名，例如 1.2.3.4/32、240e::/48、ddns.example.com）", e.address)
+	}
+	return spec, nil
 }
 
 func buildUPnPBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
@@ -326,16 +431,8 @@ func buildUPnPBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	fmt.Fprintf(&b, "/ip upnp set enabled=yes allow-disable-external-interface=%s\n", allowDisableExt)
 	fmt.Fprintf(&b, "/ip upnp interfaces add interface=%s type=internal\n", qBrName)
 	fmt.Fprintf(&b, "/ip upnp interfaces add interface=%s type=external\n", qWanOut)
-	for _, e := range entries {
-		if e.comment != "" {
-			qComment, err := QuoteROS(e.comment)
-			if err != nil {
-				return "", err
-			}
-			fmt.Fprintf(&b, "/ip firewall address-list add address=%s list=upnplist comment=%s\n", e.address, qComment)
-		} else {
-			fmt.Fprintf(&b, "/ip firewall address-list add address=%s list=upnplist\n", e.address)
-		}
+	if err := appendAddressListEntries(&b, "/ip firewall address-list", "upnplist", entries, ""); err != nil {
+		return "", err
 	}
 	return b.String(), nil
 }

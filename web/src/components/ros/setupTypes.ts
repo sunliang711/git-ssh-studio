@@ -73,6 +73,7 @@ export const defaultSetupConfig: ROSSetupConfig = {
   mgmt_guard_max_attempts: 4,
   mgmt_guard_window: '1m',
   mgmt_guard_ban_duration: '1h',
+  mgmt_whitelist: '',
 
   enable_ssh_config: false,
   ssh_strong_crypto: true,
@@ -394,6 +395,9 @@ export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): st
     `mgmtGuardMaxAttempts=${cfg.mgmt_guard_max_attempts || 4}`,
     `mgmtGuardWindow=${cfg.mgmt_guard_window || '1m'}`,
     `mgmtGuardBanDuration=${cfg.mgmt_guard_ban_duration || '1h'}`,
+    ...(cfg.mgmt_whitelist?.trim()
+      ? [`mgmtWhitelist=${cfg.mgmt_whitelist.replace(/\r?\n/g, ',').trim()}`]
+      : []),
     '',
     '# --- 高级 · SSH 公钥与参数 ---',
     `enableSSHConfig=${Boolean(cfg.enable_ssh_config)}`,

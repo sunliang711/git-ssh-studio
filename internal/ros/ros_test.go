@@ -192,7 +192,7 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if strings.Contains(res.Script, `allow www port`) {
 		t.Fatalf("expected LAN-only www (8000) rule skipped when allow lan traffic is present:\n%s", res.Script)
 	}
-	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 protocol=tcp`) {
+	if !strings.Contains(res.Script, `/ip firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 in-interface-list="WAN" protocol=tcp`) {
 		t.Fatalf("expected winbox (8291) to allow WAN access by default:\n%s", res.Script)
 	}
 	if !strings.Contains(res.Script, `/ip service disable [find name="reverse-proxy"]`) {
@@ -605,9 +605,8 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		t.Fatalf("custom services snippet failed: %v", err)
 	}
 	for _, want := range []string{
-		`allow ftp port from lan" dst-port=2121 in-interface-list="LAN"`,
-		`allow api port" dst-port=8788 protocol=tcp`,
-		`allow reverse-proxy port" dst-port=4443 protocol=tcp`,
+		`allow api port" dst-port=8788 in-interface-list="WAN" protocol=tcp`,
+		`allow reverse-proxy port" dst-port=4443 in-interface-list="WAN" protocol=tcp`,
 		`/ip service disable [find name="telnet"]`,
 		`/ip service set [find name="ftp"] disabled=no port=2121`,
 		`/ip service set [find name="api"] disabled=no port=8788`,
@@ -617,6 +616,9 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		if !strings.Contains(svcRes.Script, want) {
 			t.Fatalf("custom services snippet missing %q:\n%s", want, svcRes.Script)
 		}
+	}
+	if strings.Contains(svcRes.Script, `allow ftp port`) {
+		t.Fatalf("LAN-only ftp should be skipped in unified ModuleServices snippet:\n%s", svcRes.Script)
 	}
 
 	// 3. Backup snippet with encryption + .rsc export.
@@ -1517,8 +1519,8 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	stage3Idx := strings.Index(res.Script, `comment="mgmt bruteforce -> blacklist"`)
 	stage2Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage3"`)
 	stage1Idx := strings.Index(res.Script, `comment="mgmt bruteforce stage1"`)
-	allowSSHIdx := strings.Index(res.Script, `comment="allow ssh port" dst-port=20000 protocol=tcp src-address-list=!blacklist`)
-	allowWinboxIdx := strings.Index(res.Script, `comment="allow winbox port" dst-port=8291 protocol=tcp src-address-list=!blacklist`)
+	allowSSHIdx := strings.Index(res.Script, `comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist`)
+	allowWinboxIdx := strings.Index(res.Script, `comment="allow winbox port" dst-port=8291 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist`)
 	if stage3Idx < 0 || stage2Idx < 0 || stage1Idx < 0 || allowSSHIdx < 0 || allowWinboxIdx < 0 {
 		t.Fatalf("missing brute-force rules in default setup:\n%s", res.Script)
 	}
@@ -1544,7 +1546,7 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	if !strings.Contains(pubRes.Script, `address-list=blacklist address-list-timeout=30m chain=input comment="mgmt bruteforce -> blacklist" connection-state=new dst-port=20000,8291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage2`) {
 		t.Fatalf("expected combined dst-port=20000,8291 rule excluding www:\n%s", pubRes.Script)
 	}
-	if strings.Contains(pubRes.Script, `allow www port" dst-port=8000 protocol=tcp src-address-list=!blacklist`) {
+	if strings.Contains(pubRes.Script, `allow www port" dst-port=8000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist`) {
 		t.Fatalf("www rule must not have blacklist guard:\n%s", pubRes.Script)
 	}
 	if !strings.Contains(strings.Join(pubRes.Warnings, "\n"), "未纳入连接限频") {
@@ -1570,12 +1572,11 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 		t.Fatalf("did not expect redundant LAN-only port rules in full setup:\n%s", lanRes.Script)
 	}
 
-	// 4. ModuleServices snippet with PlaceBeforeZero and CleanupExisting keeps LAN-only rules for unknown router firewalls.
+	// 4. ModuleServices snippet always emits step-1 cleanup and matches full-script unified WAN rules.
 	snip, err := GenerateSetupSnippet(SetupConfig{
 		WinboxPort: "28291",
 	}, SetupSnippetOptions{
 		Module:          ModuleServices,
-		CleanupExisting: true,
 		PlaceBeforeZero: true,
 	})
 	if err != nil {
@@ -1583,14 +1584,17 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	}
 	for _, want := range []string{
 		`comment~"^(mgmt bruteforce|allow `,
+		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
 		`dst-port=20000,28291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
-		`comment="allow ssh port" dst-port=20000 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
-		`comment="allow www port from lan" dst-port=8000 in-interface-list="LAN" protocol=tcp place-before=($inFirst->0)`,
-		`comment="allow winbox port" dst-port=28291 protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+		`comment="allow winbox port" dst-port=28291 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 	} {
 		if !strings.Contains(snip.Script, want) {
 			t.Fatalf("ModuleServices snippet missing %q:\n%s", want, snip.Script)
 		}
+	}
+	if strings.Contains(snip.Script, `allow www port`) {
+		t.Fatalf("LAN-only www should be skipped in unified ModuleServices snippet:\n%s", snip.Script)
 	}
 
 	// 5. Validation & .conf round-trip & MergeSetupConfig.
@@ -1749,5 +1753,134 @@ func TestScriptFilenameAndIPv6ManagementPorts(t *testing.T) {
 	}
 	if got := MergeSetupConfig(SetupConfig{ScriptFilename: "base.rsc"}, SetupConfig{}); got.ScriptFilename != "base.rsc" {
 		t.Fatalf("MergeSetupConfig dropped ScriptFilename: %q", got.ScriptFilename)
+	}
+}
+
+func TestMgmtWhitelist(t *testing.T) {
+	// 1. Mixed IPv4 + IPv6 + domain splits address-lists properly, guards both IPv4 & IPv6, and skips brute-force.
+	res, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableIPv6:        true,
+		SSHLanOnly:        BoolPtr(false),
+		WWWLanOnly:        BoolPtr(false),
+		WinboxLanOnly:     BoolPtr(false),
+		MgmtWhitelist:     "47.92.194.5|aliyun\n240e:1234::/48|home-v6\nddns.example.com|jump",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup with mgmtWhitelist failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip firewall address-list add address=47.92.194.5 list=mgmt_whitelist comment="aliyun"`,
+		`/ip firewall address-list add address=ddns.example.com list=mgmt_whitelist comment="jump"`,
+		`/ip firewall filter add action=accept chain=input comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist`,
+		`/ip firewall filter add action=accept chain=input comment="allow www port" dst-port=8000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist`,
+		`/ip firewall filter add action=accept chain=input comment="allow winbox port" dst-port=8291 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist`,
+		`/ipv6 firewall address-list add address=240e:1234::/48 list=mgmt_whitelist comment="home-v6"`,
+		`/ipv6 firewall address-list add address=ddns.example.com list=mgmt_whitelist comment="jump"`,
+		`/ipv6 firewall filter add action=accept chain=input comment="allow ssh port" dst-port=20000 in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist`,
+	} {
+		if !strings.Contains(res.Script, want) {
+			t.Fatalf("expected %q in whitelisted setup:\n%s", want, res.Script)
+		}
+	}
+	if strings.Contains(res.Script, `/ip firewall address-list add address=240e:1234::/48`) {
+		t.Fatalf("IPv6 CIDR must not be added to IPv4 address-list:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `/ipv6 firewall address-list add address=47.92.194.5`) {
+		t.Fatalf("IPv4 address must not be added to IPv6 address-list:\n%s", res.Script)
+	}
+	if strings.Contains(res.Script, `mgmt bruteforce`) || strings.Contains(res.Script, `src-address-list=!blacklist`) {
+		t.Fatalf("brute-force rules should be skipped when mgmtWhitelist is active:\n%s", res.Script)
+	}
+
+	// 2. IPv4-only whitelist keeps IPv6 public management ports closed and emits warning.
+	v4OnlyRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableIPv6:        true,
+		SSHLanOnly:        BoolPtr(false),
+		WWWLanOnly:        BoolPtr(true),
+		WinboxLanOnly:     BoolPtr(true),
+		MgmtWhitelist:     "1.2.3.0/24|office",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(IPv4-only whitelist) failed: %v", err)
+	}
+	if strings.Contains(v4OnlyRes.Script, `/ipv6 firewall filter add action=accept chain=input comment="allow `) {
+		t.Fatalf("IPv6-less whitelist must not open IPv6 public management ports:\n%s", v4OnlyRes.Script)
+	}
+	if !strings.Contains(strings.Join(v4OnlyRes.Warnings, "\n"), "未包含 IPv6") {
+		t.Fatalf("expected IPv6-omitted warning, got: %+v", v4OnlyRes.Warnings)
+	}
+
+	// 3. IPv6-only whitelist keeps IPv4 WAN management ports closed and emits warning.
+	v6OnlyRes, err := GenerateSetup(SetupConfig{
+		Subnet:            "10.1.1.0/24",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableIPv6:        true,
+		SSHLanOnly:        BoolPtr(false),
+		WWWLanOnly:        BoolPtr(true),
+		WinboxLanOnly:     BoolPtr(true),
+		MgmtWhitelist:     "240e:1234::1",
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetup(IPv6-only whitelist) failed: %v", err)
+	}
+	if strings.Contains(v6OnlyRes.Script, `comment="allow ssh port" dst-port=20000 in-interface-list="WAN"`) {
+		t.Fatalf("IPv4-less whitelist must not open IPv4 WAN ports:\n%s", v6OnlyRes.Script)
+	}
+	if !strings.Contains(v6OnlyRes.Script, `/ipv6 firewall filter add action=accept chain=input comment="allow ssh port" dst-port=20000 in-interface-list=!"LAN" protocol=tcp src-address-list=mgmt_whitelist`) {
+		t.Fatalf("expected IPv6 whitelisted allow rule:\n%s", v6OnlyRes.Script)
+	}
+	if !strings.Contains(strings.Join(v6OnlyRes.Warnings, "\n"), "未包含 IPv4") {
+		t.Fatalf("expected IPv4-omitted warning, got: %+v", v6OnlyRes.Warnings)
+	}
+
+	// 4. ModuleServices with whitelist cleans old rules first and supports place-before.
+	svcSnip, err := GenerateSetupSnippet(SetupConfig{
+		SSHLanOnly:    BoolPtr(false),
+		WWWLanOnly:    BoolPtr(true),
+		WinboxLanOnly: BoolPtr(true),
+		MgmtWhitelist: "1.2.3.4",
+	}, SetupSnippetOptions{
+		Module:          ModuleServices,
+		PlaceBeforeZero: true,
+	})
+	if err != nil {
+		t.Fatalf("ModuleServices with whitelist failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow `,
+		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
+		`/ip firewall address-list add address=1.2.3.4 list=mgmt_whitelist`,
+		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist place-before=($inFirst->0)`,
+	} {
+		if !strings.Contains(svcSnip.Script, want) {
+			t.Fatalf("ModuleServices whitelist snippet missing %q:\n%s", want, svcSnip.Script)
+		}
+	}
+
+	// 5. Reject invalid whitelist entries (including malformed dotted-numeric IPv4).
+	for _, bad := range []string{"1.2.3.999", "localhost", `bad"host.com`, "10.0.0.1/99"} {
+		if _, err := GenerateSetupSnippet(SetupConfig{MgmtWhitelist: bad}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
+			t.Fatalf("expected validation error for mgmtWhitelist=%q", bad)
+		}
+	}
+
+	// 6. .conf round-trip & MergeSetupConfig.
+	rendered := RenderUpdatedSetupConfig("", SetupConfig{
+		MgmtWhitelist: "1.2.3.4|office\nddns.example.com|home",
+	}, true)
+	parsed, err := ParseConfig(rendered, true)
+	if err != nil {
+		t.Fatalf("ParseConfig failed: %v", err)
+	}
+	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
+	if merged.MgmtWhitelist != "1.2.3.4|office,ddns.example.com|home" {
+		t.Fatalf("unexpected merged MgmtWhitelist: %q", merged.MgmtWhitelist)
 	}
 }

@@ -79,6 +79,7 @@ func RenderUpdatedSetupConfig(orig string, cfg SetupConfig, redactSecrets bool) 
 		{"mgmtGuardMaxAttempts", strconv.Itoa(cfg.MgmtGuardMaxAttempts), true},
 		{"mgmtGuardWindow", cfg.MgmtGuardWindow, true},
 		{"mgmtGuardBanDuration", cfg.MgmtGuardBanDuration, true},
+		{"mgmtWhitelist", strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(cfg.MgmtWhitelist), "\r\n", ","), "\n", ","), strings.TrimSpace(cfg.MgmtWhitelist) != ""},
 
 		{"enableSSHConfig", boolStr(cfg.EnableSSHConfig), true},
 		{"sshStrongCrypto", boolStr(BoolOr(cfg.SSHStrongCrypto, true)), true},
