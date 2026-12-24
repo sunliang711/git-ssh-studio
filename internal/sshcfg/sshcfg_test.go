@@ -504,3 +504,127 @@ func TestScanKnownHostConflictsManyTargets(t *testing.T) {
 		t.Fatalf("expected box-00 to remain primaryAlias over box-dup, got %v", res.UnreachableAliases)
 	}
 }
+
+func TestUpsertPreservesSectionBannersAfterWildcardHost(t *testing.T) {
+	p, _, ed := setupTestSSHEnv(t)
+
+	initial := `Host *
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+
+#######################################
+# home hosts
+Host shroslan
+    HostName 10.1.1.1
+    User userxx1
+
+Host macmini
+    HostName 10.1.1.164
+    User eagle
+
+#######################################
+# chief hosts
+Host frp200
+    HostName 10.2.1.200
+    User root
+
+Host shros
+    HostName shros.rustez.cc
+    User userxx1
+    Port 20000
+`
+	if err := os.WriteFile(p.InitSharedSSHConfig, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := ed.UpsertHost(UpsertHostRequest{
+		OriginalAlias: "shros",
+		OriginalFile:  p.InitSharedSSHConfig,
+		TargetFile:    p.InitSharedSSHConfig,
+		Aliases:       []string{"shros"},
+		Group:         "chief hosts",
+		Options: []HostOption{
+			{Key: "HostName", Value: "shros.rustez.cc"},
+			{Key: "User", Value: "userxx1"},
+			{Key: "Port", Value: "20000"},
+			{Key: "ProxyJump", Value: "aliyun"},
+		},
+		DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertHost dry-run failed: %v", err)
+	}
+	if len(res.Changes) != 1 {
+		t.Fatalf("expected 1 file change, got %d", len(res.Changes))
+	}
+
+	expected := `Host *
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+
+#######################################
+# home hosts
+Host shroslan
+    HostName 10.1.1.1
+    User userxx1
+
+Host macmini
+    HostName 10.1.1.164
+    User eagle
+
+#######################################
+# chief hosts
+Host frp200
+    HostName 10.2.1.200
+    User root
+
+Host shros
+    HostName shros.rustez.cc
+    User userxx1
+    Port 20000
+    ProxyJump aliyun
+`
+	if res.Changes[0].NewContent != expected {
+		t.Fatalf("unexpected rendered config:\n--- got ---\n%s\n--- want ---\n%s", res.Changes[0].NewContent, expected)
+	}
+}
+
+func TestDeleteFirstHostInGroupKeepsSectionBanner(t *testing.T) {
+	p, _, ed := setupTestSSHEnv(t)
+
+	initial := `Host *
+    ServerAliveInterval 60
+
+#######################################
+# home hosts
+Host shroslan
+    HostName 10.1.1.1
+
+Host macmini
+    HostName 10.1.1.164
+`
+	if err := os.WriteFile(p.InitSharedSSHConfig, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := ed.DeleteHost(DeleteHostRequest{
+		File:   p.InitSharedSSHConfig,
+		Alias:  "shroslan",
+		DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("DeleteHost failed: %v", err)
+	}
+
+	expected := `Host *
+    ServerAliveInterval 60
+
+#######################################
+# home hosts
+Host macmini
+    HostName 10.1.1.164
+`
+	if res.Changes[0].NewContent != expected {
+		t.Fatalf("unexpected rendered config after delete:\n--- got ---\n%s\n--- want ---\n%s", res.Changes[0].NewContent, expected)
+	}
+}

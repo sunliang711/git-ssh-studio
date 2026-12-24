@@ -58,8 +58,12 @@ func parseSSHConfig(content string) parsedDoc {
 		if !inBlock {
 			// Detect group banner comments like "# home hosts" or "# chief hosts".
 			if isSectionDivider(trimmed) {
-				doc.preamble = append(doc.preamble, pendingComments...)
-				pendingComments = []string{line}
+				if len(doc.blocks) == 0 && !hasSectionDivider(pendingComments) {
+					doc.preamble = append(doc.preamble, pendingComments...)
+					pendingComments = []string{line}
+				} else {
+					pendingComments = append(pendingComments, line)
+				}
 				continue
 			}
 			if strings.HasPrefix(trimmed, "#") {
@@ -68,20 +72,18 @@ func parseSSHConfig(content string) parsedDoc {
 					if lbl != "" {
 						currentGroup = lbl
 					}
-					doc.preamble = append(doc.preamble, pendingComments...)
-					doc.preamble = append(doc.preamble, line)
-					pendingComments = nil
-					continue
 				}
 				pendingComments = append(pendingComments, line)
 				continue
 			}
 			if trimmed == "" {
-				if len(pendingComments) > 0 {
+				if len(doc.blocks) == 0 && !hasSectionDivider(pendingComments) {
 					doc.preamble = append(doc.preamble, pendingComments...)
+					doc.preamble = append(doc.preamble, line)
 					pendingComments = nil
+				} else {
+					pendingComments = append(pendingComments, line)
 				}
-				doc.preamble = append(doc.preamble, line)
 				continue
 			}
 			// Top-level directive outside Host/Match (e.g. Include).
@@ -96,46 +98,26 @@ func parseSSHConfig(content string) parsedDoc {
 		// Inside an existing Host/Match block.
 		if isSectionDivider(trimmed) {
 			flushBlock()
-			pendingComments = []string{line}
+			pendingComments = append(pendingComments, line)
 			continue
 		}
-		if strings.HasPrefix(trimmed, "#") && len(current.rawLines) > 1 {
-			// Check if this comment belongs to a section header right below, or to the block itself.
-			if isCommentedDirective(trimmed) {
+		if strings.HasPrefix(trimmed, "#") {
+			if len(pendingComments) == 0 && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || isCommentedDirective(trimmed)) {
 				current.rawLines = append(current.rawLines, line)
-				continue
+			} else {
+				pendingComments = append(pendingComments, line)
 			}
+			continue
 		}
 		if trimmed == "" {
 			// Blank line ends trailing accumulation cleanly if another block follows; keep inside block only until next block.
 			pendingComments = append(pendingComments, line)
 			continue
 		}
-		// Flush any blank lines or section comments collected since last directive as part of this block if we see another directive.
+		// Flush any blank lines or non-section comments collected since last directive as part of this block.
 		if len(pendingComments) > 0 {
-			// If previous pending comment was a section divider, the block actually ended before it.
-			hasDivider := false
-			for _, pc := range pendingComments {
-				if isSectionDivider(strings.TrimSpace(pc)) {
-					hasDivider = true
-					break
-				}
-			}
-			if hasDivider {
-				flushBlock()
-				for _, pc := range pendingComments {
-					t := strings.TrimSpace(pc)
-					if strings.HasPrefix(t, "#") && !isSectionDivider(t) {
-						if lbl := strings.TrimSpace(strings.TrimPrefix(t, "#")); lbl != "" {
-							currentGroup = lbl
-						}
-					}
-				}
-				// Re-start non-block accumulation with current line as directive? Keep simple: attach divider to next block's leadingComments.
-			} else {
-				current.rawLines = append(current.rawLines, pendingComments...)
-				pendingComments = nil
-			}
+			current.rawLines = append(current.rawLines, pendingComments...)
+			pendingComments = nil
 		}
 
 		current.rawLines = append(current.rawLines, line)
@@ -231,6 +213,15 @@ func parseBlockHeader(trimmed string) (kind string, aliases []string) {
 
 func isSectionDivider(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "####")
+}
+
+func hasSectionDivider(lines []string) bool {
+	for _, l := range lines {
+		if isSectionDivider(strings.TrimSpace(l)) {
+			return true
+		}
+	}
+	return false
 }
 
 func isCommentedDirective(trimmed string) bool {

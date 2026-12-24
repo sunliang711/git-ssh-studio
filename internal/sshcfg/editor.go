@@ -364,9 +364,15 @@ func insertBlockIntoGroup(doc parsedDoc, block parsedBlock) parsedDoc {
 func removeBlockByAlias(doc parsedDoc, alias string) (parsedDoc, bool) {
 	removed := false
 	out := make([]parsedBlock, 0, len(doc.blocks))
-	for _, b := range doc.blocks {
+	for i := 0; i < len(doc.blocks); i++ {
+		b := doc.blocks[i]
 		if !removed && blockHasAlias(b, alias) {
 			removed = true
+			if hasSectionDivider(b.leadingComments) && i+1 < len(doc.blocks) &&
+				b.group != "" && strings.EqualFold(doc.blocks[i+1].group, b.group) &&
+				!hasSectionDivider(doc.blocks[i+1].leadingComments) {
+				doc.blocks[i+1].leadingComments = b.leadingComments
+			}
 			continue
 		}
 		out = append(out, b)
