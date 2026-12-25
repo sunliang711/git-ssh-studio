@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Network, Settings2 } from 'lucide-react';
 import { api } from '../api/client';
+import { HeaderActions } from '../components/HeaderActions';
 import { PortMappingPanel } from '../components/ros/PortMappingPanel';
 import { RosSetupWorkspace } from '../components/ros/RosSetupWorkspace';
 import {
@@ -9,7 +9,9 @@ import {
   stableConfigSignature,
 } from '../components/ros/setupTypes';
 import { usePortMapping } from '../components/ros/usePortMapping';
+import { PillTabs, SurfaceButton } from '../components/ui/primitives';
 import { useSessionState } from '../components/useSessionState';
+import { RefreshCw } from 'lucide-react';
 import type {
   EditPreviewResponse,
   ROSOverview,
@@ -45,14 +47,11 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
     { persist: true },
   );
   const [loadedOverview, setLoadedOverview] = useSessionState<ROSOverview | null>('ros.overview', ros);
-  // Config file chosen by the user; empty means the default one.
   const [configPath, setConfigPath] = useSessionState('ros.configPath', '', { persist: true });
   const [loadingCfg, setLoadingCfg] = useState(false);
   const pm = usePortMapping();
 
-  // Setup state. Kept in memory across page switches because the form is long and holds unsaved input.
   const [setupCfg, setSetupCfg] = useSessionState<ROSSetupConfig>('ros.setup.cfg', defaultSetupConfig);
-  // Signature of the config last filled in from the server; empty until the first overview arrives.
   const [seededSignature, setSeededSignature] = useSessionState('ros.setup.seeded', '');
   const [setupResult, setSetupResult] = useSessionState<ROSSetupResult | null>('ros.setup.result', null);
   const [resultSignature, setResultSignature] = useSessionState('ros.setup.resultSignature', '');
@@ -66,7 +65,6 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   const applyOverview = (ov: ROSOverview, replaceMappings: boolean) => {
     setLoadedOverview(ov);
     pm.seed(ov.port_mapping, replaceMappings);
-    // A background refresh must not wipe what the user has typed into the setup form.
     if (!setupEdited) {
       const incoming = normalizeSetupConfig(ov.setup);
       setSetupCfg(incoming);
@@ -80,7 +78,6 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
       applyOverview(ros, false);
       return;
     }
-    // The app-wide refresh only reads the default config, so re-read the file the user picked.
     let cancelled = false;
     api
       .getROS(configPath)
@@ -173,87 +170,90 @@ export const RosPage: React.FC<RosPageProps> = ({ ros, onRequestDiff, onNotify }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-100">RouterOS 脚本工具</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            集成 <code className="text-slate-300">portMapping.sh</code>（DNAT + HairpinNAT）与{' '}
-            <code className="text-slate-300">ros-setup.sh</code>（初始化 setup.rsc）
+    <>
+      <HeaderActions>
+        <SurfaceButton disabled={loadingCfg} onClick={() => void handleLoadConfig(configPath)}>
+          <RefreshCw className={`h-3.5 w-3.5 ${loadingCfg ? 'animate-spin' : ''}`} />
+          重新读取
+        </SurfaceButton>
+      </HeaderActions>
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <PillTabs
+            ariaLabel="RouterOS 工具模块"
+            value={subTab}
+            onChange={setSubTab}
+            options={[
+              { id: 'port-mapping', label: '端口映射' },
+              { id: 'setup', label: '初始化脚本' },
+            ]}
+          />
+          <p className="text-[12px] text-[var(--gs-text-3)]">
+            {subTab === 'port-mapping'
+              ? 'portMapping.sh · DNAT 与 HairpinNAT 规则'
+              : 'ros-setup.sh · 完整路由器初始化脚本'}
           </p>
         </div>
 
-        <div className="flex rounded-lg border border-slate-800 bg-slate-900 p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setSubTab('port-mapping')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-              subTab === 'port-mapping'
-                ? 'bg-sky-600 text-white'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Network className="h-3.5 w-3.5" />
-            端口映射 (portMapping)
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('setup')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-              subTab === 'setup' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            初始化脚本 (ros-setup)
-          </button>
-        </div>
+        {subTab === 'port-mapping' ? (
+          <PortMappingPanel
+            pm={pm}
+            overview={loadedOverview}
+            loadingConfig={loadingCfg}
+            onLoadConfig={(path) => void handleLoadConfig(path)}
+            onSaveConfig={handleSavePortMapping}
+            onCopy={(text, label) => void handleCopy(text, label)}
+            onDownload={downloadText}
+            onNotify={onNotify}
+          />
+        ) : (
+          <RosSetupWorkspace
+            cfg={setupCfg}
+            cfgEdited={setupEdited}
+            onChange={(patch) => setSetupCfg((prev) => ({ ...prev, ...patch }))}
+            onReplaceConfig={(next, name) => {
+              setSetupCfg(next);
+              onNotify('ok', `已切换到配置档案「${name}」`);
+            }}
+            template={loadedOverview?.config_template}
+            importing={importingSetupConf}
+            importedPath={importedSetupPath}
+            onImport={(p) => void handleImportSetupConf(p)}
+            onSaveToConf={(redactSecrets) => {
+              const target = importedSetupPath || loadedOverview?.config_path || '';
+              onRequestDiff(
+                `写回 ros-setup 配置到 ${target || 'config'}${redactSecrets ? '（已脱敏）' : '（含密码/Token）'}`,
+                () =>
+                  api.saveROSSetupConfig({
+                    config_path: target,
+                    setup: setupCfg,
+                    redact_secrets: redactSecrets,
+                    dry_run: true,
+                  }),
+                () =>
+                  api.saveROSSetupConfig({
+                    config_path: target,
+                    setup: setupCfg,
+                    redact_secrets: redactSecrets,
+                    dry_run: false,
+                  }),
+              );
+            }}
+            onDownloadTemplate={() =>
+              loadedOverview?.config_template &&
+              downloadText('ros-setup.conf', loadedOverview.config_template)
+            }
+            setupResult={setupResult}
+            resultStale={Boolean(setupResult) && resultSignature !== setupSignature}
+            generatingSetup={generatingSetup}
+            onGenerateSetup={handleGenerateSetup}
+            onCopy={(text, label) => void handleCopy(text, label)}
+            onDownload={downloadText}
+            onNotify={onNotify}
+          />
+        )}
       </div>
-
-      {subTab === 'port-mapping' ? (
-        <PortMappingPanel
-          pm={pm}
-          overview={loadedOverview}
-          loadingConfig={loadingCfg}
-          onLoadConfig={(path) => void handleLoadConfig(path)}
-          onSaveConfig={handleSavePortMapping}
-          onCopy={(text, label) => void handleCopy(text, label)}
-          onDownload={downloadText}
-          onNotify={onNotify}
-        />
-      ) : (
-        <RosSetupWorkspace
-          cfg={setupCfg}
-          cfgEdited={setupEdited}
-          onChange={(patch) => setSetupCfg((prev) => ({ ...prev, ...patch }))}
-          onReplaceConfig={(next, name) => {
-            setSetupCfg(next);
-            onNotify('ok', `已切换到配置档案「${name}」`);
-          }}
-          template={loadedOverview?.config_template}
-          importing={importingSetupConf}
-          importedPath={importedSetupPath}
-          onImport={(p) => void handleImportSetupConf(p)}
-          onSaveToConf={(redactSecrets) => {
-            const target = importedSetupPath || loadedOverview?.config_path || '';
-            onRequestDiff(
-              `写回 ros-setup 配置到 ${target || 'config'}${redactSecrets ? '（已脱敏）' : '（含密码/Token）'}`,
-              () => api.saveROSSetupConfig({ config_path: target, setup: setupCfg, redact_secrets: redactSecrets, dry_run: true }),
-              () => api.saveROSSetupConfig({ config_path: target, setup: setupCfg, redact_secrets: redactSecrets, dry_run: false }),
-            );
-          }}
-          onDownloadTemplate={() =>
-            loadedOverview?.config_template &&
-            downloadText('ros-setup.conf', loadedOverview.config_template)
-          }
-          setupResult={setupResult}
-          resultStale={Boolean(setupResult) && resultSignature !== setupSignature}
-          generatingSetup={generatingSetup}
-          onGenerateSetup={handleGenerateSetup}
-          onCopy={(text, label) => void handleCopy(text, label)}
-          onDownload={downloadText}
-          onNotify={onNotify}
-        />
-      )}
-    </div>
+    </>
   );
 };

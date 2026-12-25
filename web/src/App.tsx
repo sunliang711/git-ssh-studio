@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
-import { useGitDrafts } from './components/git/useGitDrafts';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { useGitDrafts } from './components/git/useGitDrafts';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
+import { isConcrete } from './components/ssh/hostModel';
+import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitPage } from './pages/GitPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { RosPage } from './pages/RosPage';
 import { SshPage } from './pages/SshPage';
 import { TunnelPage } from './pages/TunnelPage';
@@ -33,8 +36,13 @@ const tabFromHash = (): NavTab => {
 export const App: React.FC = () => {
   const [tab, setTabState] = useState<NavTab>(tabFromHash);
   const [refreshing, setRefreshing] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<string>('');
   const [banner, setBanner] = useState<Banner | null>(null);
   const bannerSeq = useRef(0);
+
+  const [selectedHostGroup, setSelectedHostGroup] = useState('');
+  const [selectedBackupId, setSelectedBackupId] = useState<string | null>(null);
+  const [quickLog, setQuickLog] = useState<{ name: string; content: string } | null>(null);
 
   // 当前页面记在地址栏 hash 里：刷新后停留在原页面，浏览器前进/后退也能切换。
   const setTab = useCallback((next: NavTab) => {
@@ -87,6 +95,10 @@ export const App: React.FC = () => {
       setSsh(sshRes);
       setTunnels(tunRes.tunnels || []);
       setRos(rosRes);
+      const now = new Date();
+      setCheckedAt(
+        `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      );
     } catch (err) {
       notify('error', (err as Error).message);
     } finally {
@@ -102,6 +114,31 @@ export const App: React.FC = () => {
     const res = await api.listTunnels();
     setTunnels(res.tunnels || []);
   }, []);
+
+  const quickReconnectTunnel = useCallback(
+    async (name: string) => {
+      try {
+        await api.reconnectTunnel(name);
+        notify('ok', `隧道 ${name} 已连接`);
+        await refreshAll();
+      } catch (err) {
+        notify('error', (err as Error).message);
+      }
+    },
+    [notify, refreshAll],
+  );
+
+  const quickViewTunnelLog = useCallback(
+    async (name: string) => {
+      try {
+        const res = await api.getTunnelLog(name);
+        setQuickLog({ name, content: res.log });
+      } catch (err) {
+        notify('error', (err as Error).message);
+      }
+    },
+    [notify],
+  );
 
   const handleRequestDiff = async (
     title: string,
@@ -136,6 +173,20 @@ export const App: React.FC = () => {
     }
   };
 
+  const hostCount = useMemo(
+    () => (ssh?.hosts || []).filter(isConcrete).length,
+    [ssh],
+  );
+
+  const hostGroups = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const h of ssh?.hosts || []) {
+      if (!isConcrete(h) || !h.group) continue;
+      map.set(h.group, (map.get(h.group) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
+  }, [ssh]);
+
   return (
     <Layout
       activeTab={tab}
@@ -144,14 +195,35 @@ export const App: React.FC = () => {
       refreshing={refreshing}
       banner={banner}
       onClearBanner={clearBanner}
-      doctorIssues={doctor ? doctor.report.counts : null}
+      hostCount={hostCount}
+      tunnelCount={tunnels.length}
+      hostGroups={hostGroups}
+      selectedHostGroup={selectedHostGroup}
+      onSelectHostGroup={setSelectedHostGroup}
+      onSelectHost={() => setSelectedHostGroup('')}
+      user={{
+        name: git?.global_user.name || '',
+        email: git?.global_user.email || '',
+      }}
+      doctorChecks={doctor?.report.checks || []}
+      backups={backups}
+      hosts={ssh?.hosts || []}
+      tunnels={tunnels}
+      onQuickReconnectTunnel={(name) => void quickReconnectTunnel(name)}
+      onQuickViewTunnelLog={(name) => void quickViewTunnelLog(name)}
     >
       <ErrorBoundary key={tab}>
         {tab === 'doctor' && (
           <DoctorPage
             doctor={doctor}
             backups={backups}
-            onRequestDiff={handleRequestDiff}
+            tunnels={tunnels}
+            checkedAt={checkedAt}
+            refreshing={refreshing}
+            onRefresh={() => void refreshAll()}
+            onReconnectTunnel={(name) => void quickReconnectTunnel(name)}
+            onViewTunnelLog={(name) => void quickViewTunnelLog(name)}
+            onSelectBackup={setSelectedBackupId}
             onNotify={notify}
             onNavigate={setTab}
           />
@@ -160,7 +232,13 @@ export const App: React.FC = () => {
           <GitPage git={git} controller={gitDrafts} onRequestDiff={handleRequestDiff} />
         )}
         {tab === 'ssh' && (
-          <SshPage ssh={ssh} onRequestDiff={handleRequestDiff} onNotify={notify} />
+          <SshPage
+            ssh={ssh}
+            selectedGroup={selectedHostGroup}
+            onSelectGroup={setSelectedHostGroup}
+            onRequestDiff={handleRequestDiff}
+            onNotify={notify}
+          />
         )}
         {tab === 'tunnels' && (
           <TunnelPage
@@ -174,6 +252,18 @@ export const App: React.FC = () => {
         {tab === 'ros' && (
           <RosPage ros={ros} onRequestDiff={handleRequestDiff} onNotify={notify} />
         )}
+        {tab === 'history' && (
+          <HistoryPage
+            doctor={doctor}
+            backups={backups}
+            selectedId={selectedBackupId}
+            onSelectId={setSelectedBackupId}
+            refreshing={refreshing}
+            onRefresh={() => void refreshAll()}
+            onRequestDiff={handleRequestDiff}
+            onNotify={notify}
+          />
+        )}
       </ErrorBoundary>
 
       <DiffModal
@@ -183,6 +273,8 @@ export const App: React.FC = () => {
         onCancel={() => setPendingDiff(null)}
         onConfirm={() => void handleConfirmDiff()}
       />
+
+      {quickLog && <TunnelLogModal {...quickLog} onClose={() => setQuickLog(null)} />}
     </Layout>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import type { PendingChange } from './pending';
+import { PrimaryButton, SecondaryButton } from '../ui/primitives';
 
 interface SaveBarProps {
   count: number;
@@ -22,27 +23,29 @@ export const SaveBar: React.FC<SaveBarProps> = ({ count, changes, onJump, onDisc
     <div
       role="region"
       aria-label="未保存的改动"
-      className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 shadow-2xl shadow-black/40 backdrop-blur-md"
+      className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[var(--gs-border)] bg-[var(--gs-card)] px-5 py-3.5 shadow-[var(--gs-shadow-pop)]"
     >
       <div className="min-w-0 flex-1 space-y-1">
         {blocked ? (
           <button
             type="button"
             onClick={() => onJump(blocked)}
-            className="text-left text-xs font-medium text-rose-300 underline-offset-2 hover:underline"
+            className="text-left text-[13px] font-medium text-[var(--gs-danger-text)] underline-offset-2 hover:underline"
           >
-            {blocked.issue}，去改 ›
+            {blocked.issue}，去修改 ›
           </button>
         ) : (
-          <div className="text-xs font-medium text-amber-300">{count} 处未保存</div>
+          <div className="text-[13px] font-medium text-[var(--gs-warn-text)]">
+            已修改 {count} 项，写入前自动备份
+          </div>
         )}
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px]">
           {changes.map((c) => (
             <button
               key={`${c.targetPath}-${c.module}`}
               type="button"
               onClick={() => onJump(c)}
-              className="text-slate-400 hover:text-slate-100"
+              className="text-[var(--gs-text-2)] hover:text-[var(--gs-text)]"
             >
               {c.title}
             </button>
@@ -50,25 +53,17 @@ export const SaveBar: React.FC<SaveBarProps> = ({ count, changes, onJump, onDisc
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <button
-          type="button"
+        <SecondaryButton
           onClick={() => (confirming ? onDiscard() : setConfirming(true))}
           onBlur={() => setConfirming(false)}
-          className={`rounded-lg px-3 py-2 text-xs ${
-            confirming ? 'bg-rose-500/15 text-rose-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-          }`}
+          className={confirming ? 'bg-[var(--gs-danger-bg)]! text-[var(--gs-danger-text)]!' : ''}
         >
-          {confirming ? '确定全部放弃？' : '全部放弃'}
-        </button>
-        <button
-          type="button"
-          disabled={Boolean(blocked)}
-          onClick={onSave}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
-        >
+          {confirming ? '确定还原？' : '还原'}
+        </SecondaryButton>
+        <PrimaryButton disabled={Boolean(blocked)} onClick={onSave}>
           <Save className="h-3.5 w-3.5" />
-          预览并保存
-        </button>
+          预览修改
+        </PrimaryButton>
       </div>
     </div>
   );

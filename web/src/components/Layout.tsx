@@ -1,18 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
   ArrowLeftRight,
   CheckCircle2,
+  ChevronRight,
+  ChevronsUpDown,
   GitBranch,
-  Moon,
-  Network,
-  RefreshCw,
+  GitFork,
+  History,
+  LayoutGrid,
+  Menu,
+  PanelLeft,
+  Router,
+  Search,
   Server,
-  Shield,
-  Sun,
   X,
   XCircle,
 } from 'lucide-react';
+import type { BackupRecord, CheckItem, HostEntry, TunnelInfo } from '../types/api';
+import { CommandPalette } from './CommandPalette';
+import { HEADER_ACTIONS_ID } from './HeaderActions';
+import { NotificationMenu } from './NotificationMenu';
+import { UserMenu } from './UserMenu';
+import { useSessionState } from './useSessionState';
 
 type Theme = 'dark' | 'light';
 const THEME_STORAGE_KEY = 'gsctl-theme';
@@ -27,7 +36,7 @@ function getInitialTheme(): Theme {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
-export type NavTab = 'doctor' | 'git' | 'ssh' | 'tunnels' | 'ros';
+export type NavTab = 'doctor' | 'git' | 'ssh' | 'tunnels' | 'ros' | 'history';
 
 export interface Banner {
   id: number;
@@ -42,8 +51,21 @@ interface LayoutProps {
   refreshing?: boolean;
   banner?: Banner | null;
   onClearBanner: () => void;
-  /** 体检页导航上的问题计数（警告 + 错误）。 */
-  doctorIssues?: { warn: number; error: number } | null;
+  headerActions?: React.ReactNode;
+  hostCount?: number;
+  tunnelCount?: number;
+  hostGroups?: { name: string; count: number }[];
+  selectedHostGroup?: string;
+  onSelectHostGroup?: (group: string) => void;
+  onSelectHost?: (alias: string) => void;
+  onSelectTunnel?: (name: string) => void;
+  user?: { name: string; email: string };
+  doctorChecks?: CheckItem[];
+  backups?: BackupRecord[];
+  hosts?: HostEntry[];
+  tunnels?: TunnelInfo[];
+  onQuickReconnectTunnel?: (name: string) => void;
+  onQuickViewTunnelLog?: (name: string) => void;
   children: React.ReactNode;
 }
 
@@ -53,11 +75,12 @@ export const navItems: {
   desc: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
-  { id: 'doctor', label: '体检总览', desc: '哪里有问题、历史备份', icon: Activity },
+  { id: 'doctor', label: '体检总览', desc: '本机配置体检与待处理项', icon: LayoutGrid },
   { id: 'git', label: 'Git 配置', desc: '身份、签名、代理和日常习惯', icon: GitBranch },
   { id: 'ssh', label: 'SSH 主机', desc: '服务器地址、密钥和跳板', icon: Server },
   { id: 'tunnels', label: 'SSH 隧道', desc: '把远端端口转到本机，或反过来', icon: ArrowLeftRight },
-  { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Network },
+  { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Router },
+  { id: 'history', label: '修改记录', desc: '自动备份历史与差异恢复', icon: History },
 ];
 
 const OK_TOAST_MS = 4500;
@@ -72,23 +95,19 @@ const Toast: React.FC<{ banner: Banner; onClose: () => void }> = ({ banner, onCl
   const ok = banner.tone === 'ok';
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-14 z-[60] flex justify-center px-4 sm:justify-end sm:pr-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
       <div
         key={banner.id}
         role={ok ? 'status' : 'alert'}
-        className={`toast-enter pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl shadow-black/50 backdrop-blur-md ${
-          ok
-            ? 'border-emerald-500/30 bg-emerald-950/85 text-emerald-100'
-            : 'border-rose-500/40 bg-rose-950/90 text-rose-100'
-        }`}
+        className="toast-enter pointer-events-auto flex max-w-md items-center gap-2.5 rounded-full border border-[var(--gs-border)] bg-[var(--gs-card)] px-4 py-2.5 text-[13px] text-[var(--gs-text)] shadow-[var(--gs-shadow-pop)]"
       >
-        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${ok ? 'text-emerald-400' : 'text-rose-400'}`} />
-        <span className="min-w-0 flex-1 break-words leading-relaxed">{banner.text}</span>
+        <Icon className={`h-4 w-4 shrink-0 ${ok ? 'text-[var(--gs-ok-text)]' : 'text-[var(--gs-danger-text)]'}`} />
+        <span className="min-w-0 flex-1 break-words">{banner.text}</span>
         <button
           type="button"
           onClick={onClose}
           aria-label="关闭提示"
-          className="-mr-1 rounded-md p-1 opacity-70 hover:bg-slate-500/15 hover:opacity-100"
+          className="-mr-1 rounded-full p-1 text-[var(--gs-text-3)] hover:bg-[var(--gs-input)] hover:text-[var(--gs-text)]"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -101,13 +120,29 @@ export const Layout: React.FC<LayoutProps> = ({
   activeTab,
   onSelectTab,
   onRefresh,
-  refreshing,
   banner,
   onClearBanner,
-  doctorIssues,
+  headerActions,
+  hostCount = 0,
+  tunnelCount = 0,
+  hostGroups = [],
+  selectedHostGroup = '',
+  onSelectHostGroup,
+  onSelectHost,
+  onSelectTunnel,
+  user = { name: '', email: '' },
+  doctorChecks = [],
+  backups = [],
+  hosts = [],
+  tunnels = [],
+  onQuickReconnectTunnel,
+  onQuickViewTunnelLog,
   children,
 }) => {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [collapsed, setCollapsed] = useSessionState('ui.sidebarCollapsed', false, { persist: true });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -118,125 +153,317 @@ export const Layout: React.FC<LayoutProps> = ({
     }
   }, [theme]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const isLight = theme === 'light';
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const currentNav = navItems.find((n) => n.id === activeTab) ?? navItems[0];
 
-  return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
-      <aside className="sticky top-0 flex h-screen w-16 shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/50 lg:w-64">
-        <div className="border-b border-slate-800/80 px-3 py-4 lg:px-5 lg:py-5">
-          <div className="flex items-center justify-center gap-2.5 lg:justify-start">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500/30 to-indigo-500/20 text-sky-300 ring-1 ring-sky-400/20">
-              <Shield className="h-5 w-5" />
+  const handleSelectNav = (tab: NavTab) => {
+    if (tab === 'ssh' && onSelectHostGroup) onSelectHostGroup('');
+    onSelectTab(tab);
+    setMobileOpen(false);
+  };
+
+  const handleSelectGroup = (group: string) => {
+    if (onSelectHostGroup) onSelectHostGroup(group);
+    onSelectTab('ssh');
+    setMobileOpen(false);
+  };
+
+  const renderSidebarBody = (isCollapsed: boolean, onToggleCollapse?: () => void) => (
+    <div className="flex h-full flex-col">
+      <div className={`px-3 pt-4 pb-2 ${isCollapsed ? 'flex flex-col items-center gap-3' : ''}`}>
+        <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between gap-2 px-1.5'}`}>
+          <button
+            type="button"
+            onClick={() => handleSelectNav('doctor')}
+            className="flex min-w-0 items-center gap-2.5 text-left"
+          >
+            <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--gs-text)] text-[var(--gs-shell)]">
+              <GitFork className="h-3.5 w-3.5" />
+            </span>
+            {!isCollapsed && (
+              <span className="min-w-0">
+                <span className="block text-[14px] font-medium leading-5 text-[var(--gs-text)]">
+                  Git & SSH
+                </span>
+                <span className="block text-[12px] leading-4 text-[var(--gs-text-2)]">Studio</span>
+              </span>
+            )}
+          </button>
+          {!isCollapsed && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="快捷切换"
+                className="hidden h-7 w-7 items-center justify-center rounded-lg text-[var(--gs-text-3)] hover:bg-[var(--gs-workspace)]/60 hover:text-[var(--gs-text)] lg:inline-flex"
+              >
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+              </button>
+              {onToggleCollapse && (
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  aria-label="收起侧栏"
+                  title="收起侧栏"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--gs-text-2)] hover:bg-[var(--gs-workspace)]/60 hover:text-[var(--gs-text)]"
+                >
+                  <PanelLeft className="h-[17px] w-[17px]" />
+                </button>
+              )}
             </div>
-            <div className="hidden lg:block">
-              <div className="text-sm font-semibold tracking-tight text-slate-100">
-                Git & SSH Studio
-              </div>
-              <div className="font-mono text-[11px] text-slate-400">gsctl · 127.0.0.1</div>
-            </div>
-          </div>
+          )}
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto p-2 lg:p-3" aria-label="主导航">
+        {isCollapsed && onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="展开侧栏"
+            title="展开侧栏"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--gs-text-2)] hover:bg-[var(--gs-workspace)]/60 hover:text-[var(--gs-text)]"
+          >
+            <PanelLeft className="h-[17px] w-[17px]" />
+          </button>
+        )}
+
+        <div className={isCollapsed ? 'mt-0.5 flex justify-center' : 'mt-3'}>
+          {isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="搜索 (⌘K)"
+              title="搜索 (⌘K)"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--gs-text-2)] hover:bg-[var(--gs-workspace)]/60 hover:text-[var(--gs-text)]"
+            >
+              <Search className="h-[18px] w-[18px]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setPaletteOpen(true);
+              }}
+              className="flex h-9 w-full items-center justify-between rounded-full bg-[var(--gs-card)] px-3 text-[13px] text-[var(--gs-text-3)] shadow-2xs transition hover:text-[var(--gs-text-2)]"
+            >
+              <span className="flex items-center gap-2">
+                <Search className="h-4 w-4" />
+                <span>搜索</span>
+              </span>
+              <span className="text-[12px]">⌘K</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-2" aria-label="主导航">
+        <div className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
-            const issues =
-              item.id === 'doctor' && doctorIssues
-                ? doctorIssues.warn + doctorIssues.error
-                : 0;
-            const issueTone = doctorIssues?.error ? 'bg-rose-500' : 'bg-amber-500';
+            const active = activeTab === item.id && !(item.id === 'ssh' && selectedHostGroup);
+            const count =
+              item.id === 'ssh' ? hostCount : item.id === 'tunnels' ? tunnelCount : undefined;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelectTab(item.id)}
+                onClick={() => handleSelectNav(item.id)}
                 aria-current={active ? 'page' : undefined}
-                title={`${item.label} · ${item.desc}`}
-                className={`group relative flex w-full items-start justify-center gap-3 rounded-lg px-2 py-2.5 text-left transition lg:justify-start lg:px-3 ${
+                title={isCollapsed ? item.label : undefined}
+                className={`flex items-center transition ${
+                  isCollapsed
+                    ? 'mx-auto h-10 w-10 justify-center rounded-[10px]'
+                    : 'h-9 w-full justify-between rounded-[10px] px-2.5'
+                } ${
                   active
-                    ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
+                    ? 'bg-[var(--gs-workspace)] font-medium text-[var(--gs-text)] shadow-2xs'
+                    : 'text-[var(--gs-text-2)] hover:bg-[var(--gs-workspace)]/50 hover:text-[var(--gs-text)]'
                 }`}
               >
-                {active && (
-                  <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-sky-400" aria-hidden />
-                )}
-                <span className="relative mt-0.5 shrink-0">
-                  <Icon className="h-4 w-4" />
-                  {issues > 0 && (
-                    <span
-                      className={`absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full ${issueTone} ring-2 ring-slate-900 lg:hidden`}
-                      aria-hidden
-                    />
-                  )}
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
+                  {!isCollapsed && <span className="truncate text-[14px]">{item.label}</span>}
                 </span>
-                <div className="hidden min-w-0 flex-1 lg:block">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{item.label}</span>
-                    {issues > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-px text-[10px] font-semibold leading-4 ${
-                          doctorIssues?.error
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-amber-500/20 text-amber-300'
-                        }`}
-                        title={`${doctorIssues?.warn ?? 0} 警告 · ${doctorIssues?.error ?? 0} 错误`}
-                      >
-                        {issues}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={`truncate text-[11px] ${
-                      active ? 'text-sky-300/70' : 'text-slate-500 group-hover:text-slate-400'
-                    }`}
-                  >
-                    {item.desc}
-                  </div>
-                </div>
+                {!isCollapsed && count !== undefined && count > 0 && (
+                  <span className="text-[12px] text-[var(--gs-text-2)] tabular-nums">{count}</span>
+                )}
               </button>
             );
           })}
-        </nav>
-
-        <div className="hidden border-t border-slate-800/80 p-4 lg:block">
-          <p className="text-[11px] leading-relaxed text-slate-500">
-            只读写配置与公钥，不读取任何私钥或 .git-credentials 明文。
-          </p>
         </div>
+
+        {!isCollapsed && hostGroups.length > 0 && (
+          <div className="mt-6">
+            <div className="px-2 pb-1.5 text-[12px] text-[var(--gs-text-3)]">主机分组</div>
+            <div className="space-y-0.5">
+              {hostGroups.map((g) => {
+                const activeGroup = activeTab === 'ssh' && selectedHostGroup === g.name;
+                return (
+                  <button
+                    key={g.name}
+                    type="button"
+                    onClick={() => handleSelectGroup(g.name)}
+                    className={`flex h-8 w-full items-center justify-between rounded-[10px] px-2 text-left text-[14px] transition ${
+                      activeGroup
+                        ? 'bg-[var(--gs-workspace)] font-medium text-[var(--gs-text)]'
+                        : 'text-[var(--gs-text-2)] hover:bg-[var(--gs-workspace)]/50 hover:text-[var(--gs-text)]'
+                    }`}
+                  >
+                    <span className="truncate">{g.name}</span>
+                    <span className="text-[12px] text-[var(--gs-text-3)] tabular-nums">{g.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </nav>
+
+      <UserMenu
+        name={user.name}
+        email={user.email}
+        collapsed={isCollapsed}
+        isLight={isLight}
+        onToggleTheme={toggleTheme}
+        onNavigate={handleSelectNav}
+      />
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[var(--gs-shell)] text-[var(--gs-text)]">
+      {/* 桌面侧栏（展开 232px / 收起 68px） */}
+      <aside
+        className={`sticky top-0 hidden h-screen shrink-0 transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[68px]' : 'w-[232px]'
+        }`}
+      >
+        {renderSidebarBody(collapsed, () => setCollapsed(!collapsed))}
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center justify-end gap-1.5 border-b border-slate-800/70 bg-slate-950/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isLight ? '切换到暗色主题' : '切换到亮色主题'}
-            title={isLight ? '切换到暗色主题' : '切换到亮色主题'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100"
-          >
-            {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-label={refreshing ? '正在刷新本机配置状态' : '刷新本机配置状态'}
-            title="刷新本机配置状态"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
-        </header>
+      {/* 窄屏抽屉菜单（< 1024px） */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="modal-backdrop absolute inset-0"
+            onClick={() => setMobileOpen(false)}
+            aria-hidden
+          />
+          <aside className="relative h-full w-[232px] bg-[var(--gs-shell)] shadow-2xl">
+            {renderSidebarBody(false)}
+          </aside>
+        </div>
+      )}
 
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
-          <div key={activeTab} className="page-enter mx-auto max-w-6xl space-y-6">
-            {children}
-          </div>
-        </main>
+      {/* 右侧圆角工作区 */}
+      <div className="flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
+        <div className="flex min-h-[calc(100vh-1rem)] min-w-0 flex-1 flex-col bg-[var(--gs-workspace)] lg:rounded-[16px]">
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 rounded-t-[16px] bg-[var(--gs-workspace)]/90 px-4 backdrop-blur-md sm:px-6">
+            {/* 窄屏顶栏 */}
+            <div className="flex min-w-0 items-center gap-3 lg:hidden">
+              <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--gs-text)] text-[var(--gs-shell)]">
+                <GitFork className="h-3.5 w-3.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[14px] font-medium leading-5 text-[var(--gs-text)]">
+                  {currentNav.label}
+                </div>
+                <div className="truncate text-[11px] leading-4 text-[var(--gs-text-2)]">
+                  Git & SSH Studio
+                </div>
+              </div>
+            </div>
+
+            {/* 桌面面包屑 */}
+            <nav aria-label="面包屑" className="hidden min-w-0 items-center gap-2 text-[14px] lg:flex">
+              <button
+                type="button"
+                onClick={() => handleSelectNav('doctor')}
+                className="text-[var(--gs-text-2)] hover:text-[var(--gs-text)]"
+              >
+                Git & SSH Studio
+              </button>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gs-text-3)]" />
+              <span className="truncate font-medium text-[var(--gs-text)]">{currentNav.label}</span>
+              {activeTab === 'ssh' && selectedHostGroup && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gs-text-3)]" />
+                  <span className="truncate text-[var(--gs-text-2)]">{selectedHostGroup}</span>
+                </>
+              )}
+            </nav>
+
+            {/* 右侧操作与通知 */}
+            <div className="flex shrink-0 items-center gap-2">
+              <div id={HEADER_ACTIONS_ID} className="hidden items-center gap-2 sm:flex">
+                {headerActions}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="搜索"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--gs-text-2)] hover:bg-[var(--gs-input)] hover:text-[var(--gs-text)] lg:hidden"
+              >
+                <Search className="h-[18px] w-[18px]" />
+              </button>
+              <NotificationMenu
+                checks={doctorChecks}
+                backups={backups}
+                onNavigate={handleSelectNav}
+                onReconnectTunnel={onQuickReconnectTunnel}
+                onViewTunnelLog={onQuickViewTunnelLog}
+              />
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                aria-label="打开菜单"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--gs-text-2)] hover:bg-[var(--gs-input)] hover:text-[var(--gs-text)] lg:hidden"
+              >
+                <Menu className="h-[19px] w-[19px]" />
+              </button>
+            </div>
+          </header>
+
+          <main className="min-w-0 flex-1 px-4 pb-6 pt-2 sm:px-6">
+            <div key={activeTab} className="page-enter mx-auto max-w-[1220px] space-y-4">
+              {children}
+            </div>
+          </main>
+        </div>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTab={handleSelectNav}
+        onSelectHostGroup={handleSelectGroup}
+        onSelectHost={(alias) => {
+          onSelectHost?.(alias);
+          onSelectTab('ssh');
+        }}
+        onSelectTunnel={(name) => {
+          onSelectTunnel?.(name);
+          onSelectTab('tunnels');
+        }}
+        onRefresh={onRefresh}
+        onToggleTheme={toggleTheme}
+        isLight={isLight}
+        hostGroups={hostGroups}
+        hosts={hosts}
+        tunnels={tunnels}
+      />
 
       {banner && <Toast banner={banner} onClose={onClearBanner} />}
     </div>

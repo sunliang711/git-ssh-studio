@@ -27,7 +27,8 @@ interface IdentityRowProps {
   onOpenSigning: () => void;
 }
 
-const iconButton = 'rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-100';
+const iconButton =
+  'rounded-full p-1.5 text-[var(--gs-text-3)] hover:bg-[var(--gs-status)] hover:text-[var(--gs-text)]';
 
 export const IdentityRow: React.FC<IdentityRowProps> = ({
   git,
@@ -65,79 +66,103 @@ export const IdentityRow: React.FC<IdentityRowProps> = ({
   );
 
   return (
-    <li className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          {target.rules.length === 0 && (
-            <div className="text-sm font-medium text-slate-100">{label}</div>
-          )}
-          {target.rules.map((rule) => (
-            <div key={rule.id} className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-sm font-medium break-all text-slate-100" title={rule.condition}>
-                {describeCondition(rule.condition)}
-              </span>
+    <li
+      className={
+        target.isGlobal
+          ? 'space-y-3'
+          : 'space-y-3 rounded-[16px] bg-[var(--gs-workspace)] p-4'
+      }
+    >
+      {(!target.isGlobal || pending) && (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 space-y-1">
+            {target.rules.map((rule) => (
+              <div key={rule.id} className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-[14px] font-medium break-all text-[var(--gs-text)]" title={rule.condition}>
+                  {describeCondition(rule.condition)}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`修改条件 ${rule.condition}`}
+                  title="修改条件"
+                  onClick={() => onEditRule(rule)}
+                  className={iconButton}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删除条件 ${rule.condition}`}
+                  title={target.rules.length > 1 ? '删除这个条件' : '删除这个身份（配置文件本身会保留）'}
+                  onClick={() => onRemoveRule(rule)}
+                  className={`${iconButton} hover:text-[var(--gs-danger-text)]`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+                {fixedCondition(rule.condition) && (
+                  <StatusBadge tone="warn">这个写法匹配不到「组织/仓库」，点铅笔修正</StatusBadge>
+                )}
+              </div>
+            ))}
+            {!target.isGlobal && (
+              <div className="font-mono text-[12px] text-[var(--gs-text-3)]">{target.displayPath}</div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {(pending || rulesChanged) && <StatusBadge tone="warn">未保存</StatusBadge>}
+            {target.rules.length > 0 && (
               <button
                 type="button"
-                aria-label={`修改条件 ${rule.condition}`}
-                title="修改条件"
-                onClick={() => onEditRule(rule)}
-                className={iconButton}
+                onClick={onAddRule}
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--gs-input)] px-2.5 text-[12px] text-[var(--gs-text-2)] hover:text-[var(--gs-text)]"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5" />
+                再加一个条件
               </button>
-              <button
-                type="button"
-                aria-label={`删除条件 ${rule.condition}`}
-                title={target.rules.length > 1 ? '删除这个条件' : '删除这个身份（配置文件本身会保留）'}
-                onClick={() => onRemoveRule(rule)}
-                className={`${iconButton} hover:text-rose-300`}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-              {fixedCondition(rule.condition) && (
-                <StatusBadge tone="warn">这个写法匹配不到「组织/仓库」，点铅笔修正</StatusBadge>
-              )}
-            </div>
-          ))}
-          <div className="text-[11px] text-slate-500">
-            {target.isGlobal ? '没有特别指定的仓库都用它 · ' : ''}
-            <code>{target.displayPath}</code>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          {(pending || rulesChanged) && <StatusBadge tone="warn">未保存</StatusBadge>}
-          {target.rules.length > 0 && (
-            <button
-              type="button"
-              onClick={onAddRule}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              再加一个条件
-            </button>
-          )}
-        </div>
+      )}
+
+      <div
+        className={
+          target.isGlobal
+            ? 'grid gap-3 sm:grid-cols-2'
+            : 'grid gap-3 sm:grid-cols-3'
+        }
+      >
+        {field('user.name', '用户名', defaults.name)}
+        {field('user.email', '邮箱', defaults.email)}
+        {!target.isGlobal && (
+          <Labeled label="签名密钥">
+            <ComboInput
+              ariaLabel={`${label}的签名密钥`}
+              value={signing.signingKey}
+              onChange={(key) => onChange({ signing: withSigningKey(savedSigning, draft.signing, key) })}
+              options={signing.mode === 'gpg' ? [] : keyOptions}
+              showAllOnExactMatch
+              placeholder={inherit(defaults.signingKey)}
+            />
+          </Labeled>
+        )}
       </div>
 
-      <div className="grid gap-3 @xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]">
-        {field('user.name', '名字', defaults.name)}
-        {field('user.email', '邮箱', defaults.email)}
-        <Labeled label="签名密钥">
-          <ComboInput
-            ariaLabel={`${label}的签名密钥`}
-            value={signing.signingKey}
-            onChange={(key) => onChange({ signing: withSigningKey(savedSigning, draft.signing, key) })}
-            options={signing.mode === 'gpg' ? [] : keyOptions}
-            showAllOnExactMatch
-            placeholder={inherit(defaults.signingKey)}
-          />
-        </Labeled>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span role={pending?.issue ? 'alert' : undefined} className="text-rose-300">
+      {target.isGlobal && (
+        <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--gs-input)] px-3 py-2 text-[13px]">
+          <span className="text-[var(--gs-text-2)]">配置文件</span>
+          <span className="font-mono text-[var(--gs-text)]">{target.displayPath}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+        <span role={pending?.issue ? 'alert' : undefined} className="text-[var(--gs-danger-text)]">
           {pending?.issue}
         </span>
-        <button type="button" onClick={onOpenSigning} className="text-slate-400 hover:text-sky-300">
+        <button
+          type="button"
+          onClick={onOpenSigning}
+          className="text-[var(--gs-text-2)] hover:text-[var(--gs-blue)]"
+        >
           签名方式：{signingMode} ›
         </button>
       </div>

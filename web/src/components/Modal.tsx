@@ -49,7 +49,7 @@ export const Modal: React.FC<ModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className={`modal-backdrop fixed inset-0 ${zIndex} flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm`}
+      className={`modal-backdrop fixed inset-0 ${zIndex} flex items-center justify-center p-4 backdrop-blur-[2px]`}
       onMouseDown={(e) => {
         pressStartedOnBackdrop.current = e.target === e.currentTarget;
       }}

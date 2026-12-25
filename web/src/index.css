@@ -3,81 +3,166 @@
 @layer base {
   :root {
     color-scheme: dark;
-    accent-color: var(--color-sky-500);
+
+    /* Figma 语义颜色 — 深色（05 规范 / 组件与样式） */
+    --gs-shell: #141416;
+    --gs-workspace: #1a1a1a;
+    --gs-card: #292929;
+    --gs-card-hover: #303033;
+    --gs-input: #333333;
+    --gs-status: #3b3b3b;
+    --gs-text: #ededed;
+    --gs-text-2: #aaaaaf;
+    --gs-text-3: #929292;
+    --gs-border: #414141;
+    --gs-divider: rgba(255, 255, 255, 0.08);
+    --gs-primary: #ededed;
+    --gs-primary-fg: #0a0a0a;
+    --gs-blue: #4c8dff;
+    --gs-ok: #a0efc0;
+    --gs-ok-text: #a0efc0;
+    --gs-ok-bg: rgba(16, 161, 80, 0.16);
+    --gs-warn: #f0b232;
+    --gs-warn-text: #f0b232;
+    --gs-warn-bg: rgba(240, 178, 50, 0.16);
+    --gs-danger: #e5484d;
+    --gs-danger-text: #ff8b8f;
+    --gs-danger-bg: rgba(229, 72, 77, 0.16);
+    --gs-tunnel: #109bb3;
+    --gs-git: #f05133;
+    --gs-key: #8463d5;
+    --gs-avatar-bg: #285f58;
+    --gs-avatar-fg: #baf9e8;
+    --gs-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --gs-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.55);
+
+    /* 将 Tailwind slate/sky 对齐到 Figma 中性灰与强调蓝，确保深层子组件视觉统一 */
+    --color-slate-950: #1a1a1a;
+    --color-slate-900: #292929;
+    --color-slate-800: #3a3a3d;
+    --color-slate-700: #48484c;
+    --color-slate-600: #6e6e75;
+    --color-slate-500: #929292;
+    --color-slate-400: #aaaaaf;
+    --color-slate-300: #d4d4d8;
+    --color-slate-200: #e4e4e7;
+    --color-slate-100: #ededed;
+
+    --color-sky-500: #4c8dff;
+    --color-sky-600: #3b7ef0;
+    --color-sky-400: #6aa1ff;
+    --color-sky-300: #8fb8ff;
+
+    accent-color: var(--gs-blue);
   }
 
   html[data-theme="light"] {
     color-scheme: light;
-    --color-slate-950: #f1f5f9;
-    --color-slate-900: #ffffff;
-    --color-slate-800: #e2e8f0;
-    --color-slate-700: #cbd5e1;
-    --color-slate-600: #94a3b8;
-    --color-slate-500: #64748b;
-    --color-slate-400: #475569;
-    --color-slate-300: #334155;
-    --color-slate-200: #1e293b;
-    --color-slate-100: #0f172a;
 
-    --color-sky-100: #0c4a6e;
-    --color-sky-200: #075985;
-    --color-sky-300: #0369a1;
-    --color-sky-400: #0284c7;
+    /* Figma 语义颜色 — 浅色（05 规范 / 组件与样式） */
+    --gs-shell: #ececee;
+    --gs-workspace: #f6f6f7;
+    --gs-card: #ffffff;
+    --gs-card-hover: #f9f9fa;
+    --gs-input: #f1f1f3;
+    --gs-status: #e7e7ea;
+    --gs-text: #18181b;
+    --gs-text-2: #535358;
+    --gs-text-3: #67676c;
+    --gs-border: #e8e8e8;
+    --gs-divider: rgba(24, 24, 27, 0.08);
+    --gs-primary: #2b2b30;
+    --gs-primary-fg: #ffffff;
+    --gs-blue: #1e6af1;
+    --gs-ok: #12a150;
+    --gs-ok-text: #108044;
+    --gs-ok-bg: #e8f6ed;
+    --gs-warn: #c27803;
+    --gs-warn-text: #946200;
+    --gs-warn-bg: #f9f2e6;
+    --gs-danger: #e5484d;
+    --gs-danger-text: #c81e24;
+    --gs-danger-bg: #fdecec;
+    --gs-tunnel: #109bb3;
+    --gs-git: #f05133;
+    --gs-key: #8463d5;
+    --gs-avatar-bg: #a4deda;
+    --gs-avatar-fg: #1c5851;
+    --gs-shadow-card: 0 1px 2px rgba(9, 1, 20, 0.04);
+    --gs-shadow-pop: 0 14px 36px rgba(9, 1, 20, 0.14);
+
+    --color-slate-950: #f6f6f7;
+    --color-slate-900: #ffffff;
+    --color-slate-800: #e8e8e8;
+    --color-slate-700: #d4d4d8;
+    --color-slate-600: #a1a1aa;
+    --color-slate-500: #67676c;
+    --color-slate-400: #535358;
+    --color-slate-300: #3f3f46;
+    --color-slate-200: #27272a;
+    --color-slate-100: #18181b;
+
+    --color-sky-100: #1d4ed8;
+    --color-sky-200: #1d4ed8;
+    --color-sky-300: #1e6af1;
+    --color-sky-400: #1e6af1;
+    --color-sky-500: #1e6af1;
+    --color-sky-600: #2b2b30;
 
     --color-cyan-300: #0e7490;
     --color-violet-300: #6d28d9;
 
     --color-emerald-100: #065f46;
     --color-emerald-200: #047857;
-    --color-emerald-300: #047857;
-    --color-emerald-400: #059669;
-    --color-emerald-950: #ecfdf5;
+    --color-emerald-300: #108044;
+    --color-emerald-400: #12a150;
+    --color-emerald-950: #e8f6ed;
 
     --color-amber-100: #78350f;
     --color-amber-200: #92400e;
-    --color-amber-300: #b45309;
-    --color-amber-400: #d97706;
+    --color-amber-300: #946200;
+    --color-amber-400: #c27803;
 
     --color-rose-100: #9f1239;
     --color-rose-200: #be123c;
-    --color-rose-300: #be123c;
-    --color-rose-400: #e11d48;
-    --color-rose-950: #fff1f2;
+    --color-rose-300: #c81e24;
+    --color-rose-400: #e5484d;
+    --color-rose-950: #fdecec;
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background-color: var(--gs-shell);
+    color: var(--gs-text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
   code, pre, .font-mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-family: "Menlo", ui-monospace, SFMono-Regular, Monaco, Consolas, "Liberation Mono", monospace;
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--color-sky-500) 35%, transparent);
+    background: color-mix(in oklab, var(--gs-blue) 28%, transparent);
   }
 
-  /* 键盘导航时给所有可交互元素一个清晰的焦点环，鼠标点击不显示。 */
   :where(button, a, [role="button"], [role="option"], summary, input[type="checkbox"], input[type="radio"]):focus-visible {
-    outline: 2px solid color-mix(in oklab, var(--color-sky-400) 80%, transparent);
+    outline: 2px solid color-mix(in oklab, var(--gs-blue) 80%, transparent);
     outline-offset: 2px;
   }
 
-  /* 文本输入框统一的聚焦态（各处原本只有边框或没有反馈）。 */
   :where(input:not([type="checkbox"]):not([type="radio"]), textarea):focus {
     outline: none;
     box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--color-sky-500) 70%, transparent),
-      0 0 0 4px color-mix(in oklab, var(--color-sky-500) 15%, transparent);
+      0 0 0 1px color-mix(in oklab, var(--gs-blue) 65%, transparent),
+      0 0 0 3px color-mix(in oklab, var(--gs-blue) 14%, transparent);
   }
 
   :where(input, textarea)::placeholder {
-    color: var(--color-slate-500);
+    color: var(--gs-text-3);
   }
 
   :where(input, textarea, button) {
-    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
     transition-duration: 150ms;
   }
 
@@ -85,10 +170,9 @@
     cursor: not-allowed;
   }
 
-  /* 深色细滚动条 */
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-slate-700) transparent;
+    scrollbar-color: var(--gs-border) transparent;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -98,42 +182,96 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: var(--color-slate-700);
+    background: var(--gs-border);
     border: 2px solid transparent;
     border-radius: 9999px;
     background-clip: padding-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-slate-600);
+    background-color: var(--gs-text-3);
   }
 }
 
 @layer components {
+  .gs-card {
+    background-color: var(--gs-card);
+    border-radius: 20px;
+    box-shadow: var(--gs-shadow-card);
+  }
+
+  .gs-btn-primary {
+    background-color: var(--gs-primary);
+    color: var(--gs-primary-fg);
+    border-radius: 9999px;
+    box-shadow:
+      0 1px 2px rgba(9, 1, 20, 0.14),
+      0 4px 10px rgba(9, 1, 20, 0.12),
+      inset 0 0.5px 0.5px rgba(255, 255, 255, 0.22);
+    transition: transform 140ms ease-out, opacity 140ms ease-out, background-color 140ms ease-out;
+  }
+  .gs-btn-primary:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+  .gs-btn-primary:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .gs-btn-secondary {
+    background-color: var(--gs-input);
+    color: var(--gs-text);
+    border-radius: 9999px;
+    transition: transform 140ms ease-out, background-color 140ms ease-out, opacity 140ms ease-out;
+  }
+  .gs-btn-secondary:hover:not(:disabled) {
+    background-color: var(--gs-status);
+  }
+  .gs-btn-secondary:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .gs-btn-surface {
+    background-color: var(--gs-card);
+    color: var(--gs-text);
+    border: 1px solid var(--gs-border);
+    border-radius: 9999px;
+    transition: transform 140ms ease-out, background-color 140ms ease-out;
+  }
+  .gs-btn-surface:hover:not(:disabled) {
+    background-color: var(--gs-input);
+  }
+  .gs-btn-surface:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
   .modal-backdrop {
-    animation: gs-fade-in 140ms ease-out;
+    background-color: rgba(0, 0, 0, 0.45);
+    animation: gs-fade-in 180ms ease-out;
   }
 
   html[data-theme="light"] .modal-backdrop {
-    background-color: rgba(15, 23, 42, 0.42);
+    background-color: rgba(24, 24, 27, 0.36);
   }
 
-  html[data-theme="light"] .toast-enter {
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
-  }
-
-  /* 弹窗面板：入场动画；过高时限制在视口内可滚动（面板自身声明的尺寸优先）。 */
   .modal-backdrop > * {
     max-height: calc(100vh - 2rem);
     overflow-y: auto;
-    animation: gs-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: gs-pop-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .popover-enter {
+    animation: gs-pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .toast-enter {
-    animation: gs-slide-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: gs-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .page-enter {
-    animation: gs-page-in 180ms ease-out;
+    animation: gs-page-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .gs-pulse-ring {
+    animation: gs-pulse-ring 1.6s ease-out infinite;
   }
 }
 
@@ -143,12 +281,12 @@
 }
 
 @keyframes gs-pop-in {
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
 }
 
-@keyframes gs-slide-in {
-  from { opacity: 0; transform: translateY(-8px); }
+@keyframes gs-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -157,9 +295,18 @@
   to { opacity: 1; transform: none; }
 }
 
+@keyframes gs-pulse-ring {
+  0% { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2.4); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .gs-pulse-ring {
+    display: none;
   }
 }

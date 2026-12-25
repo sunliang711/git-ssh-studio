@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, FastForward, Play } from 'lucide-react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
 import { scrollToElement } from '../scrollTo';
+import { PrimaryButton, SecondaryButton } from '../ui/primitives';
 import { useSessionState } from '../useSessionState';
 import { AdminFields, LanDhcpFields, TimeNTPFields, WanFields } from './SetupBasicFields';
 import { SetupStepper } from './SetupStepper';
@@ -22,6 +23,8 @@ interface SetupWizardPanelProps {
   onCopy: (text: string, label: string) => void;
   onDownload: (filename: string, content: string) => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
+  headerAction?: React.ReactNode;
+  leftExtra?: React.ReactNode;
 }
 
 const STEPS = [
@@ -44,9 +47,10 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   onCopy,
   onDownload,
   onNotify,
+  headerAction,
+  leftExtra,
 }) => {
   const [step, setStep] = useSessionState('ros.setup.step', 0);
-  // Steps the user has already been through; only these show missing-field errors.
   const [reviewed, setReviewed] = useSessionState<number[]>('ros.setup.reviewed', []);
   const [focusRequest, setFocusRequest] = useState<{ target: string } | null>(null);
   const [outputSeq, setOutputSeq] = useState(0);
@@ -62,7 +66,6 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
     setReviewed((prev) => Array.from(new Set([...prev, ...ids])));
 
   const goTo = (next: number) => {
-    // The summary lists everything that is missing, so all earlier steps count as reviewed.
     markReviewed(next === SETUP_STEP.summary ? ALL_STEPS.slice(0, -1) : [step]);
     setStep(next);
     const top = topRef.current;
@@ -112,143 +115,135 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   const isLast = step === SETUP_STEP.summary;
 
   return (
-    <div ref={topRef} className="scroll-mt-16 space-y-4">
-      <SetupStepper
-        current={step}
-        onSelect={goTo}
-        steps={STEPS.map((item, id) => ({
-          id,
-          label: item.label,
-          brief: briefs[id],
-          issueCount: issues.filter((i) => i.step === id).length,
-          reviewed:
-            id === SETUP_STEP.summary
-              ? Boolean(result) && !resultStale
-              : reviewed.includes(id),
-        }))}
-      />
+    <div ref={topRef} className="scroll-mt-16 grid grid-cols-1 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      {/* 左列：步骤条 + 档案 */}
+      <div className="space-y-4">
+        <SetupStepper
+          current={step}
+          onSelect={goTo}
+          action={headerAction}
+          steps={STEPS.map((item, id) => ({
+            id,
+            label: item.label,
+            brief: briefs[id],
+            issueCount: issues.filter((i) => i.step === id).length,
+            reviewed:
+              id === SETUP_STEP.summary
+                ? Boolean(result) && !resultStale
+                : reviewed.includes(id),
+          }))}
+        />
+        {leftExtra}
+      </div>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60">
-        <div className="space-y-5 p-5">
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">{STEPS[step].label}</h2>
-            <p className="mt-1 text-xs text-slate-400">{STEPS[step].desc}</p>
-          </div>
-
-          {step === SETUP_STEP.lan && (
-            <>
-              <LanDhcpFields cfg={cfg} onChange={onChange} />
-              <section className="space-y-2">
-                <h3 className="text-sm font-medium text-slate-200">时间</h3>
-                <TimeNTPFields cfg={cfg} onChange={onChange} />
-              </section>
-            </>
-          )}
-          {step === SETUP_STEP.wan && <WanFields cfg={cfg} onChange={onChange} errors={fieldErrors} />}
-          {step === SETUP_STEP.admin && (
-            <AdminFields cfg={cfg} onChange={onChange} errors={fieldErrors} />
-          )}
-          {step === SETUP_STEP.advanced && (
-            <SetupWizardAdvancedStep
-              cfg={cfg}
-              onChange={onChange}
-              onNotify={onNotify}
-              issues={shownIssues}
-            />
-          )}
-          {isLast && (
-            <SetupWizardSummaryStep
-              cfg={cfg}
-              issues={issues}
-              onChange={onChange}
-              onDownload={onDownload}
-              onEditStep={goTo}
-              onShowIssue={showIssue}
-            />
-          )}
-        </div>
-
-        {/* Always reachable, however long the current step is. */}
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-b-xl border-t border-slate-800 bg-slate-900/95 px-5 py-3 backdrop-blur-md">
-          <button
-            type="button"
-            disabled={step === 0}
-            onClick={() => goTo(step - 1)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            上一步
-          </button>
-
-          <div className="min-w-0 flex-1 text-xs" aria-live="polite">
-            {shownIssues.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => showIssue(shownIssues[0])}
-                className="inline-flex max-w-full items-center gap-1.5 text-left text-amber-300 hover:text-amber-200"
-              >
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  还有 {shownIssues.length} 项待补全：{shownIssues[0].message}
-                </span>
-              </button>
-            ) : (
-              <span className="whitespace-nowrap text-slate-500">
-                第 {step + 1} / {STEPS.length} 步
+      {/* 右列：当前步骤表单 + 生成结果 */}
+      <div className="min-w-0 space-y-4">
+        <section className="gs-card overflow-hidden">
+          <div className="space-y-5 p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-medium text-[var(--gs-text)]">{STEPS[step].label}</h2>
+                <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">{STEPS[step].desc}</p>
+              </div>
+              <span className="text-[12px] text-[var(--gs-text-3)]">
+                第 {step + 1} 步，共 {STEPS.length} 步
               </span>
+            </div>
+
+            {step === SETUP_STEP.lan && (
+              <>
+                <LanDhcpFields cfg={cfg} onChange={onChange} />
+                <section className="space-y-2">
+                  <h3 className="text-[14px] font-medium text-[var(--gs-text)]">时间</h3>
+                  <TimeNTPFields cfg={cfg} onChange={onChange} />
+                </section>
+              </>
+            )}
+            {step === SETUP_STEP.wan && <WanFields cfg={cfg} onChange={onChange} errors={fieldErrors} />}
+            {step === SETUP_STEP.admin && (
+              <AdminFields cfg={cfg} onChange={onChange} errors={fieldErrors} />
+            )}
+            {step === SETUP_STEP.advanced && (
+              <SetupWizardAdvancedStep
+                cfg={cfg}
+                onChange={onChange}
+                onNotify={onNotify}
+                issues={shownIssues}
+              />
+            )}
+            {isLast && (
+              <SetupWizardSummaryStep
+                cfg={cfg}
+                issues={issues}
+                onChange={onChange}
+                onDownload={onDownload}
+                onEditStep={goTo}
+                onShowIssue={showIssue}
+              />
             )}
           </div>
 
-          {step === SETUP_STEP.admin && (
-            <button
-              type="button"
-              disabled={generating}
-              onClick={() => void handleGenerate()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              title="高级功能保持当前设置，直接生成脚本"
-            >
-              <FastForward className="h-3.5 w-3.5" />
-              不改高级功能，直接生成
-            </button>
-          )}
-          {isLast ? (
-            <button
-              type="button"
-              disabled={generating}
-              onClick={() => void handleGenerate()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {generating
-                ? '生成中...'
-                : `${result ? '重新生成' : '生成'} ${effectiveScriptFilename(cfg)}`}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleNext}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
-            >
-              下一步
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </section>
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 border-t border-[var(--gs-divider)] bg-[var(--gs-card)]/95 px-6 py-4 backdrop-blur-md">
+            <SecondaryButton disabled={step === 0} onClick={() => goTo(step - 1)}>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              上一步
+            </SecondaryButton>
 
-      {isLast && result && (
-        <div ref={outputRef} className="scroll-mt-16">
-          <SetupWizardOutputCard
-            result={result}
-            stale={resultStale}
-            generating={generating}
-            onRegenerate={() => void handleGenerate()}
-            onCopy={onCopy}
-            onDownload={onDownload}
-            onNotify={onNotify}
-          />
-        </div>
-      )}
+            <div className="min-w-0 flex-1 text-[12px]" aria-live="polite">
+              {shownIssues.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => showIssue(shownIssues[0])}
+                  className="inline-flex max-w-full items-center gap-1.5 text-left text-[var(--gs-warn-text)] hover:opacity-80"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    还有 {shownIssues.length} 项待补全：{shownIssues[0].message}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {step === SETUP_STEP.admin && (
+              <SecondaryButton
+                disabled={generating}
+                onClick={() => void handleGenerate()}
+                title="高级功能保持当前设置，直接生成脚本"
+              >
+                <FastForward className="h-3.5 w-3.5" />
+                直接生成
+              </SecondaryButton>
+            )}
+            {isLast ? (
+              <PrimaryButton disabled={generating} onClick={() => void handleGenerate()}>
+                <Play className="h-3.5 w-3.5" />
+                {generating
+                  ? '生成中...'
+                  : `${result ? '重新生成' : '生成'} ${effectiveScriptFilename(cfg)}`}
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton onClick={handleNext}>
+                下一步
+                <ArrowRight className="h-3.5 w-3.5" />
+              </PrimaryButton>
+            )}
+          </div>
+        </section>
+
+        {isLast && result && (
+          <div ref={outputRef} className="scroll-mt-16">
+            <SetupWizardOutputCard
+              result={result}
+              stale={resultStale}
+              generating={generating}
+              onRegenerate={() => void handleGenerate()}
+              onCopy={onCopy}
+              onDownload={onDownload}
+              onNotify={onNotify}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };

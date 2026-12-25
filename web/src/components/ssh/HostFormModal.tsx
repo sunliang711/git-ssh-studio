@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
+import { Server, X } from 'lucide-react';
 import type { HostEntry, SSHOverview } from '../../types/api';
 import { ComboInput } from '../ComboInput';
 import { AddButton, inputClass, Labeled, RemoveButton } from '../controls';
 import { Modal } from '../Modal';
 import { Select } from '../Select';
+import { IconBox, PrimaryButton, SecondaryButton } from '../ui/primitives';
 import {
   hostFormIssue,
   jumpOptions,
@@ -81,16 +83,63 @@ export const HostFormModal: React.FC<HostFormModalProps> = ({ ssh, targets, init
     <Modal>
       <form
         onSubmit={submit}
-        className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-xl border border-slate-700 bg-slate-900 shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-[540px] flex-col overflow-hidden rounded-[24px] border border-[var(--gs-border)] bg-[var(--gs-card)] shadow-[var(--gs-shadow-pop)]"
       >
-        <h3 className="border-b border-slate-800 px-5 py-4 text-base font-semibold break-all text-slate-100">
-          {title(form.original)}
-        </h3>
-        <div className="space-y-4 overflow-y-auto px-5 py-4">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem]">
+        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+          <div className="flex items-center gap-3">
+            <IconBox tone="blue">
+              <Server className="h-[18px] w-[18px]" />
+            </IconBox>
+            <div>
+              <h3 className="text-[16px] font-medium break-all text-[var(--gs-text)]">{title(form.original)}</h3>
+              <p className="text-[12px] text-[var(--gs-text-3)]">保存前可以预览 SSH 配置差异。</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="关闭"
+            className="rounded-full p-1.5 text-[var(--gs-text-3)] hover:bg-[var(--gs-input)] hover:text-[var(--gs-text)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto px-6 py-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {isMatch ? (
+              <Labeled label="生效条件（请在文件里修改）">
+                <div className="py-2 font-mono text-[13px] break-all text-[var(--gs-text)]">{form.original?.header}</div>
+              </Labeled>
+            ) : (
+              <Labeled label="主机名">
+                <input
+                  autoFocus
+                  aria-label="名字"
+                  aria-invalid={Boolean(showIssue && !issue.startsWith('端口') && !issue.startsWith('其他'))}
+                  value={form.names}
+                  onChange={(e) => set({ names: e.target.value })}
+                  placeholder="mybox，多个用空格隔开"
+                  className={inputClass}
+                />
+              </Labeled>
+            )}
+            <Labeled label="用户">
+              <input
+                data-1p-ignore
+                autoComplete="off"
+                aria-label="用户"
+                value={form.user}
+                onChange={(e) => set({ user: e.target.value })}
+                placeholder="默认按公共规则"
+                className={inputClass}
+              />
+            </Labeled>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
             <Labeled label="地址">
               <input
-                autoFocus
                 data-1p-ignore
                 autoComplete="off"
                 aria-label="地址"
@@ -113,66 +162,10 @@ export const HostFormModal: React.FC<HostFormModalProps> = ({ ssh, targets, init
             </Labeled>
           </div>
           {!form.original && (
-            <p className="text-[11px] text-slate-400">
-              {pasted ? '已按粘贴的内容填好，检查一下。' : '也可以把 ssh -p 2222 root@1.2.3.4 这样的命令粘贴到地址里，会自动拆开。'}
+            <p className="text-[11px] text-[var(--gs-text-3)]">
+              {pasted ? '已按粘贴的内容填好，检查一下。' : '可以把 ssh -p 2222 root@1.2.3.4 粘贴到地址里，会自动拆开。'}
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {isMatch ? (
-              <Labeled label="生效条件（请在文件里修改）">
-                <div className="py-2 font-mono text-xs break-all text-slate-300">{form.original?.header}</div>
-              </Labeled>
-            ) : (
-              <Labeled label="名字，ssh 后面输入的">
-                <input
-                  aria-label="名字"
-                  aria-invalid={Boolean(showIssue && !issue.startsWith('端口') && !issue.startsWith('其他'))}
-                  value={form.names}
-                  onChange={(e) => set({ names: e.target.value })}
-                  placeholder="mybox，多个用空格隔开"
-                  className={inputClass}
-                />
-              </Labeled>
-            )}
-            <Labeled label="用户">
-              <input
-                data-1p-ignore
-                autoComplete="off"
-                aria-label="用户"
-                value={form.user}
-                onChange={(e) => set({ user: e.target.value })}
-                placeholder="不填就按公共规则或本机用户名"
-                className={inputClass}
-              />
-            </Labeled>
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-[11px] text-slate-400">保存到</div>
-            <div role="radiogroup" aria-label="保存到" className="grid gap-2 sm:grid-cols-2">
-              {targets.map((t) => (
-                <button
-                  key={t.path}
-                  type="button"
-                  role="radio"
-                  aria-checked={form.targetFile === t.path}
-                  onClick={() => set({ targetFile: t.path })}
-                  className={`min-w-0 rounded-lg border px-3 py-2 text-left ${
-                    form.targetFile === t.path
-                      ? 'border-sky-500/60 bg-sky-500/10'
-                      : 'border-slate-800 bg-slate-950/50 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="text-xs font-medium text-slate-100">
-                    {t.layer === 'shared' ? '同步到其他电脑' : '只在这台电脑'}
-                  </div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500" title={t.path}>
-                    {t.displayPath}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Labeled label="分组（可空）">
@@ -198,13 +191,13 @@ export const HostFormModal: React.FC<HostFormModalProps> = ({ ssh, targets, init
             </Labeled>
           </div>
           {warnings.map((w) => (
-            <p key={w} className="text-[11px] text-amber-300">
+            <p key={w} className="text-[12px] text-[var(--gs-warn-text)]">
               {w}
             </p>
           ))}
 
           <div className="space-y-2">
-            <div className="text-[11px] text-slate-400">密钥（可空，按顺序尝试）</div>
+            <div className="text-[12px] font-medium text-[var(--gs-text-2)]">密钥（可空）</div>
             {identityRows.map((value, i) => (
               <div key={i} className="flex items-center gap-2">
                 <ComboInput
@@ -229,78 +222,97 @@ export const HostFormModal: React.FC<HostFormModalProps> = ({ ssh, targets, init
             )}
           </div>
 
-          <div className="space-y-2 border-t border-slate-800 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] text-slate-400">其他参数</div>
-              <AddButton onClick={() => set({ extras: [...form.extras, { key: '', value: '' }] })}>新增参数</AddButton>
+          <div className="space-y-2">
+            <div className="text-[12px] font-medium text-[var(--gs-text-2)]">保存到</div>
+            <div role="radiogroup" aria-label="保存到" className="grid gap-1.5 rounded-full bg-[var(--gs-input)] p-1 sm:grid-cols-2">
+              {targets.map((t) => {
+                const active = form.targetFile === t.path;
+                return (
+                  <button
+                    key={t.path}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => set({ targetFile: t.path })}
+                    title={t.displayPath}
+                    className={`rounded-full px-3 py-1.5 text-center text-[13px] font-medium transition ${
+                      active ? 'bg-[var(--gs-card)] text-[var(--gs-text)] shadow-xs' : 'text-[var(--gs-text-2)] hover:text-[var(--gs-text)]'
+                    }`}
+                  >
+                    {t.layer === 'shared' ? '同步到其他电脑' : '只在这台电脑'}
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-300">把本机的密钥代理转发过去 (ForwardAgent)</span>
-              <div className="w-36 shrink-0">
-                <Select
-                ariaLabel="转发密钥代理"
-                value={form.forwardAgent}
-                onChange={(forwardAgent) => set({ forwardAgent })}
-                options={[
-                  { value: '', label: '不设置' },
-                  { value: 'yes', label: '是' },
-                  { value: 'no', label: '否' },
-                  ...(['', 'yes', 'no'].includes(form.forwardAgent)
-                    ? []
-                    : [{ value: form.forwardAgent, label: form.forwardAgent }]),
-                ]}
-                />
-              </div>
-            </div>
-            {form.extras.map((o, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <ComboInput
-                  className="w-2/5 shrink-0"
-                  ariaLabel="参数名称"
-                  value={o.key}
-                  onChange={(key) => set({ extras: form.extras.map((x, j) => (j === i ? { ...x, key } : x)) })}
-                  options={EXTRA_KEYS}
-                  minDropdownWidth={320}
-                  placeholder="LocalForward"
-                />
-                <input
-                  aria-label={`${o.key || '参数'}的值`}
-                  value={o.value}
-                  onChange={(e) =>
-                    set({ extras: form.extras.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })
-                  }
-                  placeholder="8080 localhost:80"
-                  className={inputClass}
-                />
-                <RemoveButton
-                  label={`删除参数 ${o.key}`}
-                  onClick={() => set({ extras: form.extras.filter((_, j) => j !== i) })}
-                />
-              </div>
-            ))}
           </div>
+
+          <details open={Boolean(form.forwardAgent || form.extras.length > 0) || undefined}>
+            <summary className="cursor-pointer text-[12px] font-medium text-[var(--gs-text-2)] hover:text-[var(--gs-text)]">
+              高级参数（Agent 转发、端口转发等）
+            </summary>
+            <div className="mt-3 space-y-3 border-t border-[var(--gs-divider)] pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] text-[var(--gs-text-2)]">转发密钥代理 (ForwardAgent)</span>
+                <div className="w-36 shrink-0">
+                  <Select
+                    ariaLabel="转发密钥代理"
+                    value={form.forwardAgent}
+                    onChange={(forwardAgent) => set({ forwardAgent })}
+                    options={[
+                      { value: '', label: '不设置' },
+                      { value: 'yes', label: '是' },
+                      { value: 'no', label: '否' },
+                      ...(['', 'yes', 'no'].includes(form.forwardAgent)
+                        ? []
+                        : [{ value: form.forwardAgent, label: form.forwardAgent }]),
+                    ]}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] text-[var(--gs-text-3)]">自定义 SSH 选项</span>
+                <AddButton onClick={() => set({ extras: [...form.extras, { key: '', value: '' }] })}>新增参数</AddButton>
+              </div>
+              {form.extras.map((o, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <ComboInput
+                    className="w-2/5 shrink-0"
+                    ariaLabel="参数名称"
+                    value={o.key}
+                    onChange={(key) => set({ extras: form.extras.map((x, j) => (j === i ? { ...x, key } : x)) })}
+                    options={EXTRA_KEYS}
+                    minDropdownWidth={320}
+                    placeholder="LocalForward"
+                  />
+                  <input
+                    aria-label={`${o.key || '参数'}的值`}
+                    value={o.value}
+                    onChange={(e) =>
+                      set({ extras: form.extras.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })
+                    }
+                    placeholder="8080 localhost:80"
+                    className={inputClass}
+                  />
+                  <RemoveButton
+                    label={`删除参数 ${o.key}`}
+                    onClick={() => set({ extras: form.extras.filter((_, j) => j !== i) })}
+                  />
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--gs-divider)] px-6 py-4">
           {(showIssue || error) && (
-            <p role="alert" className="min-w-0 flex-1 text-xs break-words text-rose-300">
+            <p role="alert" className="min-w-0 flex-1 text-[12px] break-words text-[var(--gs-danger-text)]">
               {error || issue}
             </p>
           )}
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
+          <SecondaryButton onClick={onCancel}>取消</SecondaryButton>
+          <PrimaryButton type="submit" disabled={busy}>
             {busy ? '生成预览…' : '预览并保存'}
-          </button>
+          </PrimaryButton>
         </div>
       </form>
     </Modal>

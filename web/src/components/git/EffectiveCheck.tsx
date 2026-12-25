@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Search } from 'lucide-react';
+import { FolderOpen, Search } from 'lucide-react';
 import { api } from '../../api/client';
 import type { GitSimulateResult } from '../../types/api';
-import { inputClass } from '../controls';
 import { collapseHome } from '../collapseHome';
+import { CopyField, PrimaryButton } from '../ui/primitives';
 
 interface EffectiveCheckProps {
   home: string;
@@ -32,59 +32,95 @@ export const EffectiveCheck: React.FC<EffectiveCheckProps> = ({ home, hasUnsaved
     }
   };
 
-  const rows = result && [
-    { label: '名字', value: result.effective.name, source: result.sources['user.name'] },
-    { label: '邮箱', value: result.effective.email, source: result.sources['user.email'] },
-    {
-      label: '签名',
-      value: result.commit_sign ? `开启 · ${result.effective.signing_key || '没有指定密钥'}` : '不签名',
-      source: result.commit_sign ? result.sources['user.signingkey'] : result.sources['commit.gpgsign'],
-    },
-  ];
+  const pickLocalDir = async () => {
+    try {
+      const res = await api.pickDir(input.trim() || home, '选择要检查的 Git 仓库目录');
+      if (!res.canceled && res.path) {
+        setInput(res.path);
+      }
+    } catch {
+      // ignore if system picker is unavailable
+    }
+  };
 
   return (
-    <section aria-label="检查身份" className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+    <section aria-label="检查身份" className="gs-card space-y-4 p-5">
       <div>
-        <h2 className="text-base font-semibold text-slate-100">这个仓库会用谁的身份？</h2>
-        <p className="mt-1 text-xs text-slate-400">
-          填本机的仓库目录，或者远程仓库地址。
-          {hasUnsaved && <span className="text-amber-300">检查的是已保存的配置，还没保存的改动不算在内。</span>}
+        <h2 className="text-[15px] font-medium text-[var(--gs-text)]">检查仓库身份</h2>
+        <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">
+          输入仓库目录或远程地址，查看实际提交身份。
+          {hasUnsaved && (
+            <span className="ml-1 text-[var(--gs-warn-text)]">（当前仅按已保存配置检查）</span>
+          )}
         </p>
       </div>
-      <form onSubmit={submit} className="flex gap-2">
-        <input
-          aria-label="仓库目录或远程地址"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="~/Work/my-repo 或 git@github.com:org/repo.git"
-          className={inputClass}
-        />
-        <button
-          type="submit"
-          disabled={busy || !input.trim()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
-        >
+
+      <form onSubmit={submit} className="flex items-center gap-2">
+        <div className="relative flex flex-1 items-center">
+          <input
+            aria-label="仓库目录或远程地址"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="~/Work/project 或 git@github.com:org/repo.git"
+            className="h-9 w-full rounded-[12px] bg-[var(--gs-input)] pr-9 pl-3 font-mono text-[13px] text-[var(--gs-text)] outline-none placeholder:text-[var(--gs-text-3)]"
+          />
+          <button
+            type="button"
+            onClick={() => void pickLocalDir()}
+            aria-label="选择目录"
+            title="选择本机目录"
+            className="absolute right-2 rounded-md p-1 text-[var(--gs-text-3)] hover:text-[var(--gs-text)]"
+          >
+            <FolderOpen className="h-4 w-4" />
+          </button>
+        </div>
+        <PrimaryButton type="submit" disabled={busy || !input.trim()} className="h-9! px-4!">
           <Search className="h-3.5 w-3.5" />
           {busy ? '检查中…' : '检查'}
-        </button>
+        </PrimaryButton>
       </form>
+
       <div aria-live="polite" className="space-y-3">
-        {error && <p className="text-xs text-rose-300">{error}</p>}
+        {error && <p className="text-[13px] text-[var(--gs-danger-text)]">{error}</p>}
         {result && !result.in_repo && (
-          <p className="text-xs text-amber-300">
+          <p className="text-[13px] text-[var(--gs-warn-text)]">
             {result.input} 不是 Git 仓库，按条件区分的身份不会生效。请填具体的仓库目录。
           </p>
         )}
-        {rows && (
-          <dl className="grid gap-x-4 gap-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-4 text-xs @xl:grid-cols-[auto_minmax(0,1fr)_auto]">
-            {rows.map((r) => (
-              <React.Fragment key={r.label}>
-                <dt className="text-slate-400">{r.label}</dt>
-                <dd className="font-mono break-all text-slate-100">{r.value || '没有设置'}</dd>
-                <dd className="break-all text-slate-500">{r.source ? `来自 ${collapseHome(r.source, home)}` : ''}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
+        {result && (
+          <div className="space-y-3 pt-1">
+            {result.in_repo && (
+              <div className="flex items-center gap-2 text-[13px] text-[var(--gs-text)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--gs-ok)]" />
+                <span>
+                  {result.sources['user.email']
+                    ? `来源：${collapseHome(result.sources['user.email'], home)}`
+                    : '使用全局默认身份'}
+                </span>
+              </div>
+            )}
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3">
+              <span className="text-[13px] text-[var(--gs-text-2)]">用户名</span>
+              <CopyField
+                value={result.effective.name || '未设置'}
+                onCopy={() => result.effective.name && void navigator.clipboard?.writeText(result.effective.name)}
+                mono={false}
+              />
+            </div>
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3">
+              <span className="text-[13px] text-[var(--gs-text-2)]">邮箱</span>
+              <CopyField
+                value={result.effective.email || '未设置'}
+                onCopy={() => result.effective.email && void navigator.clipboard?.writeText(result.effective.email)}
+              />
+            </div>
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3">
+              <span className="text-[13px] text-[var(--gs-text-2)]">提交签名</span>
+              <div className="flex h-9 items-center rounded-[12px] bg-[var(--gs-input)] px-3 text-[13px] text-[var(--gs-text)]">
+                {result.commit_sign ? `开启 · ${result.effective.signing_key || '未指定密钥'}` : '不签名'}
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </section>

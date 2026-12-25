@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { GitOverview } from '../../types/api';
 import { AddButton } from '../controls';
+import { Card, CountBadge } from '../ui/primitives';
 import { fieldValue, savedFields } from './fieldModel';
 import { nextListDraft, newRowId } from './listModels';
 import { IdentityRow } from './IdentityRow';
@@ -53,7 +54,6 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
       (s) => s.original === rule.original && s.condition === rule.condition && s.path === rule.path,
     );
 
-  /** 还没保存过的身份换文件或被删掉时，填好的内容跟着搬走或清掉。 */
   const moveNewIdentity = (rule: RuleRow, nextPath?: string) => {
     const from = targets.find((t) => t.isNew && t.rules.length === 1 && t.rules[0].id === rule.id);
     const draft = from && drafts.files[from.path];
@@ -85,7 +85,9 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
     setDialog(null);
   };
 
-  const visible = targets.filter((t) => t.isGlobal || t.rules.length > 0 || definesIdentity(t, controller));
+  const ruleTargets = targets.filter(
+    (t) => !t.isGlobal && (t.rules.length > 0 || definesIdentity(t, controller)),
+  );
   const baseRules = drafts.rules?.base ?? [];
   const removed = baseRules.filter((r) => !rules.some((x) => x.id === r.id));
   const restoreRemoved = () =>
@@ -95,52 +97,90 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
     ]);
 
   return (
-    <section
-      id="git-identity"
-      aria-label="身份"
-      className="scroll-mt-16 space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-100">谁在提交</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            符合条件的仓库用对应的身份，其余的都用默认身份。留空的项沿用默认身份。
-          </p>
+    <div id="git-identity" className="scroll-mt-16 space-y-4">
+      <Card>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-medium text-[var(--gs-text)]">默认身份</h2>
+            <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
+              未匹配到规则的仓库将使用此身份。
+            </p>
+          </div>
+          <span className="rounded-full bg-[var(--gs-input)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--gs-text-2)]">
+            全局
+          </span>
         </div>
-        <AddButton onClick={() => setDialog({ type: 'new' })}>新增身份</AddButton>
-      </div>
 
-      <ul className="space-y-3">
-        {visible.map((target) => (
+        <ul className="mt-4">
           <IdentityRow
-            key={target.path}
+            key={globalTarget.path}
             git={git}
-            target={target}
-            draft={drafts.files[target.path] || {}}
-            pending={changes.find((c) => c.module === 'identity' && c.targetPath === target.path)}
-            rulesChanged={target.rules.some(ruleChanged)}
+            target={globalTarget}
+            draft={drafts.files[globalTarget.path] || {}}
+            pending={changes.find((c) => c.module === 'identity' && c.targetPath === globalTarget.path)}
+            rulesChanged={false}
             defaults={defaults}
-            onChange={(patch) => updateFile(target.path, patch)}
+            onChange={(patch) => updateFile(globalTarget.path, patch)}
             onEditRule={(rule) => setDialog({ type: 'edit', rule })}
             onRemoveRule={removeRule}
-            onAddRule={() => setDialog({ type: 'extend', path: target.rules[0].path })}
-            onOpenSigning={() => onOpenSigning(target.path)}
+            onAddRule={() => undefined}
+            onOpenSigning={() => onOpenSigning(globalTarget.path)}
           />
-        ))}
-      </ul>
+        </ul>
+      </Card>
 
-      {removed.length > 0 && (
-        <p className="text-xs text-amber-300">
-          已删除 {removed.length} 个条件，保存后生效。
-          <button
-            type="button"
-            onClick={restoreRemoved}
-            className="ml-1 underline hover:text-amber-200"
-          >
-            恢复
-          </button>
-        </p>
-      )}
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[15px] font-medium text-[var(--gs-text)]">身份切换规则</h2>
+              <CountBadge count={ruleTargets.length} />
+            </div>
+            <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
+              按目录或远程地址选择提交身份。留空的项沿用默认身份。
+            </p>
+          </div>
+          <AddButton onClick={() => setDialog({ type: 'new' })}>新增身份</AddButton>
+        </div>
+
+        {ruleTargets.length === 0 ? (
+          <div className="mt-4 rounded-[14px] bg-[var(--gs-workspace)] px-4 py-6 text-center text-[13px] text-[var(--gs-text-3)]">
+            还没有按目录或远程地址区分的身份规则
+          </div>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {ruleTargets.map((target) => (
+              <IdentityRow
+                key={target.path}
+                git={git}
+                target={target}
+                draft={drafts.files[target.path] || {}}
+                pending={changes.find((c) => c.module === 'identity' && c.targetPath === target.path)}
+                rulesChanged={target.rules.some(ruleChanged)}
+                defaults={defaults}
+                onChange={(patch) => updateFile(target.path, patch)}
+                onEditRule={(rule) => setDialog({ type: 'edit', rule })}
+                onRemoveRule={removeRule}
+                onAddRule={() => setDialog({ type: 'extend', path: target.rules[0].path })}
+                onOpenSigning={() => onOpenSigning(target.path)}
+              />
+            ))}
+          </ul>
+        )}
+
+        {removed.length > 0 && (
+          <p className="mt-3 text-[12px] text-[var(--gs-warn-text)]">
+            已删除 {removed.length} 个条件，保存后生效。
+            <button
+              type="button"
+              onClick={restoreRemoved}
+              className="ml-1 underline hover:opacity-80"
+            >
+              恢复
+            </button>
+          </p>
+        )}
+      </Card>
 
       {dialog && (
         <IdentityRuleModal
@@ -152,6 +192,6 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
           onSubmit={submitRule}
         />
       )}
-    </section>
+    </div>
   );
 };

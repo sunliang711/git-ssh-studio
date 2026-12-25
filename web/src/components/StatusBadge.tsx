@@ -6,12 +6,12 @@ interface StatusBadgeProps {
 }
 
 const styles: Record<StatusBadgeProps['tone'], string> = {
-  ok: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  warn: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-  error: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-  info: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  shared: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
-  local: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+  ok: 'bg-[var(--gs-ok-bg)] text-[var(--gs-ok-text)] border-transparent',
+  warn: 'bg-[var(--gs-warn-bg)] text-[var(--gs-warn-text)] border-transparent',
+  error: 'bg-[var(--gs-danger-bg)] text-[var(--gs-danger-text)] border-transparent',
+  info: 'bg-[var(--gs-status)] text-[var(--gs-text-2)] border-transparent',
+  shared: 'bg-violet-500/15 text-violet-400 border-transparent',
+  local: 'bg-[var(--gs-status)] text-[var(--gs-text-2)] border-transparent',
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ tone, children }) => (

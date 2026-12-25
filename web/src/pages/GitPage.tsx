@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { KeyRound, Save } from 'lucide-react';
 import { api } from '../api/client';
 import type { EditPreviewResponse, GitOverview } from '../types/api';
 import { CategoryNav } from '../components/git/CategoryNav';
@@ -16,11 +17,14 @@ import { ModuleCard } from '../components/git/ModuleCard';
 import { collectPending, type PendingChange } from '../components/git/pending';
 import { PresetBar } from '../components/git/PresetBar';
 import { SaveBar } from '../components/git/SaveBar';
+import { SIGNING_MODE_LABELS } from '../components/git/signingOptions';
 import { TargetPicker } from '../components/git/TargetPicker';
 import { buildTargets, homeOf } from '../components/git/targets';
 import type { GitDraftsController } from '../components/git/useGitDrafts';
+import { HeaderActions } from '../components/HeaderActions';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { scrollToElement } from '../components/scrollTo';
+import { Card, IconBox, PrimaryButton, SecondaryButton } from '../components/ui/primitives';
 import { useSessionState } from '../components/useSessionState';
 
 interface GitPageProps {
@@ -82,15 +86,26 @@ const GitSettings: React.FC<GitPageProps & { git: GitOverview }> = ({ git, contr
     .filter((card) => card.match !== null);
   const showsIdentity = cards.some((c) => c.id === 'identity');
   const showsFileCards = cards.some((c) => c.id !== 'identity');
+  const isIdentityTab = !searching && category === 'identity';
+
+  const signingActive = git.signing.commit_gpg_sign && git.signing.mode !== 'disabled';
+  const signingModeLabel =
+    git.signing.mode === 'custom'
+      ? '自定义'
+      : SIGNING_MODE_LABELS[git.signing.mode] ?? git.signing.mode;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-100">Git 配置</h1>
-        <p className="mt-1 text-sm text-slate-400">改完后在底部一起预览、一起保存，保存前会自动备份。</p>
-      </div>
+    <>
+      {count > 0 && (
+        <HeaderActions>
+          <PrimaryButton onClick={save}>
+            <Save className="h-3.5 w-3.5" />
+            预览修改 ({count})
+          </PrimaryButton>
+        </HeaderActions>
+      )}
 
-      <div className="grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)]">
+      <div className="space-y-4">
         <CategoryNav
           active={category}
           query={query}
@@ -102,9 +117,9 @@ const GitSettings: React.FC<GitPageProps & { git: GitOverview }> = ({ git, contr
           onQueryChange={setQuery}
         />
 
-        <div className="@container min-w-0 space-y-4">
-          {showsIdentity && (
-            <>
+        {isIdentityTab ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+            <div className="min-w-0 space-y-4">
               <IdentityPanel
                 git={git}
                 targets={targets}
@@ -112,47 +127,92 @@ const GitSettings: React.FC<GitPageProps & { git: GitOverview }> = ({ git, contr
                 controller={controller}
                 onOpenSigning={(path) => jump('signing', path)}
               />
-              <EffectiveCheck home={homeOf(git)} hasUnsaved={count > 0} />
-            </>
-          )}
-          {showsFileCards && (
-            <TargetPicker targets={targets} selected={target.path} changes={changes} onSelect={setSelectedPath} />
-          )}
-          {category === 'habits' && !searching && (
-            <PresetBar
-              target={target}
-              draft={drafts.files[target.path] || {}}
-              onChange={(patch) => controller.updateFile(target.path, patch)}
-            />
-          )}
-          {cards.map(({ id, match }) =>
-            id === 'identity' ? null : (
-              <ModuleCard
-                key={`${target.path}-${id}`}
-                id={id}
-                git={git}
-                target={target}
-                changes={changes}
-                controller={controller}
-                onlyFields={Array.isArray(match) ? match : undefined}
-              />
-            ),
-          )}
-          {cards.length === 0 && (
-            <p className="rounded-xl border border-dashed border-slate-700 px-4 py-8 text-center text-xs text-slate-400">
-              没有找到「{query.trim()}」。不在列表里的配置项，可以到「高级 › 其他设置」里自己新增。
-            </p>
-          )}
-        </div>
-      </div>
+            </div>
 
-      <SaveBar
-        count={count}
-        changes={changes}
-        onJump={(c) => jump(c.module, c.targetPath)}
-        onDiscard={controller.discard}
-        onSave={save}
-      />
-    </div>
+            <div className="min-w-0 space-y-4">
+              <EffectiveCheck home={homeOf(git)} hasUnsaved={count > 0} />
+
+              <Card>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-[15px] font-medium text-[var(--gs-text)]">提交签名</h2>
+                    <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">
+                      {signingActive
+                        ? `已开启：${signingModeLabel}`
+                        : '当前提交不会附带签名。'}
+                    </p>
+                  </div>
+                  <IconBox size="sm" tone="key">
+                    <KeyRound className="h-4 w-4" />
+                  </IconBox>
+                </div>
+                <p className="mt-3 text-[13px] text-[var(--gs-text-2)]">
+                  使用 SSH 密钥、1Password 或 GnuPG 为提交签名。
+                </p>
+                <div className="mt-4">
+                  <SecondaryButton onClick={() => jump('signing', targets[0].path)}>
+                    <KeyRound className="h-3.5 w-3.5" />
+                    设置签名
+                  </SecondaryButton>
+                </div>
+              </Card>
+            </div>
+          </div>
+        ) : (
+          <div className="@container min-w-0 space-y-4">
+            {showsIdentity && (
+              <>
+                <IdentityPanel
+                  git={git}
+                  targets={targets}
+                  changes={changes}
+                  controller={controller}
+                  onOpenSigning={(path) => jump('signing', path)}
+                />
+                <EffectiveCheck home={homeOf(git)} hasUnsaved={count > 0} />
+              </>
+            )}
+            {showsFileCards && (
+              <TargetPicker targets={targets} selected={target.path} changes={changes} onSelect={setSelectedPath} />
+            )}
+            {category === 'habits' && !searching && (
+              <PresetBar
+                target={target}
+                draft={drafts.files[target.path] || {}}
+                onChange={(patch) => controller.updateFile(target.path, patch)}
+              />
+            )}
+            <div className={category === 'signing' && !searching ? 'grid grid-cols-1 gap-4 xl:grid-cols-2' : 'space-y-4'}>
+              {cards.map(({ id, match }) =>
+                id === 'identity' ? null : (
+                  <ModuleCard
+                    key={`${target.path}-${id}`}
+                    id={id}
+                    git={git}
+                    target={target}
+                    changes={changes}
+                    controller={controller}
+                    onlyFields={Array.isArray(match) ? match : undefined}
+                  />
+                ),
+              )}
+            </div>
+            {cards.length === 0 && (
+              <div className="gs-card px-4 py-10 text-center text-[13px] text-[var(--gs-text-3)]">
+                没有找到「{query.trim()}」。不在列表里的配置项，可以到「高级 › 其他设置」里自己新增。
+              </div>
+            )}
+          </div>
+        )}
+
+        <SaveBar
+          count={count}
+          changes={changes}
+          onJump={(c) => jump(c.module, c.targetPath)}
+          onDiscard={controller.discard}
+          onSave={save}
+        />
+      </div>
+    </>
   );
 };
