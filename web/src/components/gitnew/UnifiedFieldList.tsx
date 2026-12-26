@@ -9,6 +9,7 @@ import { SettingsCard } from '../git/SettingsCard';
 import type { GitTarget } from '../git/targets';
 import type { GitDraftsController } from '../git/useGitDrafts';
 import { FileSelectPill } from './FileSelectPill';
+import { PathPickerButton } from './PathPickerButton';
 import {
   buildFileChoices,
   getTargetMeta,
@@ -76,6 +77,18 @@ export const UnifiedFieldList: React.FC<UnifiedFieldListProps> = ({ module, ctx,
       />
     );
 
+    const pathPicker = f.pathKind ? (
+      <PathPickerButton
+        mode={f.pathKind}
+        value={state.value}
+        fallbackPath={f.placeholder}
+        defaultFilename={f.defaultFilename}
+        prompt={`选择${f.label}`}
+        ariaLabel={`选择${f.label}`}
+        onSelect={(p) => writeFieldToTarget(f.id, ownerTarget, p, drafts, controller)}
+      />
+    ) : undefined;
+
     return (
       <div key={f.id}>
         <FieldRow
@@ -83,6 +96,7 @@ export const UnifiedFieldList: React.FC<UnifiedFieldListProps> = ({ module, ctx,
           value={state.value}
           savedValue={state.savedValue}
           unsetLabel="未设置，按 Git 默认"
+          extraAction={pathPicker}
           moveAction={fileSelector}
           onChange={(val) => writeFieldToTarget(f.id, ownerTarget, val, drafts, controller)}
         />

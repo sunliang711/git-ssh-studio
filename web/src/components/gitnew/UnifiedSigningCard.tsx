@@ -15,6 +15,7 @@ import {
 } from '../git/signingModel';
 import { SIGNING_MODE_LABELS, signingKeyOptions } from '../git/signingOptions';
 import { FileSelectPill } from './FileSelectPill';
+import { PathPickerButton } from './PathPickerButton';
 import {
   buildFileChoices,
   clearSigningInTarget,
@@ -204,35 +205,65 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
           </Labeled>
           {mode === '1password' && (
             <Labeled label="签名程序（一般不用填）">
-              <input
-                aria-label="1Password 签名程序"
-                value={values.sshProgram}
-                onChange={(e) => set({ sshProgram: e.target.value })}
-                placeholder="自动使用 1Password 自带的 op-ssh-sign"
-                className={inputClass}
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  aria-label="1Password 签名程序"
+                  value={values.sshProgram}
+                  onChange={(e) => set({ sshProgram: e.target.value })}
+                  placeholder="自动使用 1Password 自带的 op-ssh-sign"
+                  className={inputClass}
+                />
+                <PathPickerButton
+                  mode="file"
+                  value={values.sshProgram}
+                  fallbackPath="/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
+                  defaultFilename="op-ssh-sign"
+                  ariaLabel="选择 SSH 签名程序"
+                  onSelect={(p) => set({ sshProgram: p })}
+                />
+              </div>
             </Labeled>
           )}
           {mode === 'gpg' && (
             <Labeled label="GPG 程序（一般不用填）">
-              <input
-                aria-label="GPG 程序"
-                value={values.gpgProgram}
-                onChange={(e) => set({ gpgProgram: e.target.value })}
-                placeholder="/opt/homebrew/bin/gpg"
-                className={inputClass}
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  aria-label="GPG 程序"
+                  value={values.gpgProgram}
+                  onChange={(e) => set({ gpgProgram: e.target.value })}
+                  placeholder="/opt/homebrew/bin/gpg"
+                  className={inputClass}
+                />
+                <PathPickerButton
+                  mode="file"
+                  value={values.gpgProgram}
+                  fallbackPath="/opt/homebrew/bin/gpg"
+                  defaultFilename="gpg"
+                  ariaLabel="选择 GPG 程序"
+                  onSelect={(p) => set({ gpgProgram: p })}
+                />
+              </div>
             </Labeled>
           )}
           {usesSSH && (
             <Labeled label="授权签名者文件（一般不用填）">
-              <input
-                aria-label="授权签名者文件"
-                value={values.allowedFile}
-                onChange={(e) => set({ allowedFile: e.target.value })}
-                placeholder={git.signing.allowed_signers_file}
-                className={inputClass}
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  aria-label="授权签名者文件"
+                  value={values.allowedFile}
+                  onChange={(e) => set({ allowedFile: e.target.value })}
+                  placeholder={git.signing.allowed_signers_file}
+                  className={inputClass}
+                />
+                <PathPickerButton
+                  mode="file"
+                  value={values.allowedFile}
+                  fallbackPath={git.signing.allowed_signers_file}
+                  defaultFilename="allowed_signers"
+                  ariaLabel="选择授权签名者文件"
+                  onSelect={(p) => set({ allowedFile: p })}
+                />
+              </div>
             </Labeled>
           )}
         </div>

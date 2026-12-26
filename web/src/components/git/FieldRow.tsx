@@ -12,6 +12,7 @@ interface FieldRowProps {
   /** 不设置时实际会用的值，例如“沿用默认：main”。 */
   unsetLabel: string;
   overriddenBy?: string;
+  extraAction?: React.ReactNode;
   moveAction?: React.ReactNode;
   onChange: (value: string) => void;
 }
@@ -23,6 +24,7 @@ export const FieldRow: React.FC<FieldRowProps> = ({
   savedValue,
   unsetLabel,
   overriddenBy,
+  extraAction,
   moveAction,
   onChange,
 }) => {
@@ -83,6 +85,7 @@ export const FieldRow: React.FC<FieldRowProps> = ({
               />
             )}
           </div>
+          {extraAction}
           {moveAction}
         </div>
         {dirty && (

@@ -28,6 +28,9 @@ export interface GitFieldDef {
   options?: { value: string; label: string }[];
   suggestions?: string[];
   dangerHint?: string;
+  /** 若该配置值是文件或目录路径，提供选择器类型。 */
+  pathKind?: 'file' | 'dir';
+  defaultFilename?: string;
 }
 
 export interface GitModuleDef {
@@ -82,8 +85,8 @@ export const GIT_MODULES: GitModuleDef[] = [
     id: 'core',
     title: '编辑与文件',
     subtitle: '默认分支、编辑器、中文文件名、换行符和全局忽略规则',
-    code: '[core] [init]',
-    keywords: ['core', 'init', 'editor', 'defaultbranch', 'quotepath', 'autocrlf', 'ignorecase', 'excludesfile', 'hookspath', 'sshcommand', '中文', '乱码', '编辑器', '分支'],
+    code: '[core] [init] [commit]',
+    keywords: ['core', 'init', 'commit', 'template', 'editor', 'defaultbranch', 'quotepath', 'autocrlf', 'ignorecase', 'excludesfile', 'hookspath', 'sshcommand', '中文', '乱码', '编辑器', '分支', '模板'],
     fields: [
       {
         id: 'init.defaultbranch',
@@ -151,6 +154,8 @@ export const GIT_MODULES: GitModuleDef[] = [
         kind: 'combo',
         suggestions: ['~/.gitignore_global', '~/.config/git/ignore'],
         placeholder: '~/.gitignore_global',
+        pathKind: 'file',
+        defaultFilename: '.gitignore_global',
       },
       {
         id: 'core.hookspath',
@@ -160,6 +165,18 @@ export const GIT_MODULES: GitModuleDef[] = [
         description: '覆盖默认的 .git/hooks 目录路径',
         kind: 'text',
         placeholder: '~/.githooks',
+        pathKind: 'dir',
+      },
+      {
+        id: 'commit.template',
+        section: 'commit',
+        key: 'template',
+        label: '提交模板文件',
+        description: '执行 git commit 时预填的提交说明模板文件路径',
+        kind: 'text',
+        placeholder: '~/.stCommitMsg',
+        pathKind: 'file',
+        defaultFilename: '.stCommitMsg',
       },
       {
         id: 'core.sshcommand',

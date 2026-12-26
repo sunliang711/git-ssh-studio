@@ -25,6 +25,7 @@ import { SettingsCard } from '../git/SettingsCard';
 import { homeOf, type GitTarget } from '../git/targets';
 import { Select } from '../Select';
 import { FileSelectPill, type FileChoice } from './FileSelectPill';
+import { PathPickerButton } from './PathPickerButton';
 import {
   aggregateListRows,
   buildFileChoices,
@@ -527,6 +528,13 @@ export const UnifiedSafeDirCard: React.FC<UnifiedListCardProps> = ({ module, ctx
                 onChange={(e) => list.update(target, r.id, { path: e.target.value })}
                 placeholder="/path/to/repo"
                 className={inputClass}
+              />
+              <PathPickerButton
+                mode="dir"
+                value={r.path}
+                prompt="选择要信任的仓库目录"
+                ariaLabel={`选择信任目录 ${r.path || ''}`}
+                onSelect={(p) => list.update(target, r.id, { path: p })}
               />
               <FileSelectPill
                 ariaLabel={`选择信任目录 ${r.path || ''} 的配置文件`}
