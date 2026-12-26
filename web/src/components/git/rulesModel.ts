@@ -70,18 +70,18 @@ export function suggestRulePath(kind: ConditionKind, value: string, dirPrefix = 
     return clean || 'custom';
   };
 
-  if (kind === 'raw') return `${base}/.gitconfig-custom`;
+  if (kind === 'raw') return `${base}/custom.identity.gitconfig`;
 
   if (kind === 'dir') {
     const cleaned = value.trim().replace(/[/*]+$/g, '');
     const parts = cleaned.split('/').filter((p) => p && p !== '~' && p !== '.');
-    return `${base}/.gitconfig-${slugify(parts.at(-1))}`;
+    return `${base}/${slugify(parts.at(-1))}.identity.gitconfig`;
   }
 
   if (kind === 'branch') {
     const cleaned = value.trim().replace(/[*]+/g, '');
     const parts = cleaned.split('/').filter(Boolean);
-    return `${base}/.gitconfig-${slugify(parts[0])}`;
+    return `${base}/${slugify(parts[0])}.identity.gitconfig`;
   }
 
   // remote URL: 去掉协议、通配符和常见后缀，优先取组织名，其次取域名主体（避免出现 -com）。
@@ -92,16 +92,16 @@ export function suggestRulePath(kind: ConditionKind, value: string, dirPrefix = 
     .replace(/(\/\*\*|\/\*|:\*\*|:\*|\.git)+$/gi, '');
   const segments = stripped.split(/[/:]+/).filter((s) => s && !s.includes('*'));
   if (segments.length >= 2) {
-    return `${base}/.gitconfig-${slugify(segments.at(-1))}`;
+    return `${base}/${slugify(segments.at(-1))}.identity.gitconfig`;
   }
   if (segments.length === 1) {
     const hostParts = segments[0].split('.').filter(Boolean);
     while (hostParts.length > 1 && DOMAIN_TLDS.has(hostParts[hostParts.length - 1].toLowerCase())) {
       hostParts.pop();
     }
-    return `${base}/.gitconfig-${slugify(hostParts.at(-1))}`;
+    return `${base}/${slugify(hostParts.at(-1))}.identity.gitconfig`;
   }
-  return `${base}/.gitconfig-custom`;
+  return `${base}/custom.identity.gitconfig`;
 }
 
 export interface RuleChanges {

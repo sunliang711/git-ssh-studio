@@ -3,7 +3,7 @@ import { FolderOpen } from 'lucide-react';
 import { api } from '../../api/client';
 import { collapseHome } from '../collapseHome';
 import { inputClass, Labeled, SmallButton } from '../controls';
-import { DirBrowserModal } from '../gitnew/AddConfigFileModal';
+import { DirBrowserModal, withGitconfigSuffix } from '../gitnew/AddConfigFileModal';
 import { FileSelectPill, type FileChoice } from '../gitnew/FileSelectPill';
 import { Modal } from '../Modal';
 import { isEmail } from './fieldModel';
@@ -141,7 +141,7 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
       const res = await api.pickDir(startDir, '选择存放身份配置文件的目录');
       if (res.supported) {
         if (!res.canceled && res.path) {
-          const baseName = path.split('/').filter(Boolean).pop() || '.gitconfig-custom';
+          const baseName = path.split('/').filter(Boolean).pop() || 'custom.identity.gitconfig';
           const dir = res.display_path || res.path;
           setCustomPath(`${dir.replace(/\/$/, '')}/${baseName}`);
         }
@@ -160,9 +160,14 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
           onSubmit={(e) => {
             e.preventDefault();
             if (ready) {
+              const trimmedPath = path.trim();
+              const finalPath =
+                home && customPath !== null && !trimmedPath.toLowerCase().includes('.gitconfig')
+                  ? withGitconfigSuffix(trimmedPath)
+                  : trimmedPath;
               onSubmit({
                 condition,
-                path: path.trim(),
+                path: finalPath,
                 name: name.trim(),
                 email: email.trim(),
                 sourceFile: fileChoices ? sourceFile : undefined,
@@ -327,13 +332,14 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
         <DirBrowserModal
           initialDir={path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : home}
           includeFiles
+          fileRole="identity"
           onClose={() => setBrowsing(false)}
           onSelectFile={(fileDisplayPath) => {
             setCustomPath(fileDisplayPath);
             setBrowsing(false);
           }}
           onSelect={(dirDisplayPath) => {
-            const baseName = path.split('/').filter(Boolean).pop() || '.gitconfig-custom';
+            const baseName = path.split('/').filter(Boolean).pop() || 'custom.identity.gitconfig';
             setCustomPath(`${dirDisplayPath.replace(/\/$/, '')}/${baseName}`);
             setBrowsing(false);
           }}
