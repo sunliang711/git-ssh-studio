@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Filter, Layers, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
 import type { GitOverview } from '../../types/api';
 import type { StackItem } from '../git/draftTypes';
 import { sameRows } from '../git/listModels';
@@ -9,24 +9,31 @@ import type { GitDraftsController } from '../git/useGitDrafts';
 import { StatusBadge } from '../StatusBadge';
 import { Card, CountBadge, SecondaryButton } from '../ui/primitives';
 import { AddConfigFileModal, type InsertPosition } from './AddConfigFileModal';
+import { FileSelectPill } from './FileSelectPill';
+import { buildFileChoices } from './unifiedModel';
 
 interface ConfigFileStackBarProps {
   git: GitOverview;
   targets: GitTarget[];
-  selectedPath: string;
+  /** null 表示「全部文件（总览视图）」；非空表示仅查看/筛选这一个文件。 */
+  filterPath: string | null;
+  defaultTargetPath: string;
   changes: PendingChange[];
   controller: GitDraftsController;
-  onSelect: (path: string) => void;
+  onFilterChange: (path: string | null) => void;
+  onDefaultTargetChange: (path: string) => void;
 }
 
-/** 顶部配置文件列表：展示真实加载优先级，支持上下排序、添加任意目录文件和移除引入。 */
+/** 顶部配置文件列表：管理文件增删与优先级顺序，同时支持「总览全部分层」或「筛选单文件」。 */
 export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
   git,
   targets,
-  selectedPath,
+  filterPath,
+  defaultTargetPath,
   changes,
   controller,
-  onSelect,
+  onFilterChange,
+  onDefaultTargetChange,
 }) => {
   const { drafts, updateShared, updateFile } = controller;
   const [adding, setAdding] = useState(false);
@@ -35,6 +42,10 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
   const baseStack = parseStack(git);
   const stack = currentStack(git, drafts);
   const targetMap = new Map(targets.map((t) => [t.path, t]));
+  const stackIndexMap = new Map(stack.map((s, i) => [s.path, i]));
+  const stackTargets = stack
+    .map((s) => targetMap.get(s.path))
+    .filter((t): t is GitTarget => Boolean(t));
   const stackDirty = Boolean(drafts.stackOrder && !sameRows(drafts.stackOrder.base, drafts.stackOrder.rows));
 
   const setStack = (nextRows: StackItem[]) => {
@@ -69,9 +80,8 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
         custom: undefined,
       });
     }
-    if (selectedPath === item.path) {
-      onSelect(git.global_config.path);
-    }
+    if (filterPath === item.path) onFilterChange(null);
+    if (defaultTargetPath === item.path) onDefaultTargetChange(git.global_config.path);
   };
 
   const addFile = (rawPath: string, position: InsertPosition) => {
@@ -93,11 +103,12 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
     }
     setStack(next);
     setAdding(false);
-    onSelect(resolved);
+    onDefaultTargetChange(resolved);
   };
 
   const ruleTargets = targets.filter((t) => !t.isGlobal && t.rules.length > 0);
   const existsOnDisk = new Map(git.include_rules.map((r) => [r.path, r.exists]));
+  const defaultChoices = buildFileChoices(stackTargets, stackIndexMap);
 
   return (
     <Card className="space-y-3 p-4">
@@ -109,11 +120,21 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
             {stackDirty && <StatusBadge tone="warn">顺序或列表未保存</StatusBadge>}
           </div>
           <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
-            Git 按从上到下依次读取，越靠下优先级越高（同名配置会覆盖前面的文件）。点击任一项可在下方编辑或移出配置。
+            从上到下依次加载，越靠下优先级越高。下方直接编辑配置并在每行右侧指定保存文件；点此列表中的文件可筛选查看。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-[12px] text-[var(--gs-text-2)]">
+            <span>新建默认写入</span>
+            <FileSelectPill
+              ariaLabel="新建配置默认写入哪个文件"
+              choices={defaultChoices}
+              selectedPath={defaultTargetPath}
+              hasValue
+              onSelect={onDefaultTargetChange}
+            />
+          </div>
           {stackDirty && (
             <SecondaryButton onClick={() => updateShared({ stackOrder: undefined })}>
               <RotateCcw className="h-3.5 w-3.5" />
@@ -127,10 +148,38 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
         </div>
       </div>
 
-      <div role="radiogroup" aria-label="配置文件优先级列表" className="space-y-1.5">
+      {/* 总览视图 vs 单文件筛选切换 */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onFilterChange(null)}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition ${
+            filterPath === null
+              ? 'border-sky-500/70 bg-sky-500/15 text-sky-200'
+              : 'border-[var(--gs-border)] bg-[var(--gs-input)] text-[var(--gs-text-2)] hover:text-[var(--gs-text)]'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          全部文件（生效总览）
+        </button>
+        {filterPath !== null && (
+          <span className="inline-flex items-center gap-1 text-[12px] text-[var(--gs-text-2)]">
+            <Filter className="h-3.5 w-3.5 text-sky-400" />
+            当前仅显示：
+            <strong className="font-medium text-[var(--gs-text)]">
+              {targetMap.get(filterPath)?.isGlobal
+                ? '主配置'
+                : targetMap.get(filterPath)?.title || filterPath}
+            </strong>
+          </span>
+        )}
+      </div>
+
+      <div className="space-y-1.5">
         {stack.map((item, idx) => {
           const target = targetMap.get(item.path);
-          const active = item.path === selectedPath;
+          const filteringThis = filterPath === item.path;
+          const isDefaultWrite = defaultTargetPath === item.path;
           const hasPending = changes.some((c) => c.targetPath === item.path);
           const outsideHome = item.path !== home && !item.path.startsWith(`${home}/`);
           const missingFile = !item.isMain && existsOnDisk.get(item.path) === false;
@@ -142,18 +191,18 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
           return (
             <div
               key={item.id}
-              role="radio"
-              aria-checked={active}
+              role="button"
               tabIndex={0}
-              onClick={() => onSelect(item.path)}
+              title={filteringThis ? '点击返回查看全部文件' : '点击仅查看此文件中的配置'}
+              onClick={() => onFilterChange(filteringThis ? null : item.path)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  onSelect(item.path);
+                  onFilterChange(filteringThis ? null : item.path);
                 }
               }}
               className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
-                active
+                filteringThis
                   ? 'border-sky-500/70 bg-sky-500/10'
                   : 'border-[var(--gs-border)] bg-[var(--gs-workspace)] hover:border-slate-600'
               }`}
@@ -162,7 +211,7 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
                 <span
                   title={`加载顺序第 ${idx + 1} 位`}
                   className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
-                    active
+                    filteringThis
                       ? 'bg-sky-500/25 text-sky-300'
                       : 'bg-[var(--gs-input)] text-[var(--gs-text-2)]'
                   }`}
@@ -174,6 +223,8 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-[13px] font-medium text-[var(--gs-text)]">{name}</span>
                     {item.isMain && <StatusBadge tone="info">入口 ~/.gitconfig</StatusBadge>}
+                    {isDefaultWrite && <StatusBadge tone="ok">默认写入</StatusBadge>}
+                    {filteringThis && <StatusBadge tone="shared">仅看此文件</StatusBadge>}
                     {target?.isNew && <StatusBadge tone="warn">新文件 · 保存后创建</StatusBadge>}
                     {missingFile && !target?.isNew && <StatusBadge tone="warn">磁盘上不存在</StatusBadge>}
                     {outsideHome && <StatusBadge tone="info">主目录外</StatusBadge>}
@@ -196,6 +247,17 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}
               >
+                {!isDefaultWrite && (
+                  <button
+                    type="button"
+                    title="设为新建配置项的默认写入文件"
+                    onClick={() => onDefaultTargetChange(item.path)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--gs-text-3)] hover:bg-[var(--gs-input)] hover:text-[var(--gs-text)]"
+                  >
+                    <Star className="h-3 w-3" />
+                    设为默认
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={idx === 0}
@@ -236,17 +298,17 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
       {ruleTargets.length > 0 && (
         <div className="space-y-1.5 border-t border-[var(--gs-border)] pt-2.5">
           <div className="text-[11px] font-medium text-[var(--gs-text-3)]">
-            按目录 / 远程条件加载的身份文件（includeIf，命中条件时在最后生效）
+            按目录 / 远程条件加载的身份文件（includeIf，命中条件时覆盖生效；点击可单独筛选查看）
           </div>
           <div className="flex flex-wrap gap-1.5">
             {ruleTargets.map((t) => {
-              const active = t.path === selectedPath;
+              const active = t.path === filterPath;
               const hasPending = changes.some((c) => c.targetPath === t.path);
               return (
                 <button
                   key={t.path}
                   type="button"
-                  onClick={() => onSelect(t.path)}
+                  onClick={() => onFilterChange(active ? null : t.path)}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[12px] transition ${
                     active
                       ? 'border-sky-500/70 bg-sky-500/10 text-[var(--gs-text)]'

@@ -18,7 +18,6 @@ interface PathListCardProps {
   emptyHint: string;
   placeholder: string;
   extraActions?: (add: (path: string) => void, rows: DirRow[]) => React.ReactNode;
-  renderRowAction?: (row: DirRow) => React.ReactNode;
   onChange: (next: ListDraft<DirRow> | undefined) => void;
 }
 
@@ -33,7 +32,6 @@ export const PathListCard: React.FC<PathListCardProps> = ({
   emptyHint,
   placeholder,
   extraActions,
-  renderRowAction,
   onChange,
 }) => {
   const list = useListDraft(draft, parseSaved, [source], onChange);
@@ -65,7 +63,6 @@ export const PathListCard: React.FC<PathListCardProps> = ({
                 placeholder={placeholder}
                 className={inputClass}
               />
-              {renderRowAction?.(r)}
               <RemoveButton label={`删除 ${r.path}`} onClick={() => list.remove(r.id)} />
             </div>
           ))}

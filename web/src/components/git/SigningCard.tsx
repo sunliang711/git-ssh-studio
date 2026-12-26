@@ -2,7 +2,6 @@ import React, { useMemo } from 'react';
 import { ComboInput } from '../ComboInput';
 import type { FileCardProps } from './cardTypes';
 import { inputClass, Labeled } from '../controls';
-import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 import {
   mergeSigning,
@@ -35,7 +34,6 @@ export const SigningCard: React.FC<SigningCardProps> = ({
   pending,
   signersEdited,
   onChange,
-  moveCtx,
 }) => {
   const saved = useMemo(() => parseSigning(target.entries), [target.entries]);
   const values = mergeSigning(saved, draft.signing);
@@ -65,23 +63,11 @@ export const SigningCard: React.FC<SigningCardProps> = ({
 
   const hasSaved =
     saved.mode !== 'inherit' || saved.signingKey || saved.tagSign || saved.allowedFile || saved.gpgProgram;
-  const hasAnyValues =
-    values.mode !== 'inherit' || values.signingKey || values.tagSign || values.allowedFile || values.gpgProgram;
 
   return (
     <SettingsCard
       module={module}
       pending={pending}
-      actions={
-        moveCtx && hasAnyValues ? (
-          <MoveTargetMenu
-            label="签名配置移到"
-            ariaLabel="将签名配置移动到其他文件"
-            destinations={moveCtx.destinations(target.path)}
-            onMove={(destPath) => moveCtx.moveSigning(target, destPath)}
-          />
-        ) : undefined
-      }
       onRevert={() => onChange({ signing: undefined })}
       onClear={
         hasSaved

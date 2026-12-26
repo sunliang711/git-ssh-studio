@@ -2,7 +2,6 @@ import React from 'react';
 import type { FileCardProps } from './cardTypes';
 import { AddButton, EmptyHint, inputClass, RemoveButton } from '../controls';
 import { customModel } from './listModels';
-import { MoveTargetMenu } from './MoveTargetMenu';
 import { customEntriesOf } from './pending';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';
@@ -17,7 +16,7 @@ const COLUMNS = [
 const GRID =
   'grid grid-cols-2 gap-2 @xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)_auto]';
 
-export const CustomEntriesCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange, moveCtx }) => {
+export const CustomEntriesCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange }) => {
   const list = useListDraft(
     draft.custom,
     () => customModel.parse(customEntriesOf(target)),
@@ -56,31 +55,10 @@ export const CustomEntriesCard: React.FC<FileCardProps> = ({ module, target, dra
                   className={inputClass}
                 />
               ))}
-              <div className="flex items-center gap-1.5">
-                {moveCtx && r.section.trim() && r.key.trim() && (
-                  <MoveTargetMenu
-                    ariaLabel={`移动 ${[r.section, r.subsection, r.key].filter(Boolean).join('.')}`}
-                    destinations={moveCtx.destinations(target.path)}
-                    onMove={(destPath) =>
-                      moveCtx.moveListRow(
-                        'custom',
-                        customModel,
-                        target,
-                        r,
-                        destPath,
-                        (a, b) =>
-                          a.section.trim().toLowerCase() === b.section.trim().toLowerCase() &&
-                          a.subsection.trim() === b.subsection.trim() &&
-                          a.key.trim().toLowerCase() === b.key.trim().toLowerCase(),
-                      )
-                    }
-                  />
-                )}
-                <RemoveButton
-                  label={`删除 ${[r.section, r.subsection, r.key].filter(Boolean).join('.')}`}
-                  onClick={() => list.remove(r.id)}
-                />
-              </div>
+              <RemoveButton
+                label={`删除 ${[r.section, r.subsection, r.key].filter(Boolean).join('.')}`}
+                onClick={() => list.remove(r.id)}
+              />
             </div>
           ))}
         </div>

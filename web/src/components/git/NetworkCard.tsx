@@ -5,7 +5,6 @@ import type { FileCardProps } from './cardTypes';
 import { AddButton, Labeled, RemoveButton } from '../controls';
 import { FieldList, hasSavedFields, resetFields } from './FieldsCard';
 import { hostRuleModel } from './listModels';
-import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';
 
@@ -14,7 +13,7 @@ const HOSTS = ['https://github.com', 'https://gitlab.com', 'https://bitbucket.or
 
 /** 全局代理等单值设置，加上“只对某个网站生效”的代理和证书设置。 */
 export const NetworkCard: React.FC<FileCardProps & { onlyFields?: string[] }> = (props) => {
-  const { module, target, draft, pending, onChange, moveCtx } = props;
+  const { module, target, draft, pending, onChange } = props;
   const list = useListDraft(
     draft.hostRules,
     () => hostRuleModel.parse(target.entries),
@@ -89,25 +88,7 @@ export const NetworkCard: React.FC<FileCardProps & { onlyFields?: string[] }> = 
                 ]}
               />
             </Labeled>
-            <div className="flex items-center gap-1.5">
-              {moveCtx && r.hostUrl.trim() && (
-                <MoveTargetMenu
-                  ariaLabel={`移动 ${r.hostUrl} 的设置`}
-                  destinations={moveCtx.destinations(target.path)}
-                  onMove={(destPath) =>
-                    moveCtx.moveListRow(
-                      'hostRules',
-                      hostRuleModel,
-                      target,
-                      r,
-                      destPath,
-                      (a, b) => a.scheme === b.scheme && a.hostUrl.trim() === b.hostUrl.trim(),
-                    )
-                  }
-                />
-              )}
-              <RemoveButton label={`删除 ${r.hostUrl} 的设置`} onClick={() => list.remove(r.id)} />
-            </div>
+            <RemoveButton label={`删除 ${r.hostUrl} 的设置`} onClick={() => list.remove(r.id)} />
           </div>
         ))}
       </div>

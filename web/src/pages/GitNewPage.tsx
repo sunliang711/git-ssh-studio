@@ -1,27 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Save } from 'lucide-react';
+import { Check, KeyRound, Save, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import type { EditPreviewResponse, GitOverview } from '../types/api';
+import { SmallButton } from '../components/controls';
 import { CategoryNav } from '../components/git/CategoryNav';
 import {
+  findField,
   getModuleCategory,
   getModuleDef,
   GIT_CATEGORIES,
+  GIT_PRESETS,
   searchModule,
   type GitCategoryId,
   type GitModuleId,
 } from '../components/git/catalog';
 import { EffectiveCheck } from '../components/git/EffectiveCheck';
+import { savedFields, withField } from '../components/git/fieldModel';
 import { IdentityPanel } from '../components/git/IdentityPanel';
-import { ModuleCard } from '../components/git/ModuleCard';
-import { createMoveContext } from '../components/git/moveOps';
 import { collectPending, type PendingChange } from '../components/git/pending';
-import { PresetBar } from '../components/git/PresetBar';
 import { SaveBar } from '../components/git/SaveBar';
 import { SIGNING_MODE_LABELS } from '../components/git/signingOptions';
 import { buildTargets, homeOf } from '../components/git/targets';
 import type { GitDraftsController } from '../components/git/useGitDrafts';
 import { ConfigFileStackBar } from '../components/gitnew/ConfigFileStackBar';
+import { type UnifiedCardContext } from '../components/gitnew/UnifiedFieldList';
+import { UnifiedModuleCard } from '../components/gitnew/UnifiedModuleCard';
+import {
+  getScopeTargets,
+  resolveFieldAcrossScope,
+  resolveSigningAcrossScope,
+} from '../components/gitnew/unifiedModel';
 import { HeaderActions } from '../components/HeaderActions';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { scrollToElement } from '../components/scrollTo';
@@ -50,7 +58,14 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
   const [category, setCategory] = useSessionState<GitCategoryId>('git_new.category', 'habits', {
     persist: true,
   });
-  const [selectedPath, setSelectedPath] = useSessionState('git_new.target', '', { persist: true });
+  const [filterPath, setFilterPath] = useSessionState<string | null>('git_new.filter', null, {
+    persist: true,
+  });
+  const [defaultTargetPath, setDefaultTargetPath] = useSessionState<string>(
+    'git_new.defaultTarget',
+    '',
+    { persist: true },
+  );
   const [query, setQuery] = useState('');
   const [jumpTo, setJumpTo] = useState<GitModuleId | null>(null);
 
@@ -63,15 +78,32 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
       }),
     [git, drafts, targets],
   );
-  const moveCtx = useMemo(
-    () => createMoveContext(git, targets, drafts, controller),
-    [git, targets, drafts, controller],
+
+  const { stackTargets, scopeTargets, stackIndexMap, filteredTarget } = useMemo(
+    () => getScopeTargets(git, targets, drafts, filterPath),
+    [git, targets, drafts, filterPath],
   );
 
-  const target =
-    targets.find((t) => t.path === selectedPath) ??
-    targets.find((t) => t.isGlobal) ??
+  const activeFilterPath = filteredTarget ? filteredTarget.path : null;
+  const defaultStackTarget =
+    stackTargets.find((t) => t.path === defaultTargetPath) ??
+    stackTargets.find((t) => t.isGlobal) ??
+    stackTargets[0] ??
     targets[0];
+  const effectiveDefaultTarget = filteredTarget ?? defaultStackTarget;
+
+  const ctx: UnifiedCardContext = useMemo(
+    () => ({
+      allTargets: targets,
+      scopeTargets,
+      stackIndexMap,
+      defaultTarget: effectiveDefaultTarget,
+      drafts,
+      controller,
+      changes,
+    }),
+    [targets, scopeTargets, stackIndexMap, effectiveDefaultTarget, drafts, controller, changes],
+  );
 
   useEffect(() => {
     if (!jumpTo) return;
@@ -86,7 +118,9 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
       return;
     }
     setCategory(getModuleCategory(module));
-    if (targetPath) setSelectedPath(targetPath);
+    if (activeFilterPath && targetPath && activeFilterPath !== targetPath) {
+      setFilterPath(null);
+    }
     setJumpTo(module);
   };
 
@@ -105,19 +139,31 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
   };
 
   const searching = query.trim() !== '';
+  const allowGlobalOnly = !filteredTarget || filteredTarget.isGlobal;
   const cards = GIT_CATEGORIES.filter((c) => searching || c.id === category)
     .flatMap((c) => c.modules)
     .filter((id) => id !== 'includes')
-    .filter((id) => target.isGlobal || !getModuleDef(id).globalOnly)
+    .filter((id) => allowGlobalOnly || !getModuleDef(id).globalOnly)
     .map((id) => ({ id, match: searching ? searchModule(getModuleDef(id), query) : 'all' }))
     .filter((card) => card.match !== null);
   const isIdentityTab = !searching && category === 'identity';
 
-  const signingActive = git.signing.commit_gpg_sign && git.signing.mode !== 'disabled';
-  const signingModeLabel =
-    git.signing.mode === 'custom'
-      ? '自定义'
-      : SIGNING_MODE_LABELS[git.signing.mode] ?? git.signing.mode;
+  const signingState = useMemo(
+    () => resolveSigningAcrossScope(scopeTargets, drafts, effectiveDefaultTarget),
+    [scopeTargets, drafts, effectiveDefaultTarget],
+  );
+  const signingActive =
+    signingState.values.mode !== 'inherit' && signingState.values.mode !== 'disabled';
+  const signingModeLabel = SIGNING_MODE_LABELS[signingState.values.mode] ?? signingState.values.mode;
+
+  const applyPreset = (missing: [string, string][]) => {
+    const saved = savedFields(effectiveDefaultTarget.entries);
+    const nextFields = missing.reduce(
+      (acc, [id, v]) => withField(saved, acc, id, v),
+      drafts.files[effectiveDefaultTarget.path]?.fields,
+    );
+    controller.updateFile(effectiveDefaultTarget.path, { fields: nextFields });
+  };
 
   return (
     <>
@@ -134,10 +180,12 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
         <ConfigFileStackBar
           git={git}
           targets={targets}
-          selectedPath={target.path}
+          filterPath={activeFilterPath}
+          defaultTargetPath={defaultStackTarget.path}
           changes={changes}
           controller={controller}
-          onSelect={setSelectedPath}
+          onFilterChange={setFilterPath}
+          onDefaultTargetChange={setDefaultTargetPath}
         />
 
         <CategoryNav
@@ -154,20 +202,16 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
         {isIdentityTab ? (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
             <div className="@container min-w-0 space-y-4">
-              <ModuleCard
-                id="identity"
-                git={git}
-                target={target}
-                changes={changes}
-                controller={controller}
-                moveCtx={moveCtx}
-              />
+              <UnifiedModuleCard id="identity" git={git} ctx={ctx} />
               <IdentityPanel
                 git={git}
                 targets={targets}
                 changes={changes}
                 controller={controller}
-                onOpenSigning={(path) => jump('signing', path)}
+                onOpenSigning={(path) => {
+                  setFilterPath(path);
+                  jump('signing', path);
+                }}
                 rulesOnly
               />
             </div>
@@ -188,10 +232,10 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
                   </IconBox>
                 </div>
                 <p className="mt-3 text-[13px] text-[var(--gs-text-2)]">
-                  在当前选中的配置文件中设置 SSH、1Password 或 GnuPG 签名，也可一键移动到其他文件。
+                  在签名页直接配置 SSH、1Password 或 GnuPG，并在右上角选择要保存到哪个配置文件。
                 </p>
                 <div className="mt-4">
-                  <SecondaryButton onClick={() => jump('signing', target.path)}>
+                  <SecondaryButton onClick={() => jump('signing', signingState.activeTarget.path)}>
                     <KeyRound className="h-3.5 w-3.5" />
                     设置签名
                   </SecondaryButton>
@@ -202,11 +246,50 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
         ) : (
           <div className="@container min-w-0 space-y-4">
             {category === 'habits' && !searching && (
-              <PresetBar
-                target={target}
-                draft={drafts.files[target.path] || {}}
-                onChange={(patch) => controller.updateFile(target.path, patch)}
-              />
+              <div className="grid gap-3 @xl:grid-cols-2">
+                {GIT_PRESETS.map((preset) => {
+                  const missing = Object.entries(preset.values).filter(
+                    ([id, v]) =>
+                      resolveFieldAcrossScope(
+                        id,
+                        scopeTargets,
+                        stackIndexMap,
+                        drafts,
+                        effectiveDefaultTarget.path,
+                      ).value !== v,
+                  );
+                  return (
+                    <div
+                      key={preset.id}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-100">{preset.title}</div>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                          {preset.description}
+                        </p>
+                      </div>
+                      {missing.length === 0 ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 py-1.5 text-xs text-emerald-300">
+                          <Check className="h-3.5 w-3.5" />
+                          已是推荐值
+                        </span>
+                      ) : (
+                        <SmallButton
+                          className="shrink-0"
+                          title={`将填入「${effectiveDefaultTarget.isGlobal ? '主配置' : effectiveDefaultTarget.title}」：\n${missing
+                            .map(([id, v]) => `${findField(id)?.field.label}：${v}`)
+                            .join('\n')}`}
+                          onClick={() => applyPreset(missing)}
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                          填入 {missing.length} 项
+                        </SmallButton>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
             <div
               className={
@@ -216,15 +299,12 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
               }
             >
               {cards.map(({ id, match }) => (
-                <ModuleCard
-                  key={`${target.path}-${id}`}
+                <UnifiedModuleCard
+                  key={id}
                   id={id}
                   git={git}
-                  target={target}
-                  changes={changes}
-                  controller={controller}
+                  ctx={ctx}
                   onlyFields={Array.isArray(match) ? match : undefined}
-                  moveCtx={moveCtx}
                 />
               ))}
             </div>
