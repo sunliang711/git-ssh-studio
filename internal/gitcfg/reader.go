@@ -169,6 +169,34 @@ func (r *Reader) simulateDir(dir, rawInput, mode string) (*SimulateResult, error
 	return res, nil
 }
 
+// InspectConfigFile safely validates and reads any Git config file (even before it is included).
+func (r *Reader) InspectConfigFile(rawPath string) (ConfigFileSnapshot, error) {
+	rawPath = strings.TrimSpace(rawPath)
+	if rawPath == "" {
+		return ConfigFileSnapshot{}, errors.New("配置文件路径不能为空")
+	}
+	clean := r.resolveConfigPath(rawPath)
+	if r.Paths.IsSensitivePath(clean) {
+		return ConfigFileSnapshot{}, fmt.Errorf("禁止读取敏感路径: %s", r.Paths.CollapseHome(clean))
+	}
+	relSSH, err := filepath.Rel(r.Paths.SSHDir, clean)
+	if err == nil && relSSH != ".." && !strings.HasPrefix(relSSH, ".."+string(filepath.Separator)) {
+		return ConfigFileSnapshot{}, fmt.Errorf("不允许通过 Git 配置器读取 ~/.ssh 内文件: %s", r.Paths.CollapseHome(clean))
+	}
+	if isSystemProtectedPath(clean) {
+		return ConfigFileSnapshot{}, fmt.Errorf("禁止读取系统目录下的文件: %s", clean)
+	}
+	if info, statErr := os.Stat(clean); statErr == nil && info.IsDir() {
+		return ConfigFileSnapshot{}, fmt.Errorf("目标路径是目录，请选择具体文件: %s", r.Paths.CollapseHome(clean))
+	}
+	if fileExists(clean) {
+		if out, err := r.gitCmd("", "config", "--file", clean, "--list").CombinedOutput(); err != nil {
+			return ConfigFileSnapshot{}, fmt.Errorf("文件不是有效的 Git 配置: %s", strings.TrimSpace(string(out)))
+		}
+	}
+	return r.ReadConfigFile(clean), nil
+}
+
 // ReadConfigFile parses all active key-value entries of a single Git config file via `git config --list --null`.
 func (r *Reader) ReadConfigFile(path string) ConfigFileSnapshot {
 	clean := filepath.Clean(r.Paths.ExpandHome(path))

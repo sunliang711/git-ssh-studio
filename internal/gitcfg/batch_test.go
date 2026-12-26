@@ -314,3 +314,42 @@ func TestApplyBatchIncludeIfInIncludedFileAndMoveSource(t *testing.T) {
 		t.Fatalf("includeIf rule should have been deleted:\n%s", got)
 	}
 }
+
+func TestInspectConfigFile(t *testing.T) {
+	p, r, _ := setupTestGitEnv(t)
+	extDir := t.TempDir()
+	shared := filepath.Join(extDir, "dropbox-common.gitconfig")
+	if err := os.WriteFile(shared, []byte("[pull]\n\trebase = true\n[alias]\n\tst = status -sb\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := r.InspectConfigFile(shared)
+	if err != nil {
+		t.Fatalf("InspectConfigFile failed: %v", err)
+	}
+	if !snap.Exists || len(snap.Entries) != 2 {
+		t.Fatalf("expected existing file with 2 entries, got %+v", snap)
+	}
+
+	missing, err := r.InspectConfigFile(filepath.Join(extDir, "not-yet.gitconfig"))
+	if err != nil {
+		t.Fatalf("InspectConfigFile on missing path failed: %v", err)
+	}
+	if missing.Exists || len(missing.Entries) != 0 {
+		t.Fatalf("expected missing snapshot, got %+v", missing)
+	}
+
+	badSyntax := filepath.Join(extDir, "bad.txt")
+	if err := os.WriteFile(badSyntax, []byte("[broken\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.InspectConfigFile(badSyntax); err == nil {
+		t.Fatal("expected invalid git config syntax to be rejected")
+	}
+
+	for _, bad := range []string{"/etc/gitconfig", filepath.Join(p.SSHDir, "config")} {
+		if _, err := r.InspectConfigFile(bad); err == nil {
+			t.Fatalf("expected %s to be rejected", bad)
+		}
+	}
+}

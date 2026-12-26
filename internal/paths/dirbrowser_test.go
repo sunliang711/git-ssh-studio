@@ -83,3 +83,32 @@ func TestBrowseDirectoriesAndCreateSubdirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowseEntriesWithFiles(t *testing.T) {
+	home := t.TempDir()
+	p, err := Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "Dropbox", "git")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"common.gitconfig": "[pull]\n\trebase = true\n",
+		".DS_Store":        "junk",
+		"id_ed25519":       "secret",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := p.BrowseEntries("~/Dropbox/git", true, true)
+	if err != nil {
+		t.Fatalf("BrowseEntries failed: %v", err)
+	}
+	if len(res.Files) != 1 || res.Files[0].Name != "common.gitconfig" {
+		t.Fatalf("expected only common.gitconfig, got %+v", res.Files)
+	}
+}

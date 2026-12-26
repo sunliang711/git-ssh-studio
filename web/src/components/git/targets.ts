@@ -55,9 +55,17 @@ export function parseStack(git: GitOverview): StackItem[] {
 export const currentStack = (git: GitOverview, drafts: GitDrafts): StackItem[] =>
   drafts.stackOrder?.rows ?? parseStack(git);
 
-export function buildTargets(git: GitOverview, drafts: GitDrafts, useStackOrder = false): GitTarget[] {
+export function buildTargets(
+  git: GitOverview,
+  drafts: GitDrafts,
+  useStackOrder = false,
+  extraSnapshots?: Record<string, GitConfigFileSnapshot>,
+): GitTarget[] {
   const home = homeOf(git);
   const snapshots = new Map<string, GitConfigFileSnapshot>();
+  if (extraSnapshots) {
+    for (const [k, snap] of Object.entries(extraSnapshots)) snapshots.set(k, snap);
+  }
   for (const r of [...git.include_rules, ...git.include_if_rules]) snapshots.set(r.path, r.config);
 
   const targets = new Map<string, GitTarget>();
@@ -76,7 +84,7 @@ export function buildTargets(git: GitOverview, drafts: GitDrafts, useStackOrder 
       title,
       isGlobal: false,
       rules: rule ? [rule] : [],
-      isNew: !snapshot,
+      isNew: !snapshot || !snapshot.exists,
       entries: snapshot?.entries ?? [],
     });
   };

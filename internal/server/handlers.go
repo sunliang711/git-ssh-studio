@@ -74,6 +74,16 @@ func (a *App) handleGitOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ov)
 }
 
+func (a *App) handleGitInspectFile(w http.ResponseWriter, r *http.Request) {
+	rawPath := r.URL.Query().Get("path")
+	snap, err := a.GitReader.InspectConfigFile(rawPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
 func (a *App) handleGitUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	var req gitcfg.UpdateConfigRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -621,7 +631,8 @@ func (a *App) handleROSStartDrop(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleFSBrowseDirs(w http.ResponseWriter, r *http.Request) {
 	rawPath := r.URL.Query().Get("path")
 	showHidden := r.URL.Query().Get("show_hidden") == "1" || r.URL.Query().Get("show_hidden") == "true"
-	res, err := a.Paths.BrowseDirectories(rawPath, showHidden)
+	includeFiles := r.URL.Query().Get("include_files") == "1" || r.URL.Query().Get("include_files") == "true"
+	res, err := a.Paths.BrowseEntries(rawPath, showHidden, includeFiles)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

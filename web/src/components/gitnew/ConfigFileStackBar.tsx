@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, Filter, Layers, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
-import type { GitOverview } from '../../types/api';
+import type { GitConfigFileSnapshot, GitOverview } from '../../types/api';
 import type { StackItem } from '../git/draftTypes';
 import { sameRows } from '../git/listModels';
 import type { PendingChange } from '../git/pending';
@@ -22,6 +22,7 @@ interface ConfigFileStackBarProps {
   controller: GitDraftsController;
   onFilterChange: (path: string | null) => void;
   onDefaultTargetChange: (path: string) => void;
+  onPreloadSnapshot?: (snapshot: GitConfigFileSnapshot) => void;
 }
 
 /** 顶部配置文件列表：管理文件增删与优先级顺序，同时支持「总览全部分层」或「筛选单文件」。 */
@@ -34,6 +35,7 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
   controller,
   onFilterChange,
   onDefaultTargetChange,
+  onPreloadSnapshot,
 }) => {
   const { drafts, updateShared, updateFile } = controller;
   const [adding, setAdding] = useState(false);
@@ -84,8 +86,9 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
     if (defaultTargetPath === item.path) onDefaultTargetChange(git.global_config.path);
   };
 
-  const addFile = (rawPath: string, position: InsertPosition) => {
+  const addFile = (rawPath: string, position: InsertPosition, snapshot?: GitConfigFileSnapshot) => {
     const resolved = resolvePath(rawPath, home);
+    if (snapshot) onPreloadSnapshot?.(snapshot);
     const newItem: StackItem = {
       id: `inc-new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       path: resolved,
@@ -107,6 +110,7 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
   };
 
   const ruleTargets = targets.filter((t) => !t.isGlobal && t.rules.length > 0);
+  const savedIncludes = new Set(git.include_rules.map((r) => r.path));
   const existsOnDisk = new Map(git.include_rules.map((r) => [r.path, r.exists]));
   const defaultChoices = buildFileChoices(stackTargets, stackIndexMap);
 
@@ -225,8 +229,16 @@ export const ConfigFileStackBar: React.FC<ConfigFileStackBarProps> = ({
                     {item.isMain && <StatusBadge tone="info">入口 ~/.gitconfig</StatusBadge>}
                     {isDefaultWrite && <StatusBadge tone="ok">默认写入</StatusBadge>}
                     {filteringThis && <StatusBadge tone="shared">仅看此文件</StatusBadge>}
-                    {target?.isNew && <StatusBadge tone="warn">新文件 · 保存后创建</StatusBadge>}
-                    {missingFile && !target?.isNew && <StatusBadge tone="warn">磁盘上不存在</StatusBadge>}
+                    {!item.isMain && !savedIncludes.has(item.path) && (
+                      target?.isNew ? (
+                        <StatusBadge tone="warn">新文件 · 保存后创建</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="ok">已有文件 · 待引入</StatusBadge>
+                      )
+                    )}
+                    {missingFile && savedIncludes.has(item.path) && (
+                      <StatusBadge tone="warn">磁盘上不存在</StatusBadge>
+                    )}
                     {outsideHome && <StatusBadge tone="info">主目录外</StatusBadge>}
                     {hasPending && (
                       <span

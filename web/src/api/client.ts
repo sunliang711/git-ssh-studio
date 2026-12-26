@@ -6,6 +6,7 @@ import type {
   FSDirEntry,
   FSPickDirResult,
   GitBatchPayload,
+  GitConfigFileSnapshot,
   GitOverview,
   GitSimulateResult,
   ROSOverview,
@@ -50,6 +51,8 @@ export const api = {
     }),
 
   getGit: () => request<GitOverview>('/api/git'),
+  inspectGitFile: (path: string) =>
+    request<GitConfigFileSnapshot>(`/api/git/file?path=${encodeURIComponent(path)}`),
   simulateGit: (input: string) =>
     request<GitSimulateResult>('/api/git/simulate', {
       method: 'POST',
@@ -182,10 +185,11 @@ export const api = {
       `/api/ros/profiles/${encodeURIComponent(name)}`,
       { method: 'DELETE' },
     ),
-  browseDirs: (path?: string, showHidden = false) => {
+  browseDirs: (path?: string, showHidden = false, includeFiles = false) => {
     const params = new URLSearchParams();
     if (path) params.set('path', path);
     if (showHidden) params.set('show_hidden', '1');
+    if (includeFiles) params.set('include_files', '1');
     const qs = params.toString();
     return request<FSDirBrowseResult>(`/api/fs/dirs${qs ? `?${qs}` : ''}`);
   },

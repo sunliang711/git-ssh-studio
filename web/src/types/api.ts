@@ -654,6 +654,7 @@ export interface FSDirBrowseResult {
   has_profiles_file: boolean;
   shortcuts: FSDirShortcut[];
   entries: FSDirEntry[];
+  files?: FSDirEntry[];
 }
 
 export interface FSPickDirResult {

@@ -80,6 +80,7 @@ func (a *App) Handler() http.Handler {
 
 	// Git
 	mux.HandleFunc("GET /api/git", a.handleGitOverview)
+	mux.HandleFunc("GET /api/git/file", a.handleGitInspectFile)
 	mux.HandleFunc("POST /api/git/config", a.handleGitUpdateConfig)
 	mux.HandleFunc("POST /api/git/batch", a.handleGitBatch)
 	mux.HandleFunc("POST /api/git/simulate", a.handleGitSimulate)

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, KeyRound, Save, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
-import type { EditPreviewResponse, GitOverview } from '../types/api';
+import type { EditPreviewResponse, GitConfigFileSnapshot, GitOverview } from '../types/api';
 import { SmallButton } from '../components/controls';
 import { CategoryNav } from '../components/git/CategoryNav';
 import {
@@ -69,8 +69,12 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
   );
   const [query, setQuery] = useState('');
   const [jumpTo, setJumpTo] = useState<GitModuleId | null>(null);
+  const [extraSnapshots, setExtraSnapshots] = useState<Record<string, GitConfigFileSnapshot>>({});
 
-  const targets = useMemo(() => buildTargets(git, drafts, true), [git, drafts]);
+  const targets = useMemo(
+    () => buildTargets(git, drafts, true, extraSnapshots),
+    [git, drafts, extraSnapshots],
+  );
   const { changes, count, payload } = useMemo(
     () =>
       collectPending(git, drafts, targets, {
@@ -192,6 +196,9 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
           controller={controller}
           onFilterChange={setFilterPath}
           onDefaultTargetChange={setDefaultTargetPath}
+          onPreloadSnapshot={(snap) =>
+            setExtraSnapshots((prev) => ({ ...prev, [snap.path]: snap }))
+          }
         />
 
         <CategoryNav

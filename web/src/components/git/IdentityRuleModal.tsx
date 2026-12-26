@@ -326,7 +326,12 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
       {browsing && home && (
         <DirBrowserModal
           initialDir={path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : home}
+          includeFiles
           onClose={() => setBrowsing(false)}
+          onSelectFile={(fileDisplayPath) => {
+            setCustomPath(fileDisplayPath);
+            setBrowsing(false);
+          }}
           onSelect={(dirDisplayPath) => {
             const baseName = path.split('/').filter(Boolean).pop() || '.gitconfig-custom';
             setCustomPath(`${dirDisplayPath.replace(/\/$/, '')}/${baseName}`);

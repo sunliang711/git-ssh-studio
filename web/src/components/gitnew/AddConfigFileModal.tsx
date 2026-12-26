@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowUp, Check, Folder, FolderOpen, FolderPlus, RefreshCw, X } from 'lucide-react';
+import { ArrowUp, Check, FileText, Folder, FolderOpen, FolderPlus, RefreshCw, X } from 'lucide-react';
 import { api } from '../../api/client';
-import type { FSDirBrowseResult } from '../../types/api';
+import type { FSDirBrowseResult, GitConfigFileSnapshot } from '../../types/api';
 import { inputClass, Labeled, SmallButton } from '../controls';
 import { resolvePath } from '../git/targets';
 import { Modal } from '../Modal';
@@ -14,7 +14,7 @@ interface AddConfigFileModalProps {
   mainPath: string;
   usedPaths: string[];
   onCancel: () => void;
-  onAdd: (rawPath: string, position: InsertPosition) => void;
+  onAdd: (rawPath: string, position: InsertPosition, snapshot?: GitConfigFileSnapshot) => void;
 }
 
 const FILENAME_SUGGESTIONS = ['common.gitconfig', 'macos.gitconfig', 'linux.gitconfig', 'work.gitconfig'];
@@ -29,6 +29,9 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
   const [rawPath, setRawPath] = useState('~/dotfiles/git/common.gitconfig');
   const [position, setPosition] = useState<InsertPosition>('before_main');
   const [browsing, setBrowsing] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
+  const [snapshot, setSnapshot] = useState<GitConfigFileSnapshot | null>(null);
+  const [inspectError, setInspectError] = useState('');
 
   const trimmed = rawPath.trim();
   const resolved = trimmed ? resolvePath(trimmed, home) : '';
@@ -42,7 +45,39 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
       ? '不能重复添加主配置文件 ~/.gitconfig'
       : isDuplicate
         ? '这个配置文件已经在列表里了'
-        : null;
+        : inspectError || null;
+
+  useEffect(() => {
+    if (!trimmed || isMain || isDuplicate) {
+      setSnapshot(null);
+      setInspectError('');
+      setInspecting(false);
+      return;
+    }
+    let cancelled = false;
+    setInspecting(true);
+    setInspectError('');
+    const timer = window.setTimeout(async () => {
+      try {
+        const snap = await api.inspectGitFile(trimmed);
+        if (!cancelled) {
+          setSnapshot(snap);
+          setInspectError('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSnapshot(null);
+          setInspectError((err as Error).message);
+        }
+      } finally {
+        if (!cancelled) setInspecting(false);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [trimmed, isMain, isDuplicate]);
 
   const pickDirectory = async () => {
     const startDir = trimmed.includes('/')
@@ -70,24 +105,33 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
     setRawPath(`${dir}/${name}`);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (issue) return;
-    onAdd(trimmed, position);
+    let snap = snapshot && snapshot.path === resolved ? snapshot : undefined;
+    if (!snap) {
+      try {
+        snap = await api.inspectGitFile(trimmed);
+      } catch (err) {
+        setInspectError((err as Error).message);
+        return;
+      }
+    }
+    onAdd(trimmed, position, snap);
   };
 
   return (
     <>
       <Modal onClose={onCancel}>
         <form
-          onSubmit={submit}
+          onSubmit={(e) => void submit(e)}
           className="gs-card w-full max-w-lg space-y-4 border border-[var(--gs-border)] p-5 shadow-[var(--gs-shadow-pop)]"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-[15px] font-medium text-[var(--gs-text)]">添加或新建 Git 配置文件</h3>
               <p className="mt-1 text-[12px] text-[var(--gs-text-2)]">
-                支持本地盘、dotfiles、Dropbox、Syncthing 等任意目录。文件若不存在，保存时会自动创建。
+                可点「浏览」直接选择 Dropbox / dotfiles / 本地盘里已有的文件，或指定新路径（保存时自动新建）。
               </p>
             </div>
             <button
@@ -107,15 +151,15 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
                 aria-label="配置文件路径"
                 value={rawPath}
                 onChange={(e) => setRawPath(e.target.value)}
-                placeholder="~/dotfiles/git/common.gitconfig 或 /Volumes/Disk/git.conf"
+                placeholder="~/Dropbox/git/common.gitconfig 或 /Volumes/Disk/git.conf"
                 className={`${inputClass} font-mono`}
               />
-              <SecondaryButton type="button" onClick={() => void pickDirectory()} className="shrink-0">
-                <FolderOpen className="h-3.5 w-3.5" />
-                选目录
-              </SecondaryButton>
               <SecondaryButton type="button" onClick={() => setBrowsing(true)} className="shrink-0">
+                <FolderOpen className="h-3.5 w-3.5" />
                 浏览
+              </SecondaryButton>
+              <SecondaryButton type="button" onClick={() => void pickDirectory()} className="shrink-0">
+                选目录
               </SecondaryButton>
             </div>
           </Labeled>
@@ -135,7 +179,7 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
           </div>
 
           {resolved && (
-            <div className="rounded-[12px] bg-[var(--gs-input)] px-3 py-2 text-[12px]">
+            <div className="space-y-1.5 rounded-[12px] bg-[var(--gs-input)] px-3 py-2 text-[12px]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[var(--gs-text-3)]">实际磁盘路径</span>
                 {isOutsideHome && (
@@ -144,7 +188,20 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="mt-0.5 break-all font-mono text-[var(--gs-text)]">{resolved}</div>
+              <div className="break-all font-mono text-[var(--gs-text)]">{resolved}</div>
+              {!isMain && !isDuplicate && (
+                <div className="text-[11px]">
+                  {inspecting ? (
+                    <span className="text-[var(--gs-text-3)]">正在检查磁盘文件…</span>
+                  ) : snapshot?.exists ? (
+                    <span className="text-[var(--gs-ok-text)]">
+                      已找到现有文件（共 {snapshot.entries.length} 项配置）— 将直接加载并引入，不会覆盖原文件
+                    </span>
+                  ) : !inspectError ? (
+                    <span className="text-[var(--gs-text-3)]">磁盘上暂无此文件 — 保存时将自动新建</span>
+                  ) : null}
+                </div>
+              )}
             </div>
           )}
 
@@ -197,8 +254,8 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
             <SecondaryButton type="button" onClick={onCancel}>
               取消
             </SecondaryButton>
-            <PrimaryButton type="submit" disabled={Boolean(issue)}>
-              添加到列表
+            <PrimaryButton type="submit" disabled={Boolean(issue) || inspecting}>
+              {snapshot?.exists ? '加载并添加到列表' : '添加到列表'}
             </PrimaryButton>
           </div>
         </form>
@@ -207,7 +264,12 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
       {browsing && (
         <DirBrowserModal
           initialDir={trimmed.includes('/') ? trimmed.slice(0, trimmed.lastIndexOf('/')) : home}
+          includeFiles
           onClose={() => setBrowsing(false)}
+          onSelectFile={(fileDisplayPath) => {
+            setRawPath(fileDisplayPath);
+            setBrowsing(false);
+          }}
           onSelect={(dirDisplayPath) => {
             const baseName = trimmed.split('/').filter(Boolean).pop() || 'common.gitconfig';
             setRawPath(`${dirDisplayPath.replace(/\/$/, '')}/${baseName}`);
@@ -221,11 +283,19 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
 
 interface DirBrowserModalProps {
   initialDir: string;
+  includeFiles?: boolean;
   onSelect: (dirDisplayPath: string) => void;
+  onSelectFile?: (fileDisplayPath: string) => void;
   onClose: () => void;
 }
 
-export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, onSelect, onClose }) => {
+export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({
+  initialDir,
+  includeFiles = false,
+  onSelect,
+  onSelectFile,
+  onClose,
+}) => {
   const [data, setData] = useState<FSDirBrowseResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -237,13 +307,13 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, on
     setLoading(true);
     setError('');
     try {
-      setData(await api.browseDirs(dir, hidden));
+      setData(await api.browseDirs(dir, hidden, includeFiles));
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [showHidden]);
+  }, [showHidden, includeFiles]);
 
   useEffect(() => {
     void load(initialDir, true);
@@ -262,11 +332,22 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, on
     }
   };
 
+  const files = data?.files || [];
+
   return (
     <Modal onClose={onClose} zIndex="z-50">
       <div className="gs-card w-full max-w-lg space-y-3 border border-[var(--gs-border)] p-5 shadow-[var(--gs-shadow-pop)]">
         <div className="flex items-center justify-between gap-2">
-          <h4 className="text-[14px] font-medium text-[var(--gs-text)]">选择目录</h4>
+          <div>
+            <h4 className="text-[14px] font-medium text-[var(--gs-text)]">
+              {includeFiles ? '选择现有配置文件或所在目录' : '选择目录'}
+            </h4>
+            {includeFiles && (
+              <p className="mt-0.5 text-[11px] text-[var(--gs-text-3)]">
+                点击文件夹进入下一级，点击文件直接选用；若要新建，进入目标目录后点底部「使用当前目录」。
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -324,7 +405,7 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, on
                 void load(data?.current_dir, e.target.checked);
               }}
             />
-            显示隐藏目录（如 .dotfiles / .config）
+            显示隐藏文件/目录（如 .gitconfig、.dotfiles）
           </label>
           <SmallButton type="button" onClick={() => setCreating((v) => !v)}>
             <FolderPlus className="h-3 w-3" />
@@ -349,21 +430,39 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, on
 
         {error && <p className="text-[12px] text-[var(--gs-danger-text)]">{error}</p>}
 
-        <div className="max-h-56 overflow-y-auto rounded-lg border border-[var(--gs-border)] bg-[var(--gs-workspace)] p-1.5">
-          {data?.entries.length === 0 ? (
-            <div className="py-6 text-center text-[12px] text-[var(--gs-text-3)]">此目录下没有子文件夹</div>
+        <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--gs-border)] bg-[var(--gs-workspace)] p-1.5">
+          {data?.entries.length === 0 && files.length === 0 ? (
+            <div className="py-6 text-center text-[12px] text-[var(--gs-text-3)]">此目录下没有内容</div>
           ) : (
-            data?.entries.map((entry) => (
-              <button
-                key={entry.path}
-                type="button"
-                onClick={() => void load(entry.path, showHidden)}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--gs-text)] hover:bg-[var(--gs-input)]"
-              >
-                <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                <span className="truncate">{entry.name}</span>
-              </button>
-            ))
+            <>
+              {data?.entries.map((entry) => (
+                <button
+                  key={entry.path}
+                  type="button"
+                  onClick={() => void load(entry.path, showHidden)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--gs-text)] hover:bg-[var(--gs-input)]"
+                >
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <span className="truncate">{entry.name}</span>
+                </button>
+              ))}
+              {includeFiles &&
+                onSelectFile &&
+                files.map((file) => (
+                  <button
+                    key={file.path}
+                    type="button"
+                    onClick={() => onSelectFile(file.display_path || file.path)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[var(--gs-text)] hover:bg-sky-500/15"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="truncate font-mono">{file.name}</span>
+                    </span>
+                    <span className="shrink-0 text-[11px] text-sky-300">选择此文件</span>
+                  </button>
+                ))}
+            </>
           )}
         </div>
 

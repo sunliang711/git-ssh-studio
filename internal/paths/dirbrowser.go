@@ -23,7 +23,7 @@ type DirShortcut struct {
 	DisplayPath string `json:"display_path"`
 }
 
-// DirBrowseResult lists subdirectories and quick shortcuts for the folder picker.
+// DirBrowseResult lists subdirectories (and optionally files) and quick shortcuts for the picker.
 type DirBrowseResult struct {
 	CurrentDir      string        `json:"current_dir"`
 	DisplayDir      string        `json:"display_dir"`
@@ -31,6 +31,7 @@ type DirBrowseResult struct {
 	HasProfilesFile bool          `json:"has_profiles_file"`
 	Shortcuts       []DirShortcut `json:"shortcuts"`
 	Entries         []DirEntry    `json:"entries"`
+	Files           []DirEntry    `json:"files,omitempty"`
 }
 
 func hasProfilesJSON(dir string) bool {
@@ -75,6 +76,11 @@ func (p *Paths) resolveExistingStartDir(rawPath string) (string, error) {
 // BrowseDirectories lists subdirectories under rawPath (falling back to the nearest
 // existing ancestor or HomeDir when rawPath does not exist yet).
 func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseResult, error) {
+	return p.BrowseEntries(rawPath, showHidden, false)
+}
+
+// BrowseEntries lists subdirectories (and regular non-sensitive files when includeFiles is true).
+func (p *Paths) BrowseEntries(rawPath string, showHidden, includeFiles bool) (*DirBrowseResult, error) {
 	target, err := p.resolveExistingStartDir(rawPath)
 	if err != nil {
 		return nil, err
@@ -86,6 +92,7 @@ func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseRe
 	}
 
 	entries := make([]DirEntry, 0, len(dirEntries))
+	var files []DirEntry
 	for _, de := range dirEntries {
 		name := de.Name()
 		if !showHidden && strings.HasPrefix(name, ".") {
@@ -96,18 +103,31 @@ func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseRe
 		if !isDir && de.Type()&os.ModeSymlink != 0 {
 			isDir = isExistingDir(fullPath)
 		}
-		if !isDir {
+		if isDir {
+			entries = append(entries, DirEntry{
+				Name:            name,
+				Path:            fullPath,
+				DisplayPath:     p.CollapseHome(fullPath),
+				HasProfilesFile: hasProfilesJSON(fullPath),
+			})
 			continue
 		}
-		entries = append(entries, DirEntry{
-			Name:            name,
-			Path:            fullPath,
-			DisplayPath:     p.CollapseHome(fullPath),
-			HasProfilesFile: hasProfilesJSON(fullPath),
-		})
+		if !includeFiles || name == ".DS_Store" || p.IsSensitivePath(fullPath) {
+			continue
+		}
+		if info, statErr := os.Stat(fullPath); statErr == nil && info.Mode().IsRegular() {
+			files = append(files, DirEntry{
+				Name:        name,
+				Path:        fullPath,
+				DisplayPath: p.CollapseHome(fullPath),
+			})
+		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+	sort.Slice(files, func(i, j int) bool {
+		return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name)
 	})
 
 	parentDir := ""
@@ -124,6 +144,7 @@ func (p *Paths) BrowseDirectories(rawPath string, showHidden bool) (*DirBrowseRe
 		HasProfilesFile: hasProfilesJSON(target),
 		Shortcuts:       p.commonDirShortcuts(),
 		Entries:         entries,
+		Files:           files,
 	}, nil
 }
 
