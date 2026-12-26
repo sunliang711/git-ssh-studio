@@ -136,3 +136,103 @@ func TestSimulateReportsPlainAndMissingDirectories(t *testing.T) {
 		t.Fatal("a missing local path must not be treated as a remote URL")
 	}
 }
+
+func TestApplyBatchIncludeOrderAndExternalPaths(t *testing.T) {
+	p, r, ed := setupTestGitEnv(t)
+	extDir := t.TempDir()
+	extFile := filepath.Join(extDir, "dropbox", "common.gitconfig")
+	localBase := filepath.Join(p.HomeDir, ".gitconfig-base")
+	afterFile := filepath.Join(p.HomeDir, ".gitconfig-override")
+
+	_, err := ed.ApplyBatch(BatchRequest{
+		AllowExternalPaths: true,
+		Configs: []UpdateConfigRequest{
+			{TargetFile: extFile, Ops: []ConfigOp{
+				{Action: "set", Section: "core", Key: "editor", Value: "nano"},
+				{Action: "set", Section: "pull", Key: "rebase", Value: "true"},
+			}},
+			{TargetFile: localBase, Ops: []ConfigOp{
+				{Action: "set", Section: "core", Key: "editor", Value: "vim"},
+			}},
+			{TargetFile: p.GitConfig, Ops: []ConfigOp{
+				{Action: "set", Section: "core", Key: "editor", Value: "nvim"},
+				{Action: "set", Section: "push", Key: "default", Value: "simple"},
+			}},
+			{TargetFile: afterFile, Ops: []ConfigOp{
+				{Action: "set", Section: "push", Key: "default", Value: "current"},
+			}},
+		},
+		IncludeOrder: &IncludeOrderRequest{
+			BeforeMain: []string{extFile, localBase},
+			AfterMain:  []string{afterFile},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov, err := r.Overview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ov.IncludeRules) != 3 {
+		t.Fatalf("expected 3 include rules, got %d", len(ov.IncludeRules))
+	}
+	if ov.IncludeRules[0].Path != extFile || ov.IncludeRules[0].AfterMain {
+		t.Fatalf("unexpected first include: %+v", ov.IncludeRules[0])
+	}
+	if ov.IncludeRules[1].Path != localBase || ov.IncludeRules[1].AfterMain {
+		t.Fatalf("unexpected second include: %+v", ov.IncludeRules[1])
+	}
+	if ov.IncludeRules[2].Path != afterFile || !ov.IncludeRules[2].AfterMain {
+		t.Fatalf("unexpected after-main include: %+v", ov.IncludeRules[2])
+	}
+
+	repo := filepath.Join(p.HomeDir, "test-order-repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s", out)
+	}
+	for key, want := range map[string]string{
+		"pull.rebase":  "true",    // from extFile (before main)
+		"core.editor":  "nvim",    // main overrides localBase and extFile
+		"push.default": "current", // afterFile overrides main
+	} {
+		out, err := r.gitCmd(repo, "config", "--get", key).Output()
+		if err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%s = %q, want %q (%v)", key, strings.TrimSpace(string(out)), want, err)
+		}
+	}
+
+	// Subsequent edits to ~/.gitconfig must still land above the after-main [include].
+	if _, err := ed.ApplyBatch(BatchRequest{
+		Configs: []UpdateConfigRequest{{
+			TargetFile: p.GitConfig,
+			Ops:        []ConfigOp{{Action: "set", Section: "push", Key: "default", Value: "upstream"}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.gitCmd(repo, "config", "--get", "push.default").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "current" {
+		t.Fatalf("after-main include must still override main after later edit, got %q (%v)", strings.TrimSpace(string(out)), err)
+	}
+}
+
+func TestApplyBatchExternalPathsStillRejectsSystemAndSSH(t *testing.T) {
+	p, _, ed := setupTestGitEnv(t)
+	for _, bad := range []string{"/etc/gitconfig", filepath.Join(p.SSHDir, "config")} {
+		_, err := ed.ApplyBatch(BatchRequest{
+			AllowExternalPaths: true,
+			Configs: []UpdateConfigRequest{{
+				TargetFile: bad,
+				Ops:        []ConfigOp{{Action: "set", Section: "core", Key: "editor", Value: "vim"}},
+			}},
+		})
+		if err == nil {
+			t.Fatalf("expected %s to be rejected even when AllowExternalPaths is true", bad)
+		}
+	}
+}

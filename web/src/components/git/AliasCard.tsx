@@ -3,10 +3,11 @@ import type { FileCardProps } from './cardTypes';
 import { POPULAR_ALIASES } from './catalog';
 import { AddButton, EmptyHint, inputClass, RemoveButton, SmallButton } from '../controls';
 import { aliasModel } from './listModels';
+import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';
 
-export const AliasCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange }) => {
+export const AliasCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange, moveCtx }) => {
   const list = useListDraft(
     draft.alias,
     () => aliasModel.parse(target.entries),
@@ -59,6 +60,22 @@ export const AliasCard: React.FC<FileCardProps> = ({ module, target, draft, pend
                 placeholder="log --oneline --graph"
                 className={inputClass}
               />
+              {moveCtx && r.name.trim() && r.command.trim() && (
+                <MoveTargetMenu
+                  ariaLabel={`移动别名 ${r.name}`}
+                  destinations={moveCtx.destinations(target.path)}
+                  onMove={(destPath) =>
+                    moveCtx.moveListRow(
+                      'alias',
+                      aliasModel,
+                      target,
+                      r,
+                      destPath,
+                      (a, b) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase(),
+                    )
+                  }
+                />
+              )}
               <RemoveButton label={`删除别名 ${r.name}`} onClick={() => list.remove(r.id)} />
             </div>
           ))}

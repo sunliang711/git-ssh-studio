@@ -218,6 +218,7 @@ func (r *Reader) readIncludeRules() []IncludeRule {
 	}
 	rules := []IncludeRule{}
 	inInclude := false
+	seenMainSection := false
 	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -226,7 +227,15 @@ func (r *Reader) readIncludeRules() []IncludeRule {
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			inner := strings.TrimSpace(line[1 : len(line)-1])
-			inInclude = strings.EqualFold(inner, "include")
+			lower := strings.ToLower(inner)
+			if strings.EqualFold(inner, "include") {
+				inInclude = true
+			} else {
+				inInclude = false
+				if !strings.HasPrefix(lower, "includeif ") {
+					seenMainSection = true
+				}
+			}
 			continue
 		}
 		if !inInclude {
@@ -242,10 +251,11 @@ func (r *Reader) readIncludeRules() []IncludeRule {
 		}
 		resolved := r.resolveConfigPath(rawPath)
 		rules = append(rules, IncludeRule{
-			RawPath: rawPath,
-			Path:    resolved,
-			Exists:  fileExists(resolved),
-			Config:  r.ReadConfigFile(resolved),
+			RawPath:   rawPath,
+			Path:      resolved,
+			Exists:    fileExists(resolved),
+			AfterMain: seenMainSection,
+			Config:    r.ReadConfigFile(resolved),
 		})
 	}
 	return rules

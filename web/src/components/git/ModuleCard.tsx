@@ -10,6 +10,8 @@ import { CustomEntriesCard } from './CustomEntriesCard';
 import { savedFields } from './fieldModel';
 import { FieldsCard } from './FieldsCard';
 import { includeModel, safeDirModel } from './listModels';
+import type { MoveContext } from './moveOps';
+import { MoveTargetMenu } from './MoveTargetMenu';
 import { NetworkCard } from './NetworkCard';
 import { PathListCard } from './PathListCard';
 import type { PendingChange } from './pending';
@@ -19,16 +21,25 @@ import { UrlRewriteCard } from './UrlRewriteCard';
 import type { GitDraftsController } from './useGitDrafts';
 
 interface ModuleCardProps {
-  id: Exclude<GitModuleId, 'identity'>;
+  id: Exclude<GitModuleId, 'identity'> | 'identity';
   git: GitOverview;
   target: GitTarget;
   changes: PendingChange[];
   controller: GitDraftsController;
   onlyFields?: string[];
+  moveCtx?: MoveContext;
 }
 
 /** 按模块选择对应的设置卡片，并接上当前文件的草稿。 */
-export const ModuleCard: React.FC<ModuleCardProps> = ({ id, git, target, changes, controller, onlyFields }) => {
+export const ModuleCard: React.FC<ModuleCardProps> = ({
+  id,
+  git,
+  target,
+  changes,
+  controller,
+  onlyFields,
+  moveCtx,
+}) => {
   const { drafts, updateFile, updateShared } = controller;
   const module = getModuleDef(id);
   const pending = changes.find((c) => c.module === id && c.targetPath === target.path);
@@ -40,9 +51,11 @@ export const ModuleCard: React.FC<ModuleCardProps> = ({ id, git, target, changes
     draft: drafts.files[target.path] || {},
     globalFields: savedFields(git.global_config.entries),
     onChange: (patch) => updateFile(target.path, patch),
+    moveCtx,
   };
 
   switch (id) {
+    case 'identity':
     case 'core':
     case 'workflow':
     case 'diffmerge':
@@ -88,6 +101,27 @@ export const ModuleCard: React.FC<ModuleCardProps> = ({ id, git, target, changes
             )
           }
           onChange={(safeDirs) => updateFile(target.path, { safeDirs })}
+          renderRowAction={
+            moveCtx
+              ? (row) =>
+                  row.path.trim() ? (
+                    <MoveTargetMenu
+                      ariaLabel={`移动信任目录 ${row.path}`}
+                      destinations={moveCtx.destinations(target.path)}
+                      onMove={(destPath) =>
+                        moveCtx.moveListRow(
+                          'safeDirs',
+                          safeDirModel,
+                          target,
+                          row,
+                          destPath,
+                          (a, b) => a.path.trim() === b.path.trim(),
+                        )
+                      }
+                    />
+                  ) : null
+              : undefined
+          }
         />
       );
     case 'includes':

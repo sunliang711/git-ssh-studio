@@ -18,6 +18,7 @@ interface IdentityPanelProps {
   changes: PendingChange[];
   controller: GitDraftsController;
   onOpenSigning: (targetPath: string) => void;
+  rulesOnly?: boolean;
 }
 
 const definesIdentity = (target: GitTarget, controller: GitDraftsController) =>
@@ -31,11 +32,12 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   changes,
   controller,
   onOpenSigning,
+  rulesOnly = false,
 }) => {
   const { drafts, updateFile, updateShared } = controller;
   const [dialog, setDialog] = useState<RuleDialog | null>(null);
 
-  const globalTarget = targets[0];
+  const globalTarget = targets.find((t) => t.isGlobal) ?? targets[0];
   const globalDraft = drafts.files[globalTarget.path] || {};
   const globalSaved = savedFields(globalTarget.entries);
   const defaults = {
@@ -98,36 +100,38 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
 
   return (
     <div id="git-identity" className="scroll-mt-16 space-y-4">
-      <Card>
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="text-[15px] font-medium text-[var(--gs-text)]">默认身份</h2>
-            <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
-              未匹配到规则的仓库将使用此身份。
-            </p>
+      {!rulesOnly && (
+        <Card>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-medium text-[var(--gs-text)]">默认身份</h2>
+              <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
+                未匹配到规则的仓库将使用此身份。
+              </p>
+            </div>
+            <span className="rounded-full bg-[var(--gs-input)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--gs-text-2)]">
+              全局
+            </span>
           </div>
-          <span className="rounded-full bg-[var(--gs-input)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--gs-text-2)]">
-            全局
-          </span>
-        </div>
 
-        <ul className="mt-4">
-          <IdentityRow
-            key={globalTarget.path}
-            git={git}
-            target={globalTarget}
-            draft={drafts.files[globalTarget.path] || {}}
-            pending={changes.find((c) => c.module === 'identity' && c.targetPath === globalTarget.path)}
-            rulesChanged={false}
-            defaults={defaults}
-            onChange={(patch) => updateFile(globalTarget.path, patch)}
-            onEditRule={(rule) => setDialog({ type: 'edit', rule })}
-            onRemoveRule={removeRule}
-            onAddRule={() => undefined}
-            onOpenSigning={() => onOpenSigning(globalTarget.path)}
-          />
-        </ul>
-      </Card>
+          <ul className="mt-4">
+            <IdentityRow
+              key={globalTarget.path}
+              git={git}
+              target={globalTarget}
+              draft={drafts.files[globalTarget.path] || {}}
+              pending={changes.find((c) => c.module === 'identity' && c.targetPath === globalTarget.path)}
+              rulesChanged={false}
+              defaults={defaults}
+              onChange={(patch) => updateFile(globalTarget.path, patch)}
+              onEditRule={(rule) => setDialog({ type: 'edit', rule })}
+              onRemoveRule={removeRule}
+              onAddRule={() => undefined}
+              onOpenSigning={() => onOpenSigning(globalTarget.path)}
+            />
+          </ul>
+        </Card>
+      )}
 
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">

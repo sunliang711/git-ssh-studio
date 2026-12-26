@@ -84,6 +84,10 @@ func (w *workset) updateConfig(req UpdateConfigRequest) error {
 }
 
 func (e *Editor) resolveWritableGitConfig(rawTarget string) (string, os.FileMode, error) {
+	return e.resolveWritableGitConfigWithOpts(rawTarget, false)
+}
+
+func (e *Editor) resolveWritableGitConfigWithOpts(rawTarget string, allowExternal bool) (string, os.FileMode, error) {
 	rawTarget = strings.TrimSpace(rawTarget)
 	if rawTarget == "" {
 		return e.Paths.GitConfig, 0o600, nil
@@ -100,15 +104,70 @@ func (e *Editor) resolveWritableGitConfig(rawTarget string) (string, os.FileMode
 	if e.Paths.IsSensitivePath(clean) {
 		return "", 0, fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(clean))
 	}
-	relHome, err := filepath.Rel(e.Paths.HomeDir, clean)
-	if err != nil || relHome == ".." || strings.HasPrefix(relHome, ".."+string(filepath.Separator)) {
-		return "", 0, fmt.Errorf("只允许编辑用户主目录下的 Git 配置文件: %s", clean)
+	if info, err := os.Stat(clean); err == nil && info.IsDir() {
+		return "", 0, fmt.Errorf("目标路径是目录，请指定配置文件名: %s", e.Paths.CollapseHome(clean))
 	}
 	relSSH, err := filepath.Rel(e.Paths.SSHDir, clean)
 	if err == nil && relSSH != ".." && !strings.HasPrefix(relSSH, ".."+string(filepath.Separator)) {
 		return "", 0, fmt.Errorf("不允许通过 Git 编辑器修改 ~/.ssh 内文件: %s", e.Paths.CollapseHome(clean))
 	}
+	relHome, err := filepath.Rel(e.Paths.HomeDir, clean)
+	inHome := err == nil && relHome != ".." && !strings.HasPrefix(relHome, ".."+string(filepath.Separator))
+	if !inHome {
+		if !allowExternal {
+			return "", 0, fmt.Errorf("只允许编辑用户主目录下的 Git 配置文件: %s", clean)
+		}
+		if isSystemProtectedPath(clean) {
+			return "", 0, fmt.Errorf("禁止修改系统目录下的文件: %s", clean)
+		}
+	}
 	return clean, 0o644, nil
+}
+
+func isSystemProtectedPath(clean string) bool {
+	protected := []string{
+		"/etc",
+		"/private/etc",
+		"/usr",
+		"/bin",
+		"/sbin",
+		"/System",
+		"/Library",
+		"/dev",
+		"/proc",
+		"/sys",
+		"/var/db",
+		"/var/root",
+		"/private/var/db",
+		"/private/var/root",
+	}
+	check := func(p string) bool {
+		for _, root := range protected {
+			if p == root || strings.HasPrefix(p, root+string(filepath.Separator)) {
+				return true
+			}
+		}
+		return false
+	}
+	if check(clean) {
+		return true
+	}
+	// Resolve existing ancestor symlink (e.g. /etc -> /private/etc) so aliases cannot bypass protection.
+	dir := filepath.Dir(clean)
+	for dir != "/" && dir != "." {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			if check(filepath.Join(resolved, filepath.Base(clean))) {
+				return true
+			}
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return false
 }
 
 func formatIniSectionHeader(section, subsection string) string {

@@ -5,6 +5,7 @@ import {
   FolderKanban,
   GitBranch,
   History,
+  Layers,
   LayoutGrid,
   Moon,
   RefreshCw,
@@ -71,6 +72,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const pages: CommandItem[] = [
       { id: 'tab-doctor', section: '页面', label: '体检总览', icon: <LayoutGrid className="h-4 w-4" />, run: () => onSelectTab('doctor') },
       { id: 'tab-git', section: '页面', label: 'Git 配置', icon: <GitBranch className="h-4 w-4" />, run: () => onSelectTab('git') },
+      { id: 'tab-git-new', section: '页面', label: 'Git 配置 (New)', icon: <Layers className="h-4 w-4" />, run: () => onSelectTab('git_new') },
       { id: 'tab-ssh', section: '页面', label: 'SSH 主机', icon: <Server className="h-4 w-4" />, run: () => onSelectTab('ssh') },
       { id: 'tab-tunnels', section: '页面', label: 'SSH 隧道', icon: <ArrowLeftRight className="h-4 w-4" />, run: () => onSelectTab('tunnels') },
       { id: 'tab-ros', section: '页面', label: 'RouterOS 脚本', icon: <Router className="h-4 w-4" />, run: () => onSelectTab('ros') },

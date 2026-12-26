@@ -475,27 +475,72 @@ func splitIniSection(s string) (sec, sub string, hasSub bool) {
 }
 
 // newKeyLimit returns the line index that new keys of section must stay above. Git lets later lines
-// win, so a default written below an [includeIf] block would override that identity's own value.
-// The includeIf blocks themselves have no such limit.
+// win, so a default written below an [includeIf] block (or an after-main [include] block) would
+// override it. The includeIf blocks themselves have no such limit.
 func newKeyLimit(lines []string, section string) int {
-	isIncludeIf := func(s string) bool {
-		sec, _, _ := splitIniSection(s)
-		return strings.EqualFold(sec, "includeIf")
-	}
-	if isIncludeIf(section) {
+	secName, _, _ := splitIniSection(section)
+	if strings.EqualFold(secName, "includeIf") {
 		return len(lines)
 	}
+	isInclude := strings.EqualFold(secName, "include")
+	seenMain := false
 	for i, line := range lines {
-		if !isIncludeIf(normalizeSectionName(line)) {
+		hdr := normalizeSectionName(line)
+		if hdr == "" {
 			continue
 		}
-		// Unindented comments right above the block describe it, so they stay attached.
-		for i > 0 && (strings.HasPrefix(lines[i-1], "#") || strings.HasPrefix(lines[i-1], ";")) {
-			i--
+		curSec, _, _ := splitIniSection(hdr)
+		if strings.EqualFold(curSec, "includeIf") {
+			// Unindented comments right above the block describe it, so they stay attached.
+			for i > 0 && (strings.HasPrefix(lines[i-1], "#") || strings.HasPrefix(lines[i-1], ";")) {
+				i--
+			}
+			return i
 		}
-		return i
+		if strings.EqualFold(curSec, "include") {
+			if !isInclude && seenMain {
+				for i > 0 && (strings.HasPrefix(lines[i-1], "#") || strings.HasPrefix(lines[i-1], ";")) {
+					i--
+				}
+				return i
+			}
+			continue
+		}
+		seenMain = true
 	}
 	return len(lines)
+}
+
+func rewriteIncludesInOrder(content string, beforeMain, afterMain []string) string {
+	cleaned := deleteIniKeyPruningEmpty(content, "include", "path")
+	lines := splitPreservingLines(cleaned)
+
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+
+	if len(afterMain) > 0 {
+		limit := newKeyLimit(lines, "include")
+		body := make([]string, 0, len(afterMain))
+		for _, p := range afterMain {
+			body = append(body, "\tpath = "+formatGitConfigValue(p))
+		}
+		lines = insertIniSection(lines, limit, "include", body...)
+	}
+
+	if len(beforeMain) > 0 {
+		top := make([]string, 0, len(beforeMain)+2)
+		top = append(top, "[include]")
+		for _, p := range beforeMain {
+			top = append(top, "\tpath = "+formatGitConfigValue(p))
+		}
+		if len(lines) > 0 {
+			top = append(top, "")
+		}
+		lines = append(top, lines...)
+	}
+
+	return joinLines(lines)
 }
 
 // insertIniSection adds a new section at limit, separated by blank lines from its neighbours.

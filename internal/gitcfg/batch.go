@@ -5,23 +5,33 @@ import (
 	"strings"
 )
 
+// IncludeOrderRequest rewrites [include] directives in ~/.gitconfig in explicit priority order.
+type IncludeOrderRequest struct {
+	BeforeMain []string `json:"before_main"`
+	AfterMain  []string `json:"after_main"`
+}
+
 // BatchRequest carries every pending change of the Git page so they are previewed and saved together.
 type BatchRequest struct {
-	Summary          string                 `json:"summary,omitempty"`
-	DeleteIncludeIfs []string               `json:"delete_include_ifs,omitempty"`
-	IncludeIfs       []IncludeIfRequest     `json:"include_ifs,omitempty"`
-	Configs          []UpdateConfigRequest  `json:"configs,omitempty"`
-	Signing          []SwitchSigningRequest `json:"signing,omitempty"`
-	AllowedSigners   *AllowedSignersRequest `json:"allowed_signers,omitempty"`
-	DryRun           bool                   `json:"dry_run"`
+	Summary            string                 `json:"summary,omitempty"`
+	AllowExternalPaths bool                   `json:"allow_external_paths,omitempty"`
+	IncludeOrder       *IncludeOrderRequest   `json:"include_order,omitempty"`
+	DeleteIncludeIfs   []string               `json:"delete_include_ifs,omitempty"`
+	IncludeIfs         []IncludeIfRequest     `json:"include_ifs,omitempty"`
+	Configs            []UpdateConfigRequest  `json:"configs,omitempty"`
+	Signing            []SwitchSigningRequest `json:"signing,omitempty"`
+	AllowedSigners     *AllowedSignersRequest `json:"allowed_signers,omitempty"`
+	DryRun             bool                   `json:"dry_run"`
 }
 
 // ApplyBatch applies all requested edits as a single preview or a single all-or-nothing write with one backup.
 func (e *Editor) ApplyBatch(req BatchRequest) (*EditPreviewResponse, error) {
-	if len(req.DeleteIncludeIfs)+len(req.IncludeIfs)+len(req.Configs)+len(req.Signing) == 0 && req.AllowedSigners == nil {
+	if len(req.DeleteIncludeIfs)+len(req.IncludeIfs)+len(req.Configs)+len(req.Signing) == 0 &&
+		req.AllowedSigners == nil && req.IncludeOrder == nil {
 		return nil, errors.New("没有需要保存的改动")
 	}
 	w := e.newWorkset()
+	w.allowExternal = req.AllowExternalPaths
 
 	for _, cond := range req.DeleteIncludeIfs {
 		if err := w.deleteIncludeIf(cond); err != nil {
@@ -52,12 +62,63 @@ func (e *Editor) ApplyBatch(req BatchRequest) (*EditPreviewResponse, error) {
 			return nil, err
 		}
 	}
+	if req.IncludeOrder != nil {
+		if err := w.applyIncludeOrder(*req.IncludeOrder); err != nil {
+			return nil, err
+		}
+	}
 
 	summary := strings.TrimSpace(req.Summary)
 	if summary == "" {
 		summary = "更新 Git 配置"
 	}
 	return w.commit(summary, req.DryRun)
+}
+
+func (w *workset) applyIncludeOrder(order IncludeOrderRequest) error {
+	e := w.editor
+	seen := make(map[string]bool)
+	prepareList := func(raws []string) ([]string, error) {
+		out := make([]string, 0, len(raws))
+		for _, raw := range raws {
+			raw = strings.TrimSpace(raw)
+			if raw == "" {
+				continue
+			}
+			f, resolved, err := w.openGitConfig(raw)
+			if err != nil {
+				return nil, err
+			}
+			if resolved == e.Paths.GitConfig {
+				return nil, errors.New("不能把主配置文件 ~/.gitconfig 作为引入文件")
+			}
+			if seen[resolved] {
+				continue
+			}
+			seen[resolved] = true
+			if !fileExists(resolved) && strings.TrimSpace(f.content) == "" {
+				f.content = "# Git config\n"
+			}
+			out = append(out, e.Paths.CollapseHome(resolved))
+		}
+		return out, nil
+	}
+
+	before, err := prepareList(order.BeforeMain)
+	if err != nil {
+		return err
+	}
+	after, err := prepareList(order.AfterMain)
+	if err != nil {
+		return err
+	}
+
+	mainCfg, _, err := w.openGitConfig("")
+	if err != nil {
+		return err
+	}
+	mainCfg.content = rewriteIncludesInOrder(mainCfg.content, before, after)
+	return nil
 }
 
 // newEmails lists identities introduced by this batch; they are not on disk yet, so the

@@ -7,6 +7,7 @@ import { Layout, navItems, type Banner, type NavTab } from './components/Layout'
 import { isConcrete } from './components/ssh/hostModel';
 import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
+import { GitNewPage } from './pages/GitNewPage';
 import { GitPage } from './pages/GitPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { RosPage } from './pages/RosPage';
@@ -64,6 +65,7 @@ export const App: React.FC = () => {
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [git, setGit] = useState<GitOverview | null>(null);
   const gitDrafts = useGitDrafts(git);
+  const gitNewDrafts = useGitDrafts(git);
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [ros, setRos] = useState<ROSOverview | null>(null);
@@ -230,6 +232,9 @@ export const App: React.FC = () => {
         )}
         {tab === 'git' && (
           <GitPage git={git} controller={gitDrafts} onRequestDiff={handleRequestDiff} />
+        )}
+        {tab === 'git_new' && (
+          <GitNewPage git={git} controller={gitNewDrafts} onRequestDiff={handleRequestDiff} />
         )}
         {tab === 'ssh' && (
           <SshPage

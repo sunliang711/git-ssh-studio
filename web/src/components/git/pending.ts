@@ -45,9 +45,14 @@ const LIST_MODULES = [
   { key: 'custom', module: 'custom', model: customModel },
 ] as const satisfies readonly { key: keyof FileDraft; module: GitModuleId; model: unknown }[];
 
-function fieldIssue(target: GitTarget, id: string, op: GitConfigOp): string | undefined {
+function fieldIssue(
+  target: GitTarget,
+  id: string,
+  op: GitConfigOp,
+  allowGlobalIdentityMove = false,
+): string | undefined {
   if (id === 'user.email' && op.value && !isEmail(op.value)) return '邮箱格式不对，应该像 you@example.com';
-  if (target.isGlobal && op.action === 'delete') {
+  if (!allowGlobalIdentityMove && target.isGlobal && op.action === 'delete') {
     if (id === 'user.name') return '默认身份的名字不能为空';
     if (id === 'user.email') return '默认身份的邮箱不能为空';
   }
@@ -55,9 +60,18 @@ function fieldIssue(target: GitTarget, id: string, op: GitConfigOp): string | un
 }
 
 /** 汇总所有文件的草稿：供保存条显示，并合成一次保存请求。 */
-export function collectPending(git: GitOverview, drafts: GitDrafts, targets: GitTarget[]): PendingChanges {
+export function collectPending(
+  git: GitOverview,
+  drafts: GitDrafts,
+  targets: GitTarget[],
+  opts?: { allowExternalPaths?: boolean; allowGlobalIdentityMove?: boolean },
+): PendingChanges {
   const changes = new Map<string, PendingChange>();
-  const payload: PendingChanges['payload'] = { configs: [], signing: [] };
+  const payload: PendingChanges['payload'] = {
+    configs: [],
+    signing: [],
+    ...(opts?.allowExternalPaths ? { allow_external_paths: true } : {}),
+  };
   const globalPath = git.global_config.path;
 
   const record = (target: GitTarget | null, module: GitModuleId, count: number, issue?: string | null) => {
@@ -99,6 +113,19 @@ export function collectPending(git: GitOverview, drafts: GitDrafts, targets: Git
     globalOps.push(...ops);
     record(null, 'includes', ops.length);
   }
+  if (drafts.stackOrder && !sameRows(drafts.stackOrder.base, drafts.stackOrder.rows)) {
+    const rows = drafts.stackOrder.rows;
+    const mainIdx = rows.findIndex((r) => r.isMain);
+    const before_main = (mainIdx >= 0 ? rows.slice(0, mainIdx) : rows).map((r) => r.rawPath.trim()).filter(Boolean);
+    const after_main = (mainIdx >= 0 ? rows.slice(mainIdx + 1) : []).map((r) => r.rawPath.trim()).filter(Boolean);
+    payload.include_order = { before_main, after_main };
+    changes.set('stackOrder', {
+      module: 'includes',
+      targetPath: globalPath,
+      title: '配置文件列表与加载顺序',
+      count: 1,
+    });
+  }
 
   for (const target of targets) {
     const draft = drafts.files[target.path];
@@ -106,7 +133,7 @@ export function collectPending(git: GitOverview, drafts: GitDrafts, targets: Git
     if (draft) {
       for (const { id, op } of fieldChanges(savedFields(target.entries), draft.fields)) {
         ops.push(op);
-        record(target, findField(id)!.module, 1, fieldIssue(target, id, op));
+        record(target, findField(id)!.module, 1, fieldIssue(target, id, op, opts?.allowGlobalIdentityMove));
       }
       for (const { key, module, model } of LIST_MODULES) {
         const list = draft[key];

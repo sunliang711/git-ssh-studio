@@ -3,6 +3,7 @@ import { Select } from '../Select';
 import type { FileCardProps } from './cardTypes';
 import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from '../controls';
 import { urlModel } from './listModels';
+import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 import { useListDraft } from './useListDraft';
 
@@ -11,7 +12,7 @@ const TEMPLATES = [
   { label: 'GitLab 改走 SSH', matchPrefix: 'https://gitlab.com/', targetBase: 'git@gitlab.com:' },
 ];
 
-export const UrlRewriteCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange }) => {
+export const UrlRewriteCard: React.FC<FileCardProps> = ({ module, target, draft, pending, onChange, moveCtx }) => {
   const list = useListDraft(
     draft.urls,
     () => urlModel.parse(target.entries),
@@ -81,7 +82,28 @@ export const UrlRewriteCard: React.FC<FileCardProps> = ({ module, target, draft,
                   ]}
                 />
               </Labeled>
-              <RemoveButton label="删除这条替换" onClick={() => list.remove(r.id)} />
+              <div className="flex items-center gap-1.5">
+                {moveCtx && r.matchPrefix.trim() && r.targetBase.trim() && (
+                  <MoveTargetMenu
+                    ariaLabel="移动地址替换规则"
+                    destinations={moveCtx.destinations(target.path)}
+                    onMove={(destPath) =>
+                      moveCtx.moveListRow(
+                        'urls',
+                        urlModel,
+                        target,
+                        r,
+                        destPath,
+                        (a, b) =>
+                          a.mode === b.mode &&
+                          a.targetBase.trim() === b.targetBase.trim() &&
+                          a.matchPrefix.trim() === b.matchPrefix.trim(),
+                      )
+                    }
+                  />
+                )}
+                <RemoveButton label="删除这条替换" onClick={() => list.remove(r.id)} />
+              </div>
             </div>
           ))}
         </div>

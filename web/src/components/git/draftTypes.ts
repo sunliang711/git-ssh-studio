@@ -21,11 +21,19 @@ export interface FileDraft {
   custom?: ListDraft<CustomRow>;
 }
 
+export interface StackItem {
+  id: string;
+  path: string;
+  rawPath: string;
+  isMain: boolean;
+}
+
 export interface GitDrafts {
   /** 配置文件绝对路径 → 草稿 */
   files: Record<string, FileDraft>;
   rules?: ListDraft<RuleRow>;
   includes?: ListDraft<DirRow>;
+  stackOrder?: ListDraft<StackItem>;
   signers?: ListDraft<SignerRow>;
 }
 

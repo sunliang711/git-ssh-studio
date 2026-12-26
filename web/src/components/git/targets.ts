@@ -1,6 +1,6 @@
 import type { GitConfigEntry, GitConfigFileSnapshot, GitOverview } from '../../types/api';
 import { collapseHome } from '../collapseHome';
-import type { GitDrafts } from './draftTypes';
+import type { GitDrafts, StackItem } from './draftTypes';
 import { includeModel, type DirRow } from './listModels';
 import { describeCondition, parseRules, type RuleRow } from './rulesModel';
 
@@ -36,7 +36,26 @@ export const currentRules = (git: GitOverview, drafts: GitDrafts): RuleRow[] =>
 export const currentIncludes = (git: GitOverview, drafts: GitDrafts): DirRow[] =>
   drafts.includes?.rows ?? includeModel.parse(git.global_config.entries);
 
-export function buildTargets(git: GitOverview, drafts: GitDrafts): GitTarget[] {
+export function parseStack(git: GitOverview): StackItem[] {
+  const before = git.include_rules
+    .filter((r) => !r.after_main)
+    .map((r, i) => ({ id: `inc-b-${i}-${r.path}`, path: r.path, rawPath: r.raw_path, isMain: false }));
+  const main: StackItem = {
+    id: 'main',
+    path: git.global_config.path,
+    rawPath: git.global_config.display_path,
+    isMain: true,
+  };
+  const after = git.include_rules
+    .filter((r) => r.after_main)
+    .map((r, i) => ({ id: `inc-a-${i}-${r.path}`, path: r.path, rawPath: r.raw_path, isMain: false }));
+  return [...before, main, ...after];
+}
+
+export const currentStack = (git: GitOverview, drafts: GitDrafts): StackItem[] =>
+  drafts.stackOrder?.rows ?? parseStack(git);
+
+export function buildTargets(git: GitOverview, drafts: GitDrafts, useStackOrder = false): GitTarget[] {
   const home = homeOf(git);
   const snapshots = new Map<string, GitConfigFileSnapshot>();
   for (const r of [...git.include_rules, ...git.include_if_rules]) snapshots.set(r.path, r.config);
@@ -62,16 +81,41 @@ export function buildTargets(git: GitOverview, drafts: GitDrafts): GitTarget[] {
     });
   };
 
-  targets.set(git.global_config.path, {
-    path: git.global_config.path,
-    displayPath: git.global_config.display_path,
-    title: '默认（所有仓库）',
-    isGlobal: true,
-    rules: [],
-    isNew: false,
-    entries: git.global_config.entries,
-  });
+  const addMain = () => {
+    targets.set(git.global_config.path, {
+      path: git.global_config.path,
+      displayPath: git.global_config.display_path,
+      title: '主配置（~/.gitconfig）',
+      isGlobal: true,
+      rules: [],
+      isNew: false,
+      entries: git.global_config.entries,
+    });
+  };
+
+  if (useStackOrder || drafts.stackOrder) {
+    for (const item of currentStack(git, drafts)) {
+      if (item.isMain) {
+        addMain();
+      } else {
+        const baseName = item.rawPath.split('/').filter(Boolean).pop() || '配置文件';
+        add(item.rawPath, baseName);
+      }
+    }
+    if (!targets.has(git.global_config.path)) addMain();
+  } else {
+    targets.set(git.global_config.path, {
+      path: git.global_config.path,
+      displayPath: git.global_config.display_path,
+      title: '默认（所有仓库）',
+      isGlobal: true,
+      rules: [],
+      isNew: false,
+      entries: git.global_config.entries,
+    });
+    for (const inc of currentIncludes(git, drafts)) add(inc.path, '公共配置文件');
+  }
+
   for (const rule of currentRules(git, drafts)) add(rule.path, describeCondition(rule.condition), rule);
-  for (const inc of currentIncludes(git, drafts)) add(inc.path, '公共配置文件');
   return Array.from(targets.values());
 }

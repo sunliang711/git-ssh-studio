@@ -35,10 +35,11 @@ type ConfigFileSnapshot struct {
 
 // IncludeRule describes an unconditional [include] path entry and its loaded config snapshot.
 type IncludeRule struct {
-	RawPath string             `json:"raw_path"`
-	Path    string             `json:"path"`
-	Exists  bool               `json:"exists"`
-	Config  ConfigFileSnapshot `json:"config"`
+	RawPath   string             `json:"raw_path"`
+	Path      string             `json:"path"`
+	Exists    bool               `json:"exists"`
+	AfterMain bool               `json:"after_main,omitempty"`
+	Config    ConfigFileSnapshot `json:"config"`
 }
 
 // UserIdentity represents a Git name/email/signingKey tuple.

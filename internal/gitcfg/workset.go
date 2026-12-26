@@ -9,9 +9,10 @@ import (
 // workset accumulates pending edits to several files in memory, so that one save can touch
 // ~/.gitconfig, included files, and allowed_signers and still be previewed and written as one unit.
 type workset struct {
-	editor *Editor
-	files  map[string]*workFile
-	order  []string
+	editor        *Editor
+	files         map[string]*workFile
+	order         []string
+	allowExternal bool
 }
 
 type workFile struct {
@@ -41,7 +42,7 @@ func (w *workset) open(path string, mode os.FileMode, gitConfig bool) (*workFile
 }
 
 func (w *workset) openGitConfig(rawTarget string) (*workFile, string, error) {
-	path, mode, err := w.editor.resolveWritableGitConfig(rawTarget)
+	path, mode, err := w.editor.resolveWritableGitConfigWithOpts(rawTarget, w.allowExternal)
 	if err != nil {
 		return nil, "", err
 	}

@@ -4,6 +4,7 @@ import type { FileCardProps } from './cardTypes';
 import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton } from '../controls';
 import { collapseHome } from '../collapseHome';
 import { credentialModel } from './listModels';
+import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 import { homeOf } from './targets';
 import { useListDraft } from './useListDraft';
@@ -15,7 +16,7 @@ const HELPERS: ComboOption[] = [
   { value: 'store', description: '明文存在 ~/.git-credentials，不推荐' },
 ];
 
-export const CredentialCard: React.FC<FileCardProps> = ({ module, git, target, draft, pending, onChange }) => {
+export const CredentialCard: React.FC<FileCardProps> = ({ module, git, target, draft, pending, onChange, moveCtx }) => {
   const list = useListDraft(
     draft.credentials,
     () => credentialModel.parse(target.entries),
@@ -60,7 +61,18 @@ export const CredentialCard: React.FC<FileCardProps> = ({ module, git, target, d
                   placeholder="留空 = 不使用上一层的设置"
                 />
               </Labeled>
-              <RemoveButton label="删除这条凭证设置" onClick={() => list.remove(r.id)} />
+              <div className="flex items-center gap-1.5">
+                {moveCtx && (
+                  <MoveTargetMenu
+                    ariaLabel="移动凭证设置"
+                    destinations={moveCtx.destinations(target.path)}
+                    onMove={(destPath) =>
+                      moveCtx.moveListRow('credentials', credentialModel, target, r, destPath)
+                    }
+                  />
+                )}
+                <RemoveButton label="删除这条凭证设置" onClick={() => list.remove(r.id)} />
+              </div>
             </div>
           ))}
         </div>

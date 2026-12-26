@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { FileCardProps } from './cardTypes';
 import { FieldRow } from './FieldRow';
 import { fieldValue, savedFields, withField } from './fieldModel';
+import { MoveTargetMenu } from './MoveTargetMenu';
 import { SettingsCard } from './SettingsCard';
 
 interface FieldListProps extends FileCardProps {
@@ -9,22 +10,47 @@ interface FieldListProps extends FileCardProps {
   onlyFields?: string[];
 }
 
-export const FieldList: React.FC<FieldListProps> = ({ module, target, draft, globalFields, onChange, onlyFields }) => {
+export const FieldList: React.FC<FieldListProps> = ({
+  module,
+  target,
+  draft,
+  globalFields,
+  onChange,
+  onlyFields,
+  moveCtx,
+}) => {
   const saved = useMemo(() => savedFields(target.entries), [target.entries]);
   const fields = (module.fields || []).filter((f) => !onlyFields || onlyFields.includes(f.id));
 
   return (
     <div className="divide-y divide-slate-800/70">
-      {fields.map((f) => (
-        <FieldRow
-          key={f.id}
-          field={f}
-          value={fieldValue(saved, draft.fields, f.id)}
-          savedValue={saved[f.id]}
-          unsetLabel={!target.isGlobal && globalFields[f.id] ? `沿用默认：${globalFields[f.id]}` : '未设置，按 Git 默认'}
-          onChange={(value) => onChange({ fields: withField(saved, draft.fields, f.id, value) })}
-        />
-      ))}
+      {fields.map((f) => {
+        const val = fieldValue(saved, draft.fields, f.id);
+        const res = moveCtx?.fieldResolution(target.path, f.id);
+        const unsetLabel =
+          res?.inheritedLabel ??
+          (!target.isGlobal && globalFields[f.id] ? `沿用默认：${globalFields[f.id]}` : '未设置，按 Git 默认');
+        const moveAction =
+          moveCtx && val.trim() !== '' ? (
+            <MoveTargetMenu
+              ariaLabel={`移动 ${f.label}`}
+              destinations={moveCtx.destinations(target.path, moveCtx.fieldHintFor(f.id))}
+              onMove={(destPath) => moveCtx.moveField(target, f.id, destPath)}
+            />
+          ) : undefined;
+        return (
+          <FieldRow
+            key={f.id}
+            field={f}
+            value={val}
+            savedValue={saved[f.id]}
+            unsetLabel={unsetLabel}
+            overriddenBy={res?.overriddenBy}
+            moveAction={moveAction}
+            onChange={(value) => onChange({ fields: withField(saved, draft.fields, f.id, value) })}
+          />
+        );
+      })}
     </div>
   );
 };

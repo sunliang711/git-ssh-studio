@@ -97,6 +97,8 @@ export interface GitSigningRequest {
 /** 一次保存多个 Git 配置文件的全部改动。 */
 export interface GitBatchPayload {
   summary?: string;
+  allow_external_paths?: boolean;
+  include_order?: { before_main: string[]; after_main: string[] };
   delete_include_ifs?: string[];
   include_ifs?: { original_condition?: string; condition: string; raw_path: string }[];
   configs: { target_file?: string; ops: GitConfigOp[] }[];
@@ -112,6 +114,7 @@ export interface GitIncludeRule {
   raw_path: string;
   path: string;
   exists: boolean;
+  after_main?: boolean;
   config: GitConfigFileSnapshot;
 }
 
