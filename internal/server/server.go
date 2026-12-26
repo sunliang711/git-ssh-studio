@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -23,17 +24,18 @@ import (
 
 // App wires together all backend services for HTTP handling.
 type App struct {
-	Paths     *paths.Paths
-	SafeFS    *safefs.Manager
-	GitReader *gitcfg.Reader
-	GitEditor *gitcfg.Editor
-	SSHReader *sshcfg.Reader
-	SSHEditor *sshcfg.Editor
-	Tunnel    *tunnel.Manager
-	Doctor    *doctor.Runner
-	ROS       *ros.Service
-	ROSDrop   *ros.DropManager
-	UI        fs.FS
+	Paths      *paths.Paths
+	SafeFS     *safefs.Manager
+	GitReader  *gitcfg.Reader
+	GitEditor  *gitcfg.Editor
+	SSHReader  *sshcfg.Reader
+	SSHEditor  *sshcfg.Editor
+	Tunnel     *tunnel.Manager
+	Doctor     *doctor.Runner
+	ROS        *ros.Service
+	ROSDrop    *ros.DropManager
+	UI         fs.FS
+	ListenHost string
 }
 
 // NewApp constructs a wired App from discovered Paths.
@@ -137,17 +139,17 @@ func (a *App) Handler() http.Handler {
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())
 
-	return securityMiddleware(mux)
+	return securityMiddleware(mux, a.ListenHost)
 }
 
-func securityMiddleware(next http.Handler) http.Handler {
+func securityMiddleware(next http.Handler, listenHost string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isLocalHostHeader(r.Host) {
+		if !isAllowedHostHeader(r.Host, listenHost) {
 			writeError(w, http.StatusForbidden, "forbidden Host header")
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			if origin := r.Header.Get("Origin"); origin != "" && !isAllowedOrigin(origin) {
+			if origin := r.Header.Get("Origin"); origin != "" && !isAllowedOrigin(origin, r.Host) {
 				writeError(w, http.StatusForbidden, "forbidden Origin header")
 				return
 			}
@@ -160,18 +162,47 @@ func securityMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func isLocalHostHeader(host string) bool {
-	if host == "" {
-		return true
+func extractHost(hostPort string) string {
+	if hostPort == "" {
+		return ""
 	}
-	h := host
-	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h[idx:], "]") {
-		h = h[:idx]
+	if h, _, err := net.SplitHostPort(hostPort); err == nil {
+		return h
 	}
-	return h == "127.0.0.1" || h == "localhost" || h == "[::1]"
+	return strings.Trim(hostPort, "[]")
 }
 
-func isAllowedOrigin(origin string) bool {
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(extractHost(host)))
+	if h == "127.0.0.1" || h == "localhost" || h == "::1" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isWildcardHost(host string) bool {
+	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsUnspecified()
+}
+
+func isAllowedHostHeader(reqHost, listenHost string) bool {
+	if reqHost == "" {
+		return true
+	}
+	lh := strings.ToLower(strings.TrimSpace(strings.Trim(listenHost, "[]")))
+	if lh == "" || isLoopbackHost(lh) {
+		return isLoopbackHost(reqHost)
+	}
+	if isWildcardHost(lh) {
+		return true
+	}
+	rh := strings.ToLower(strings.TrimSpace(extractHost(reqHost)))
+	return isLoopbackHost(rh) || rh == lh
+}
+
+func isAllowedOrigin(origin, reqHost string) bool {
 	u, err := url.Parse(origin)
 	if err != nil {
 		return false
@@ -179,8 +210,36 @@ func isAllowedOrigin(origin string) bool {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return false
 	}
-	h := u.Hostname()
-	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+	if isLoopbackHost(u.Hostname()) {
+		return true
+	}
+	return originMatchesRequestHost(u, reqHost)
+}
+
+func originMatchesRequestHost(u *url.URL, reqHost string) bool {
+	if reqHost == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, reqHost) {
+		return true
+	}
+	reqHostname, reqPort, err := net.SplitHostPort(reqHost)
+	if err != nil {
+		reqHostname = strings.Trim(reqHost, "[]")
+		reqPort = ""
+	}
+	if !strings.EqualFold(u.Hostname(), reqHostname) {
+		return false
+	}
+	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	origPort := u.Port()
+	if origPort == "" {
+		origPort = defaultPort
+	}
+	if reqPort == "" {
+		reqPort = defaultPort
+	}
+	return origPort == reqPort
 }
 
 func (a *App) spaHandler() http.Handler {
