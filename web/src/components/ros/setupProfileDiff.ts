@@ -1,9 +1,12 @@
 import type {
   ROSExtraServiceConfig,
   ROSLanRouteConfig,
+  ROSPortMapping,
+  ROSPortMappingConfig,
   ROSSetupConfig,
   ROSStaticRouteConfig,
 } from '../../types/api';
+import { normalizePortMappingConfig } from './portMappingModel';
 import {
   DEFAULT_EXTRA_SERVICES,
   canonicalEqual,
@@ -413,6 +416,72 @@ function formatUnknownValue(val: unknown): string {
   return str.trim() ? truncatePreview(str) : '（空）';
 }
 
+function formatPortMappingRule(m: ROSPortMapping): string {
+  const proto = (m.protocol || 'tcp').toUpperCase();
+  const dst = m.dst_port.trim() || '未填端口';
+  const target = m.to_addresses.trim() || '未填 IP';
+  const toPort = m.to_ports.trim();
+  const targetPart = toPort && toPort !== dst ? `${target}:${toPort}` : target;
+  const attrs: string[] = [];
+  if (m.comment?.trim()) attrs.push(m.comment.trim());
+  if (m.src_address?.trim()) attrs.push(`来源:${m.src_address.trim()}`);
+  return attrs.length > 0 ? `[${proto}] ${dst} → ${targetPart} (${attrs.join(', ')})` : `[${proto}] ${dst} → ${targetPart}`;
+}
+
+const PM_GLOBAL_META: {
+  key: keyof Omit<ROSPortMappingConfig, 'mappings'>;
+  label: string;
+  emptyLabel?: string;
+}[] = [
+  { key: 'subnet', label: '映射内网网段', emptyLabel: '（空）' },
+  { key: 'bridge', label: '映射内网网桥', emptyLabel: '（空）' },
+  { key: 'address_list', label: '公网地址列表', emptyLabel: '（空）' },
+  { key: 'dyn_wan_tag', label: '转发规则标签', emptyLabel: '（空）' },
+  { key: 'hairpin_tag', label: '回流规则标签', emptyLabel: '（空）' },
+  { key: 'gateway', label: '映射网关', emptyLabel: '（空）' },
+  { key: 'wan', label: '映射 WAN 接口', emptyLabel: '（空）' },
+];
+
+function diffPortMappingChanges(
+  beforeRaw: ROSPortMappingConfig | undefined,
+  afterRaw: ROSPortMappingConfig | undefined,
+): ProfileChangeItem[] {
+  const before = normalizePortMappingConfig(beforeRaw);
+  const after = normalizePortMappingConfig(afterRaw);
+  const changes: ProfileChangeItem[] = [];
+
+  for (const meta of PM_GLOBAL_META) {
+    const bVal = (before[meta.key] || '').trim();
+    const aVal = (after[meta.key] || '').trim();
+    if (bVal === aVal) continue;
+    changes.push({
+      id: `pm.${meta.key}`,
+      group: '端口映射',
+      label: meta.label,
+      before: bVal ? truncatePreview(bVal) : meta.emptyLabel || '（空）',
+      after: aVal ? truncatePreview(aVal) : meta.emptyLabel || '（空）',
+    });
+  }
+
+  const left = before.mappings || [];
+  const right = after.mappings || [];
+  const maxLen = Math.max(left.length, right.length);
+  for (let i = 0; i < maxLen; i++) {
+    const hasLeft = i < left.length;
+    const hasRight = i < right.length;
+    if (hasLeft && hasRight && canonicalEqual(left[i], right[i])) continue;
+    changes.push({
+      id: `pm.mappings:${i}`,
+      group: '端口映射',
+      label: `端口映射 #${i + 1}`,
+      before: hasLeft ? formatPortMappingRule(left[i]) : '（未配置）',
+      after: hasRight ? formatPortMappingRule(right[i]) : '（已删除）',
+    });
+  }
+
+  return changes;
+}
+
 /**
  * Computes human-readable change items between a loaded profile baseline and the current form state.
  * Keeps 100% parity with stableConfigSignature + savePassword comparison.
@@ -420,6 +489,8 @@ function formatUnknownValue(val: unknown): string {
 export function diffProfileChanges(
   baselineCfg: ROSSetupConfig,
   currentCfg: ROSSetupConfig,
+  baselinePortMapping: ROSPortMappingConfig | undefined,
+  currentPortMapping: ROSPortMappingConfig,
   baselinePassword: string,
   currentPassword: string,
 ): ProfileChangeItem[] {
@@ -496,6 +567,8 @@ export function diffProfileChanges(
       });
     }
   }
+
+  changes.push(...diffPortMappingChanges(baselinePortMapping, currentPortMapping));
 
   if (baselinePassword !== currentPassword) {
     const pair = formatSecretPair(baselinePassword, currentPassword);

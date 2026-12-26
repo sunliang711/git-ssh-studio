@@ -1,6 +1,12 @@
 package ros
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +17,39 @@ import (
 	"git-ssh-studio/internal/paths"
 	"git-ssh-studio/internal/safefs"
 )
+
+func encryptLegacyRawSetupForTest(name, password string, cfg SetupConfig) (string, int, string, string, error) {
+	plain, err := json.Marshal(cfg)
+	if err != nil {
+		return "", 0, "", "", err
+	}
+	salt := make([]byte, profileKDFSaltBytes)
+	if _, err := rand.Read(salt); err != nil {
+		return "", 0, "", "", err
+	}
+	key, err := pbkdf2.Key(sha256.New, password, salt, profileKDFIters, profileKDFKeyBytes)
+	if err != nil {
+		return "", 0, "", "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", 0, "", "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", 0, "", "", err
+	}
+	nonce := make([]byte, profileGCMNonceBytes)
+	if _, err := rand.Read(nonce); err != nil {
+		return "", 0, "", "", err
+	}
+	ct := gcm.Seal(nil, nonce, plain, profileAAD(name))
+	return base64.StdEncoding.EncodeToString(salt),
+		profileKDFIters,
+		base64.StdEncoding.EncodeToString(nonce),
+		base64.StdEncoding.EncodeToString(ct),
+		nil
+}
 
 func newTestROSService(t *testing.T) *Service {
 	t.Helper()
@@ -384,5 +423,122 @@ func TestRenameAndDeleteProfile(t *testing.T) {
 	}
 	if len(left) != 1 || left[0].Name != "office" {
 		t.Fatalf("unexpected profiles after delete: %+v", left)
+	}
+}
+
+func TestUnifiedProfileWithPortMappingAndLegacyEncryptedCompat(t *testing.T) {
+	svc := newTestROSService(t)
+	pm := PortMappingConfig{
+		Gateway:     "10.1.1.1",
+		Subnet:      "10.1.1.0/24",
+		Bridge:      "br-lan",
+		WAN:         "pppoe-out1",
+		DynWanTag:   "pm-dnat",
+		HairpinTag:  "pm-hairpin",
+		AddressList: "pub_ip",
+		Mappings: []PortMapping{
+			{
+				Protocol:    "tcp",
+				DstPort:     "8443",
+				ToAddresses: "10.1.1.20",
+				ToPorts:     "443",
+				Comment:     "nas",
+			},
+			{
+				Protocol: "tcp", // blank row should be stripped
+			},
+		},
+	}
+
+	// 1. Save plaintext profile with PortMapping only (SubnetHint falls back to pm.Subnet).
+	list, err := svc.SaveProfile(SaveSetupProfileRequest{
+		Name:        "pm-only",
+		PortMapping: pm,
+	})
+	if err != nil {
+		t.Fatalf("SaveProfile pm-only failed: %v", err)
+	}
+	if len(list) != 1 || list[0].SubnetHint != "10.1.1.0/24" || list[0].PortMappingCount != 1 {
+		t.Fatalf("unexpected pm-only metadata: %+v", list)
+	}
+	if len(list[0].PortMapping.Mappings) != 1 || list[0].PortMapping.Mappings[0].DstPort != "8443" {
+		t.Fatalf("unexpected saved port_mapping: %+v", list[0].PortMapping)
+	}
+
+	// 2. Save encrypted unified profile (Setup + PortMapping) and rename it.
+	const pw = "UnifiedSecret!9"
+	list, err = svc.SaveProfile(SaveSetupProfileRequest{
+		Name:        "unified",
+		Password:    pw,
+		Setup:       SetupConfig{Subnet: "10.2.0.0/24", AdminUserPassword: "adm"},
+		PortMapping: pm,
+	})
+	if err != nil {
+		t.Fatalf("SaveProfile unified failed: %v", err)
+	}
+	var unifiedMeta SetupProfile
+	for _, p := range list {
+		if p.Name == "unified" {
+			unifiedMeta = p
+		}
+	}
+	if !unifiedMeta.Encrypted || unifiedMeta.PortMappingCount != 1 || len(unifiedMeta.PortMapping.Mappings) != 0 {
+		t.Fatalf("encrypted profile should expose count only and omit disk mappings: %+v", unifiedMeta)
+	}
+
+	if _, err := svc.RenameProfile(RenameSetupProfileRequest{
+		Name:     "unified",
+		NewName:  "unified-v2",
+		Password: pw,
+	}); err != nil {
+		t.Fatalf("RenameProfile unified failed: %v", err)
+	}
+	unlocked, err := svc.UnlockProfile("unified-v2", pw)
+	if err != nil {
+		t.Fatalf("UnlockProfile unified-v2 failed: %v", err)
+	}
+	if unlocked.Setup.AdminUserPassword != "adm" || len(unlocked.PortMapping.Mappings) != 1 || unlocked.PortMapping.Mappings[0].ToAddresses != "10.1.1.20" {
+		t.Fatalf("unlocked unified profile mismatch: %+v", unlocked)
+	}
+
+	// 3. Legacy encrypted format (raw SetupConfig JSON inside ciphertext without "setup" wrapper) still decrypts cleanly.
+	profiles, err := svc.ListProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainLegacy, err := json.Marshal(SetupConfig{Subnet: "192.168.10.0/24", PPPoEPassword: "old-pppoe-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = plainLegacy
+	// Use a dedicated encrypted entry constructed directly via encryptProfilePayload vs legacy raw SetupConfig.
+	saltB64, iters, nonceB64, ctB64, err := encryptLegacyRawSetupForTest("legacy-enc", pw, SetupConfig{
+		Subnet:        "192.168.10.0/24",
+		PPPoEPassword: "old-pppoe-password",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles = append(profiles, SetupProfile{
+		Name:           "legacy-enc",
+		UpdatedAt:      "2026-12-01T00:00:00Z",
+		IncludeSecrets: true,
+		Encrypted:      true,
+		Cipher:         profileCipherAES256GCM,
+		KDFSalt:        saltB64,
+		KDFIters:       iters,
+		Nonce:          nonceB64,
+		Ciphertext:     ctB64,
+		SubnetHint:     "192.168.10.0/24",
+	})
+	if err := svc.writeProfiles(profiles); err != nil {
+		t.Fatal(err)
+	}
+	legacyUnlocked, err := svc.UnlockProfile("legacy-enc", pw)
+	if err != nil {
+		t.Fatalf("UnlockProfile legacy-enc failed: %v", err)
+	}
+	if legacyUnlocked.Setup.PPPoEPassword != "old-pppoe-password" || len(legacyUnlocked.PortMapping.Mappings) != 0 {
+		t.Fatalf("legacy encrypted profile mismatch: %+v", legacyUnlocked)
 	}
 }

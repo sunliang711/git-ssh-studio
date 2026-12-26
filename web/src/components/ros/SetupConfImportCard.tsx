@@ -5,8 +5,9 @@ interface SetupConfImportCardProps {
   template?: string;
   importing: boolean;
   importedPath?: string;
+  defaultDisplayPath?: string;
   onImport: (confPath: string) => void;
-  onSaveToConf: (redactSecrets: boolean) => void;
+  onSaveToConf: (redactSecrets: boolean, targetPath?: string) => void;
   onDownloadTemplate: () => void;
 }
 
@@ -70,11 +71,12 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
   template,
   importing,
   importedPath,
+  defaultDisplayPath,
   onImport,
   onSaveToConf,
   onDownloadTemplate,
 }) => {
-  const [confPath, setConfPath] = useState(importedPath || '');
+  const [confPath, setConfPath] = useState(importedPath || defaultDisplayPath || '');
   const [showSpec, setShowSpec] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -125,9 +127,9 @@ export const SetupConfImportCard: React.FC<SetupConfImportCardProps> = ({
           )}
           <button
             type="button"
-            onClick={() => onSaveToConf(true)}
+            onClick={() => onSaveToConf(true, confPath.trim())}
             className={secondaryBtnCls}
-            title="把当前参数写回已导入（或默认）的 .conf 文件，保留其中的 portMapping 条目"
+            title="把当前参数写回指定的（或默认的）.conf 文件，保留其中的 portMapping 条目"
           >
             <Save className="h-3.5 w-3.5" />
             写回 .conf

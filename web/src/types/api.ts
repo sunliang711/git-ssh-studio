@@ -607,7 +607,9 @@ export interface ROSSetupProfile {
   include_secrets: boolean;
   encrypted?: boolean;
   subnet_hint?: string;
+  port_mapping_count?: number;
   setup?: ROSSetupConfig;
+  port_mapping?: ROSPortMappingConfig;
 }
 
 export interface ROSProfilesResponse {

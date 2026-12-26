@@ -19,10 +19,14 @@ const rowBtnCls =
   'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800 disabled:opacity-40';
 
 export function describeProfile(p: ROSSetupProfile): string {
-  const subnet = p.subnet_hint || p.setup?.subnet || '未填网段';
-  if (p.encrypted) return `${subnet} · 已加密`;
-  if (p.include_secrets) return `${subnet} · 含凭据（旧版未加密）`;
-  return `${subnet} · 已脱敏`;
+  const subnet = p.subnet_hint || p.setup?.subnet || p.port_mapping?.subnet || '未填网段';
+  const pmCount = p.port_mapping_count ?? p.port_mapping?.mappings?.length ?? 0;
+  const parts = [subnet];
+  if (pmCount > 0) parts.push(`${pmCount} 条映射`);
+  if (p.encrypted) parts.push('已加密');
+  else if (p.include_secrets) parts.push('含凭据（旧版未加密）');
+  else parts.push('已脱敏');
+  return parts.join(' · ');
 }
 
 export const ProfileList: React.FC<ProfileListProps> = ({

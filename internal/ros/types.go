@@ -294,30 +294,33 @@ type SetupResult struct {
 	Warnings       []string    `json:"warnings,omitempty"`
 }
 
-// SetupProfile stores a named ros-setup configuration preset on disk.
-// When Encrypted is true, Setup is omitted on disk and the full SetupConfig
-// (including passwords/tokens) is encrypted in Ciphertext using AES-256-GCM + PBKDF2-HMAC-SHA256.
+// SetupProfile stores a named RouterOS configuration preset on disk (setup + port mapping).
+// When Encrypted is true, Setup and PortMapping are omitted on disk and both are
+// encrypted in Ciphertext using AES-256-GCM + PBKDF2-HMAC-SHA256.
 type SetupProfile struct {
-	Name           string      `json:"name"`
-	UpdatedAt      string      `json:"updated_at"`
-	IncludeSecrets bool        `json:"include_secrets"`
-	Encrypted      bool        `json:"encrypted,omitempty"`
-	Cipher         string      `json:"cipher,omitempty"`
-	KDFSalt        string      `json:"kdf_salt,omitempty"`
-	KDFIters       int         `json:"kdf_iters,omitempty"`
-	Nonce          string      `json:"nonce,omitempty"`
-	Ciphertext     string      `json:"ciphertext,omitempty"`
-	SubnetHint     string      `json:"subnet_hint,omitempty"`
-	Setup          SetupConfig `json:"setup,omitzero"`
+	Name             string            `json:"name"`
+	UpdatedAt        string            `json:"updated_at"`
+	IncludeSecrets   bool              `json:"include_secrets"`
+	Encrypted        bool              `json:"encrypted,omitempty"`
+	Cipher           string            `json:"cipher,omitempty"`
+	KDFSalt          string            `json:"kdf_salt,omitempty"`
+	KDFIters         int               `json:"kdf_iters,omitempty"`
+	Nonce            string            `json:"nonce,omitempty"`
+	Ciphertext       string            `json:"ciphertext,omitempty"`
+	SubnetHint       string            `json:"subnet_hint,omitempty"`
+	PortMappingCount int               `json:"port_mapping_count,omitempty"`
+	Setup            SetupConfig       `json:"setup,omitzero"`
+	PortMapping      PortMappingConfig `json:"port_mapping,omitzero"`
 }
 
-// SaveSetupProfileRequest saves or overwrites a named ros-setup profile.
+// SaveSetupProfileRequest saves or overwrites a named RouterOS profile.
 // Providing a non-empty Password encrypts the full config without redacting secrets;
 // leaving Password empty always redacts secrets before writing to disk.
 type SaveSetupProfileRequest struct {
-	Name     string      `json:"name"`
-	Password string      `json:"password,omitempty"`
-	Setup    SetupConfig `json:"setup"`
+	Name        string            `json:"name"`
+	Password    string            `json:"password,omitempty"`
+	Setup       SetupConfig       `json:"setup"`
+	PortMapping PortMappingConfig `json:"port_mapping,omitempty"`
 }
 
 // UnlockSetupProfileRequest decrypts and returns a saved encrypted profile.

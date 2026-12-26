@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, Network } from 'lucide-react';
+import { ChevronDown, Network, RefreshCw } from 'lucide-react';
 import type { PortMappingGlobals } from './portMappingModel';
 import type { PortMappingIssue } from './portMappingValidation';
 import { SetupField, setupInputCls } from './SetupField';
@@ -10,6 +10,9 @@ interface PortMappingNetworkFieldsProps {
   open: boolean;
   onToggle: () => void;
   onChange: (patch: Partial<PortMappingGlobals>) => void;
+  canSyncFromSetup?: boolean;
+  onSyncFromSetup?: () => void;
+  headerAction?: React.ReactNode;
 }
 
 interface FieldSpec {
@@ -39,6 +42,9 @@ export const PortMappingNetworkFields: React.FC<PortMappingNetworkFieldsProps> =
   open,
   onToggle,
   onChange,
+  canSyncFromSetup,
+  onSyncFromSetup,
+  headerAction,
 }) => {
   const renderField = (spec: FieldSpec) => (
     <SetupField
@@ -74,16 +80,30 @@ export const PortMappingNetworkFields: React.FC<PortMappingNetworkFieldsProps> =
             <code>{globals.address_list}</code>
           </span>
         )}
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label="编辑网络参数"
-          onClick={onToggle}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 sm:ml-auto"
-        >
-          {open ? '收起' : '编辑'}
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
-        </button>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {canSyncFromSetup && onSyncFromSetup && (
+            <button
+              type="button"
+              onClick={onSyncFromSetup}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              title="从「初始化脚本」填入网段、网桥、网关与 WAN 接口名"
+            >
+              <RefreshCw className="h-3 w-3 text-sky-400" />
+              同步初始化参数
+            </button>
+          )}
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label="编辑网络参数"
+            onClick={onToggle}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            {open ? '收起' : '编辑'}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+          </button>
+          {headerAction}
+        </div>
       </div>
 
       {open && (

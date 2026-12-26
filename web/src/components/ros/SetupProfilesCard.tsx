@@ -12,9 +12,15 @@ import {
   Undo2,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { ROSProfilesResponse, ROSSetupConfig, ROSSetupProfile } from '../../types/api';
+import type {
+  ROSPortMappingConfig,
+  ROSProfilesResponse,
+  ROSSetupConfig,
+  ROSSetupProfile,
+} from '../../types/api';
 import { Select } from '../Select';
 import { useSessionState } from '../useSessionState';
+import { normalizePortMappingConfig } from './portMappingModel';
 import { ProfileDiffList } from './ProfileDiffList';
 import { ProfileList, describeProfile } from './ProfileList';
 import { ProfileUnlockModal } from './ProfileUnlockModal';
@@ -27,13 +33,18 @@ interface ProfileBaseline {
   name: string;
   password: string;
   config: ROSSetupConfig;
+  portMapping?: ROSPortMappingConfig;
 }
 
 interface SetupProfilesCardProps {
   cfg: ROSSetupConfig;
+  portMapping: ROSPortMappingConfig;
   /** 表单里有用户改动过、尚未存入任何档案的内容。 */
   cfgEdited: boolean;
-  onLoadProfile: (cfg: ROSSetupConfig, name: string) => void;
+  pmEdited: boolean;
+  onLoadProfile: (cfg: ROSSetupConfig, portMapping: ROSPortMappingConfig, name: string) => void;
+  onProfileSaved?: () => void;
+  onProfileCleared?: () => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
@@ -44,8 +55,12 @@ const secondaryBtnCls =
 
 export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   cfg,
+  portMapping,
   cfgEdited,
+  pmEdited,
   onLoadProfile,
+  onProfileSaved,
+  onProfileCleared,
   onNotify,
 }) => {
   const [profiles, setProfiles] = useState<ROSSetupProfile[]>([]);
@@ -71,6 +86,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setSelectedName('');
     setSavePassword('');
     setBaseline(null);
+    onProfileCleared?.();
   };
 
   const rememberPassword = (name: string, password: string) =>
@@ -84,13 +100,23 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     if (currentName && !nextProfiles.some((p) => p.name === currentName)) clearSelection();
   };
 
-  const markLoaded = (name: string, loadedCfg: ROSSetupConfig, password: string) => {
+  const markLoaded = (
+    name: string,
+    loadedCfg: ROSSetupConfig,
+    loadedPM: ROSPortMappingConfig,
+    password: string,
+  ) => {
     setSelectedName(name);
     setProfileName(name);
     // Keep the password in memory so re-saving this profile stays encrypted by default.
     setSavePassword(password);
     rememberPassword(name, password);
-    setBaseline({ name, password, config: cloneSetupConfig(loadedCfg) });
+    setBaseline({
+      name,
+      password,
+      config: cloneSetupConfig(loadedCfg),
+      portMapping: normalizePortMappingConfig(loadedPM),
+    });
     setDiffOpen(false);
   };
 
@@ -107,9 +133,16 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const changes = useMemo(
     () =>
       hasBaseline && baseline
-        ? diffProfileChanges(baseline.config, cfg, baseline.password, savePassword)
+        ? diffProfileChanges(
+            baseline.config,
+            cfg,
+            baseline.portMapping,
+            portMapping,
+            baseline.password,
+            savePassword,
+          )
         : [],
-    [hasBaseline, baseline, cfg, savePassword],
+    [hasBaseline, baseline, cfg, portMapping, savePassword],
   );
   const isDirty = changes.length > 0;
 
@@ -141,9 +174,15 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     }
     setBusy(true);
     try {
-      const res = await api.saveROSProfile({ name, password: savePassword, setup: cfg });
+      const res = await api.saveROSProfile({
+        name,
+        password: savePassword,
+        setup: cfg,
+        port_mapping: portMapping,
+      });
       applyProfilesResponse(res);
-      markLoaded(name, cfg, savePassword);
+      markLoaded(name, cfg, portMapping, savePassword);
+      onProfileSaved?.();
       const verb = existing ? '已保存档案' : selectedName ? '已另存为新档案' : '已新建档案';
       onNotify(
         'ok',
@@ -159,18 +198,19 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const unlockAndLoad = async (name: string, password: string) => {
     const { profile } = await api.unlockROSProfile({ name, password });
     const normalized = normalizeSetupConfig(profile.setup ?? defaultSetupConfig);
-    markLoaded(profile.name, normalized, password);
-    onLoadProfile(normalized, profile.name);
+    const normalizedPM = normalizePortMappingConfig(profile.port_mapping);
+    markLoaded(profile.name, normalized, normalizedPM, password);
+    onLoadProfile(normalized, normalizedPM, profile.name);
   };
 
   const handleSelectProfile = async (name: string) => {
     const hit = profiles.find((p) => p.name === name);
     if (!hit) return;
-    const unsaved = hasBaseline ? isDirty : cfgEdited;
+    const unsaved = hasBaseline ? isDirty : cfgEdited || pmEdited;
     if (unsaved) {
       const what = hasBaseline
         ? `「${selectedName}」有 ${changes.length} 项修改还没保存`
-        : '当前填写的参数还没存入档案';
+        : '当前填写的初始化参数或端口映射还没存入档案';
       if (!window.confirm(`${what}，加载「${name}」会覆盖它们。确定继续吗？`)) return;
     }
     if (hit.encrypted) {
@@ -192,8 +232,9 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       return;
     }
     const normalized = normalizeSetupConfig(hit.setup ?? defaultSetupConfig);
-    markLoaded(hit.name, normalized, '');
-    onLoadProfile(normalized, hit.name);
+    const normalizedPM = normalizePortMappingConfig(hit.port_mapping);
+    markLoaded(hit.name, normalized, normalizedPM, '');
+    onLoadProfile(normalized, normalizedPM, hit.name);
   };
 
   const handleUnlock = async (password: string) => {
@@ -241,7 +282,11 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     if (!baseline) return;
     setSavePassword(baseline.password);
     setProfileName(baseline.name);
-    onLoadProfile(cloneSetupConfig(baseline.config), `${baseline.name}（已还原）`);
+    onLoadProfile(
+      cloneSetupConfig(baseline.config),
+      normalizePortMappingConfig(baseline.portMapping),
+      `${baseline.name}（已还原）`,
+    );
   };
 
   const saveMode = savePassword ? '加密' : '脱敏';

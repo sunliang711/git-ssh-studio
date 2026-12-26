@@ -71,8 +71,43 @@ func profileAAD(name string) []byte {
 	return []byte("ros-profile-v1:" + name)
 }
 
-func encryptSetupConfig(name, password string, cfg SetupConfig) (saltB64 string, iters int, nonceB64 string, ciphertextB64 string, err error) {
-	plain, err := json.Marshal(cfg)
+type encryptedProfilePayload struct {
+	Setup       SetupConfig       `json:"setup"`
+	PortMapping PortMappingConfig `json:"port_mapping,omitzero"`
+}
+
+func sanitizePortMappingForProfile(pm PortMappingConfig) PortMappingConfig {
+	out := PortMappingConfig{
+		Gateway:     strings.TrimSpace(pm.Gateway),
+		Subnet:      strings.TrimSpace(pm.Subnet),
+		Bridge:      strings.TrimSpace(pm.Bridge),
+		WAN:         strings.TrimSpace(pm.WAN),
+		DynWanTag:   strings.TrimSpace(pm.DynWanTag),
+		HairpinTag:  strings.TrimSpace(pm.HairpinTag),
+		AddressList: strings.TrimSpace(pm.AddressList),
+	}
+	for _, m := range pm.Mappings {
+		item := PortMapping{
+			Protocol:    strings.TrimSpace(m.Protocol),
+			DstPort:     strings.TrimSpace(m.DstPort),
+			ToAddresses: strings.TrimSpace(m.ToAddresses),
+			ToPorts:     strings.TrimSpace(m.ToPorts),
+			Comment:     strings.TrimSpace(m.Comment),
+			SrcAddress:  strings.TrimSpace(m.SrcAddress),
+		}
+		if item.DstPort == "" && item.ToAddresses == "" && item.ToPorts == "" && item.Comment == "" && item.SrcAddress == "" {
+			continue
+		}
+		out.Mappings = append(out.Mappings, item)
+	}
+	return out
+}
+
+func encryptProfilePayload(name, password string, cfg SetupConfig, pm PortMappingConfig) (saltB64 string, iters int, nonceB64 string, ciphertextB64 string, err error) {
+	plain, err := json.Marshal(encryptedProfilePayload{
+		Setup:       cfg,
+		PortMapping: pm,
+	})
 	if err != nil {
 		return "", 0, "", "", fmt.Errorf("序列化配置失败: %w", err)
 	}
@@ -104,46 +139,61 @@ func encryptSetupConfig(name, password string, cfg SetupConfig) (saltB64 string,
 		nil
 }
 
-func decryptSetupConfig(entry SetupProfile, password string) (SetupConfig, error) {
+func decryptProfilePayload(entry SetupProfile, password string) (SetupConfig, PortMappingConfig, error) {
 	if entry.Cipher != profileCipherAES256GCM {
-		return SetupConfig{}, fmt.Errorf("不支持的档案加密格式: %q", entry.Cipher)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("不支持的档案加密格式: %q", entry.Cipher)
 	}
 	if entry.KDFIters < profileKDFMinIters || entry.KDFIters > profileKDFMaxIters {
-		return SetupConfig{}, fmt.Errorf("%w: 无效的 KDF 迭代次数", ErrProfileDecryptFailed)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 无效的 KDF 迭代次数", ErrProfileDecryptFailed)
 	}
 	salt, err := base64.StdEncoding.DecodeString(entry.KDFSalt)
 	if err != nil || len(salt) < 8 {
-		return SetupConfig{}, fmt.Errorf("%w: 无效的盐值", ErrProfileDecryptFailed)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 无效的盐值", ErrProfileDecryptFailed)
 	}
 	nonce, err := base64.StdEncoding.DecodeString(entry.Nonce)
 	if err != nil || len(nonce) != profileGCMNonceBytes {
-		return SetupConfig{}, fmt.Errorf("%w: 无效的 nonce", ErrProfileDecryptFailed)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 无效的 nonce", ErrProfileDecryptFailed)
 	}
 	ct, err := base64.StdEncoding.DecodeString(entry.Ciphertext)
 	if err != nil || len(ct) == 0 {
-		return SetupConfig{}, fmt.Errorf("%w: 无效的密文", ErrProfileDecryptFailed)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 无效的密文", ErrProfileDecryptFailed)
 	}
 	key, err := pbkdf2.Key(sha256.New, password, salt, entry.KDFIters, profileKDFKeyBytes)
 	if err != nil {
-		return SetupConfig{}, fmt.Errorf("派生密钥失败: %w", err)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("派生密钥失败: %w", err)
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return SetupConfig{}, fmt.Errorf("初始化解密器失败: %w", err)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("初始化解密器失败: %w", err)
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return SetupConfig{}, fmt.Errorf("初始化 GCM 失败: %w", err)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("初始化 GCM 失败: %w", err)
 	}
 	plain, err := gcm.Open(nil, nonce, ct, profileAAD(entry.Name))
 	if err != nil {
-		return SetupConfig{}, ErrProfileDecryptFailed
+		return SetupConfig{}, PortMappingConfig{}, ErrProfileDecryptFailed
 	}
+	var probe struct {
+		Setup       json.RawMessage `json:"setup"`
+		PortMapping json.RawMessage `json:"port_mapping"`
+	}
+	if err := json.Unmarshal(plain, &probe); err != nil {
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 解密结果解析失败", ErrProfileDecryptFailed)
+	}
+	if len(probe.Setup) > 0 || len(probe.PortMapping) > 0 {
+		var payload encryptedProfilePayload
+		if err := json.Unmarshal(plain, &payload); err != nil {
+			return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 解密结果解析失败", ErrProfileDecryptFailed)
+		}
+		return payload.Setup, payload.PortMapping, nil
+	}
+	// Legacy encrypted profiles stored SetupConfig directly at the top level.
 	var cfg SetupConfig
 	if err := json.Unmarshal(plain, &cfg); err != nil {
-		return SetupConfig{}, fmt.Errorf("%w: 解密结果解析失败", ErrProfileDecryptFailed)
+		return SetupConfig{}, PortMappingConfig{}, fmt.Errorf("%w: 解密结果解析失败", ErrProfileDecryptFailed)
 	}
-	return cfg, nil
+	return cfg, PortMappingConfig{}, nil
 }
 
 func (s *Service) settingsFilePath() string {
@@ -341,8 +391,16 @@ func (s *Service) ListProfiles() ([]SetupProfile, error) {
 		return []SetupProfile{}, nil
 	}
 	for i := range payload.Profiles {
-		if payload.Profiles[i].SubnetHint == "" && !payload.Profiles[i].Encrypted {
-			payload.Profiles[i].SubnetHint = strings.TrimSpace(payload.Profiles[i].Setup.Subnet)
+		if !payload.Profiles[i].Encrypted {
+			if payload.Profiles[i].SubnetHint == "" {
+				payload.Profiles[i].SubnetHint = strings.TrimSpace(payload.Profiles[i].Setup.Subnet)
+				if payload.Profiles[i].SubnetHint == "" {
+					payload.Profiles[i].SubnetHint = strings.TrimSpace(payload.Profiles[i].PortMapping.Subnet)
+				}
+			}
+			if payload.Profiles[i].PortMappingCount == 0 && len(payload.Profiles[i].PortMapping.Mappings) > 0 {
+				payload.Profiles[i].PortMappingCount = len(payload.Profiles[i].PortMapping.Mappings)
+			}
 		}
 	}
 	sort.Slice(payload.Profiles, func(i, j int) bool {
@@ -366,35 +424,43 @@ func (s *Service) SaveProfile(req SaveSetupProfileRequest) ([]SetupProfile, erro
 	}
 
 	now := time.Now().Format(time.RFC3339)
+	pm := sanitizePortMappingForProfile(req.PortMapping)
 	subnetHint := strings.TrimSpace(req.Setup.Subnet)
+	if subnetHint == "" {
+		subnetHint = pm.Subnet
+	}
+	pmCount := len(pm.Mappings)
 	var entry SetupProfile
 
 	if req.Password != "" {
-		saltB64, iters, nonceB64, ctB64, err := encryptSetupConfig(name, req.Password, req.Setup)
+		saltB64, iters, nonceB64, ctB64, err := encryptProfilePayload(name, req.Password, req.Setup, pm)
 		if err != nil {
 			return nil, err
 		}
 		entry = SetupProfile{
-			Name:           name,
-			UpdatedAt:      now,
-			IncludeSecrets: true,
-			Encrypted:      true,
-			Cipher:         profileCipherAES256GCM,
-			KDFSalt:        saltB64,
-			KDFIters:       iters,
-			Nonce:          nonceB64,
-			Ciphertext:     ctB64,
-			SubnetHint:     subnetHint,
+			Name:             name,
+			UpdatedAt:        now,
+			IncludeSecrets:   true,
+			Encrypted:        true,
+			Cipher:           profileCipherAES256GCM,
+			KDFSalt:          saltB64,
+			KDFIters:         iters,
+			Nonce:            nonceB64,
+			Ciphertext:       ctB64,
+			SubnetHint:       subnetHint,
+			PortMappingCount: pmCount,
 		}
 	} else {
 		cfg := redactSetupSecrets(req.Setup)
 		entry = SetupProfile{
-			Name:           name,
-			UpdatedAt:      now,
-			IncludeSecrets: false,
-			Encrypted:      false,
-			SubnetHint:     subnetHint,
-			Setup:          cfg,
+			Name:             name,
+			UpdatedAt:        now,
+			IncludeSecrets:   false,
+			Encrypted:        false,
+			SubnetHint:       subnetHint,
+			PortMappingCount: pmCount,
+			Setup:            cfg,
+			PortMapping:      pm,
 		}
 	}
 
@@ -441,17 +507,19 @@ func (s *Service) UnlockProfile(name, password string) (*SetupProfile, error) {
 		if password == "" {
 			return nil, ErrProfilePasswordRequired
 		}
-		cfg, err := decryptSetupConfig(item, password)
+		cfg, pm, err := decryptProfilePayload(item, password)
 		if err != nil {
 			return nil, err
 		}
 		return &SetupProfile{
-			Name:           item.Name,
-			UpdatedAt:      item.UpdatedAt,
-			IncludeSecrets: item.IncludeSecrets,
-			Encrypted:      true,
-			SubnetHint:     item.SubnetHint,
-			Setup:          cfg,
+			Name:             item.Name,
+			UpdatedAt:        item.UpdatedAt,
+			IncludeSecrets:   item.IncludeSecrets,
+			Encrypted:        true,
+			SubnetHint:       item.SubnetHint,
+			PortMappingCount: len(pm.Mappings),
+			Setup:            cfg,
+			PortMapping:      pm,
 		}, nil
 	}
 	return nil, fmt.Errorf("%w: %q", ErrProfileNotFound, target)
@@ -491,11 +559,11 @@ func (s *Service) RenameProfile(req RenameSetupProfileRequest) ([]SetupProfile, 
 		if req.Password == "" {
 			return nil, ErrProfilePasswordRequired
 		}
-		cfg, err := decryptSetupConfig(*entry, req.Password)
+		cfg, pm, err := decryptProfilePayload(*entry, req.Password)
 		if err != nil {
 			return nil, err
 		}
-		entry.KDFSalt, entry.KDFIters, entry.Nonce, entry.Ciphertext, err = encryptSetupConfig(newName, req.Password, cfg)
+		entry.KDFSalt, entry.KDFIters, entry.Nonce, entry.Ciphertext, err = encryptProfilePayload(newName, req.Password, cfg, pm)
 		if err != nil {
 			return nil, err
 		}

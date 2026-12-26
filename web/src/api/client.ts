@@ -156,6 +156,7 @@ export const api = {
     name: string;
     password?: string;
     setup: ROSSetupConfig;
+    port_mapping?: ROSPortMappingConfig;
   }) =>
     request<ROSProfilesResponse>('/api/ros/profiles', {
       method: 'POST',

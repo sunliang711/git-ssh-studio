@@ -87,6 +87,22 @@ export function toPortMappingConfig(
   };
 }
 
+export function normalizePortMappingConfig(
+  incoming?: Partial<ROSPortMappingConfig> | null,
+): ROSPortMappingConfig {
+  const form = formFromConfig({
+    gateway: incoming?.gateway ?? '',
+    subnet: incoming?.subnet ?? '',
+    bridge: incoming?.bridge ?? '',
+    wan: incoming?.wan ?? '',
+    dyn_wan_tag: incoming?.dyn_wan_tag ?? '',
+    hairpin_tag: incoming?.hairpin_tag ?? '',
+    address_list: incoming?.address_list ?? '',
+    mappings: incoming?.mappings ?? [],
+  });
+  return toPortMappingConfig(form.globals, form.rows);
+}
+
 /** 会写入 config 的内容的指纹，不受勾选状态和空白行影响。 */
 export function portMappingSignature(form: PortMappingForm): string {
   return JSON.stringify(toPortMappingConfig(form.globals, form.rows));

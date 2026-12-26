@@ -65,6 +65,10 @@ export function usePortMapping() {
       setBaseline(incoming);
       reset(incoming);
     },
+    /** 从 .conf 导入到当前表单，保留原有基线以便触发未保存对比与还原。 */
+    importConfig(cfg: ROSPortMappingConfig) {
+      reset(formFromConfig(cfg));
+    },
     markSaved() {
       setBaseline(latest.current.form);
       setRemoved(null);

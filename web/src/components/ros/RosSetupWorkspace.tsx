@@ -4,20 +4,18 @@ import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
 import { PillTabs, SurfaceButton } from '../ui/primitives';
 import { useSessionState } from '../useSessionState';
 import { SetupConfImportCard } from './SetupConfImportCard';
-import { SetupProfilesCard } from './SetupProfilesCard';
 import { SetupSnippetPanel } from './SetupSnippetPanel';
 import { SetupWizardPanel } from './SetupWizardPanel';
 
 interface RosSetupWorkspaceProps {
   cfg: ROSSetupConfig;
-  cfgEdited: boolean;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
-  onReplaceConfig: (next: ROSSetupConfig, label: string) => void;
   template?: string;
   importing: boolean;
   importedPath?: string;
+  defaultDisplayPath?: string;
   onImport: (confPath: string) => void;
-  onSaveToConf: (redactSecrets: boolean) => void;
+  onSaveToConf: (redactSecrets: boolean, targetPath?: string) => void;
   onDownloadTemplate: () => void;
   setupResult: ROSSetupResult | null;
   resultStale: boolean;
@@ -35,12 +33,11 @@ const MODES = [
 
 export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
   cfg,
-  cfgEdited,
   onChange,
-  onReplaceConfig,
   template,
   importing,
   importedPath,
+  defaultDisplayPath,
   onImport,
   onSaveToConf,
   onDownloadTemplate,
@@ -65,7 +62,7 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
       className="h-7! px-3! text-[12px]!"
     >
       <FileCog className="h-3.5 w-3.5" />
-      导入参数
+      导入 / 导出 .conf
       <ChevronDown className={`h-3 w-3 transition-transform ${confOpen ? 'rotate-180' : ''}`} />
     </SurfaceButton>
   );
@@ -76,23 +73,13 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
         template={template}
         importing={importing}
         importedPath={importedPath}
+        defaultDisplayPath={defaultDisplayPath}
         onImport={onImport}
         onSaveToConf={onSaveToConf}
         onDownloadTemplate={onDownloadTemplate}
       />
     </div>
   ) : null;
-
-  const profilesCard = (
-    <div className="gs-card p-4">
-      <SetupProfilesCard
-        cfg={cfg}
-        cfgEdited={cfgEdited}
-        onLoadProfile={onReplaceConfig}
-        onNotify={onNotify}
-      />
-    </div>
-  );
 
   return (
     <div className="space-y-4">
@@ -120,24 +107,16 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
           onDownload={onDownload}
           onNotify={onNotify}
           headerAction={confAction}
-          leftExtra={
-            <>
-              {confDrawer}
-              {profilesCard}
-            </>
-          }
+          leftExtra={confDrawer}
         />
       ) : (
-        <div className="space-y-4">
-          {profilesCard}
-          <SetupSnippetPanel
-            cfg={cfg}
-            onChange={onChange}
-            onCopy={onCopy}
-            onDownload={onDownload}
-            onNotify={onNotify}
-          />
-        </div>
+        <SetupSnippetPanel
+          cfg={cfg}
+          onChange={onChange}
+          onCopy={onCopy}
+          onDownload={onDownload}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

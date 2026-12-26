@@ -218,6 +218,20 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		want string
 	}{
 		{"/api/ros/profiles", map[string]any{"name": "old-box", "setup": map[string]any{}}, http.StatusOK, `"name":"old-box"`},
+		{"/api/ros/profiles", map[string]any{
+			"name":     "unified-box",
+			"password": "box-secret-password",
+			"setup":    map[string]any{"subnet": "10.1.0.0/24"},
+			"port_mapping": map[string]any{
+				"subnet":       "10.1.0.0/24",
+				"bridge":       "br-lan",
+				"address_list": "pub_ip",
+				"mappings": []map[string]string{
+					{"protocol": "tcp", "dst_port": "8080", "to_addresses": "10.1.0.10", "to_ports": "80", "comment": "web"},
+				},
+			},
+		}, http.StatusOK, `"port_mapping_count":1`},
+		{"/api/ros/profiles/unlock", map[string]any{"name": "unified-box", "password": "box-secret-password"}, http.StatusOK, `"dst_port":"8080"`},
 		{"/api/ros/profiles", map[string]any{"name": "taken", "setup": map[string]any{}}, http.StatusOK, `"name":"taken"`},
 		{"/api/ros/profiles/rename", map[string]any{"name": "old-box", "new_name": "taken"}, http.StatusConflict, "taken"},
 		{"/api/ros/profiles/rename", map[string]any{"name": "missing", "new_name": "x"}, http.StatusNotFound, "missing"},
