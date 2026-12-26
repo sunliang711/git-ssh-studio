@@ -353,3 +353,58 @@ func TestInspectConfigFile(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowedSignersResolvedFromIncludedFileAndExternalPath(t *testing.T) {
+	p, r, ed := setupTestGitEnv(t)
+	extDir := t.TempDir()
+	sharedCfg := filepath.Join(extDir, "common.gitconfig")
+	extSigners := filepath.Join(extDir, "allowed_signers")
+
+	_, err := ed.ApplyBatch(BatchRequest{
+		AllowExternalPaths: true,
+		IncludeOrder:       &IncludeOrderRequest{BeforeMain: []string{sharedCfg}},
+		Configs: []UpdateConfigRequest{
+			{
+				TargetFile: p.GitConfig,
+				Ops: []ConfigOp{{
+					Action:     "delete",
+					Section:    "gpg",
+					Subsection: "ssh",
+					Key:        "allowedSignersFile",
+				}},
+			},
+			{
+				TargetFile: sharedCfg,
+				Ops: []ConfigOp{{
+					Action:     "set",
+					Section:    "gpg",
+					Subsection: "ssh",
+					Key:        "allowedSignersFile",
+					Value:      extSigners,
+				}},
+			},
+		},
+		AllowedSigners: &AllowedSignersRequest{
+			FilePath: extSigners,
+			Entries: []AllowedSigner{{
+				Principal: "user@example.com",
+				KeyType:   "ssh-ed25519",
+				PublicKey: "AAAAC3NzaC1lZDI1NTE5AAAAITestAllowed",
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov, err := r.Overview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ov.Signing.AllowedSignersFile != extSigners {
+		t.Fatalf("expected resolved allowedSignersFile %q, got %q", extSigners, ov.Signing.AllowedSignersFile)
+	}
+	if len(ov.AllowedSigners) != 1 || ov.AllowedSigners[0].Principal != "user@example.com" {
+		t.Fatalf("expected 1 allowed signer from external file, got %+v", ov.AllowedSigners)
+	}
+}

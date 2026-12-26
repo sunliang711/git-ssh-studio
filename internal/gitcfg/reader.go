@@ -37,7 +37,10 @@ func (r *Reader) Overview() (*Overview, error) {
 		},
 	}
 
-	allowedFile := firstVal(globalVals["gpg.ssh.allowedSignersFile"])
+	allowedFile := r.effectiveGlobalValue("gpg.ssh.allowedSignersFile")
+	if allowedFile == "" {
+		allowedFile = firstVal(globalVals["gpg.ssh.allowedSignersFile"])
+	}
 	if allowedFile == "" {
 		allowedFile = firstVal(globalVals["gpg.ssh.allowedsignersfile"])
 	}
@@ -237,6 +240,14 @@ func (r *Reader) ReadConfigFile(path string) ConfigFileSnapshot {
 		snap.Entries = append(snap.Entries, entry)
 	}
 	return snap
+}
+
+func (r *Reader) effectiveGlobalValue(key string) string {
+	out, err := r.gitCmd("", "config", "--file", r.Paths.GitConfig, "--includes", "--get", key).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func (r *Reader) readIncludeRules() []IncludeRule {

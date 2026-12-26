@@ -161,8 +161,15 @@ export function collectPending(
   }
 
   if (drafts.signers && !sameRows(drafts.signers.base, drafts.signers.rows)) {
+    const resolvedAllowedFile = targets
+      .filter((t) => t.rules.length === 0)
+      .map((t) =>
+        mergeSigning(parseSigning(t.entries), drafts.files[t.path]?.signing).allowedFile.trim(),
+      )
+      .filter(Boolean)
+      .at(-1);
     payload.allowed_signers = {
-      file_path: drafts.files[globalPath]?.signing?.allowedFile?.trim() || undefined,
+      file_path: resolvedAllowedFile || undefined,
       entries: toSignerEntries(drafts.signers.rows),
     };
     record(null, 'allowed_signers', 1, signersIssue(drafts.signers.rows));

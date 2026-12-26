@@ -97,9 +97,17 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
     targets[0];
   const effectiveDefaultTarget = filteredTarget ?? defaultStackTarget;
 
+  const selectableTargets = useMemo(
+    () =>
+      filteredTarget && filteredTarget.rules.length > 0
+        ? [filteredTarget, ...stackTargets]
+        : stackTargets,
+    [filteredTarget, stackTargets],
+  );
+
   const ctx: UnifiedCardContext = useMemo(
     () => ({
-      allTargets: targets,
+      allTargets: selectableTargets,
       scopeTargets,
       stackIndexMap,
       defaultTarget: effectiveDefaultTarget,
@@ -107,7 +115,7 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
       controller,
       changes,
     }),
-    [targets, scopeTargets, stackIndexMap, effectiveDefaultTarget, drafts, controller, changes],
+    [selectableTargets, scopeTargets, stackIndexMap, effectiveDefaultTarget, drafts, controller, changes],
   );
 
   useEffect(() => {
@@ -144,7 +152,7 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
   };
 
   const searching = query.trim() !== '';
-  const allowGlobalOnly = !filteredTarget || filteredTarget.isGlobal;
+  const allowGlobalOnly = !filteredTarget || filteredTarget.rules.length === 0;
   const cards = GIT_CATEGORIES.filter((c) => searching || c.id === category)
     .flatMap((c) => c.modules)
     .filter((id) => id !== 'includes')

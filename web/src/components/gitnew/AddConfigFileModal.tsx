@@ -317,7 +317,7 @@ export const AddConfigFileModal: React.FC<AddConfigFileModalProps> = ({
 interface DirBrowserModalProps {
   initialDir: string;
   includeFiles?: boolean;
-  fileRole?: 'include' | 'identity';
+  fileRole?: 'include' | 'identity' | 'any';
   onSelect: (dirDisplayPath: string) => void;
   onSelectFile?: (fileDisplayPath: string) => void;
   onClose: () => void;
@@ -335,7 +335,7 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showHidden, setShowHidden] = useState(true);
-  const [onlyGitConfig, setOnlyGitConfig] = useState(true);
+  const [onlyGitConfig, setOnlyGitConfig] = useState(fileRole !== 'any');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -369,7 +369,13 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({
   };
 
   const allFiles = data?.files || [];
-  const files = onlyGitConfig ? allFiles.filter((f) => isGitConfigFilename(f.name)) : allFiles;
+  const files = onlyGitConfig
+    ? allFiles.filter((f) => {
+        if (!isGitConfigFilename(f.name)) return false;
+        if (fileRole === 'include' && isIdentityGitConfig(f.name)) return false;
+        return true;
+      })
+    : allFiles;
 
   return (
     <Modal onClose={onClose} zIndex="z-50">
@@ -445,14 +451,16 @@ export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({
               />
               显示隐藏目录
             </label>
-            {includeFiles && (
+            {includeFiles && fileRole !== 'any' && (
               <label className="inline-flex items-center gap-1.5">
                 <input
                   type="checkbox"
                   checked={onlyGitConfig}
                   onChange={(e) => setOnlyGitConfig(e.target.checked)}
                 />
-                仅显示 .gitconfig 文件
+                {fileRole === 'include'
+                  ? '仅显示普通 .gitconfig（隐藏身份文件与其他文件）'
+                  : '仅显示 .gitconfig 文件'}
               </label>
             )}
           </div>

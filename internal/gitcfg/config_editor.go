@@ -92,7 +92,16 @@ func (e *Editor) resolveWritableGitConfigWithOpts(rawTarget string, allowExterna
 	if rawTarget == "" {
 		return e.Paths.GitConfig, 0o600, nil
 	}
-	expanded := e.Paths.ExpandHome(rawTarget)
+	return e.resolveWritablePathWithOpts(rawTarget, 0o644, allowExternal, true)
+}
+
+func (e *Editor) resolveWritablePathWithOpts(
+	rawTarget string,
+	defaultMode os.FileMode,
+	allowExternal bool,
+	gitConfigMode bool,
+) (string, os.FileMode, error) {
+	expanded := e.Paths.ExpandHome(strings.TrimSpace(rawTarget))
 	if !filepath.IsAbs(expanded) {
 		expanded = filepath.Join(filepath.Dir(e.Paths.GitConfig), expanded)
 	}
@@ -105,7 +114,7 @@ func (e *Editor) resolveWritableGitConfigWithOpts(rawTarget string, allowExterna
 		return "", 0, fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(clean))
 	}
 	if info, err := os.Stat(clean); err == nil && info.IsDir() {
-		return "", 0, fmt.Errorf("目标路径是目录，请指定配置文件名: %s", e.Paths.CollapseHome(clean))
+		return "", 0, fmt.Errorf("目标路径是目录，请指定具体文件名: %s", e.Paths.CollapseHome(clean))
 	}
 	relSSH, err := filepath.Rel(e.Paths.SSHDir, clean)
 	if err == nil && relSSH != ".." && !strings.HasPrefix(relSSH, ".."+string(filepath.Separator)) {
@@ -115,13 +124,16 @@ func (e *Editor) resolveWritableGitConfigWithOpts(rawTarget string, allowExterna
 	inHome := err == nil && relHome != ".." && !strings.HasPrefix(relHome, ".."+string(filepath.Separator))
 	if !inHome {
 		if !allowExternal {
-			return "", 0, fmt.Errorf("只允许编辑用户主目录下的 Git 配置文件: %s", clean)
+			if gitConfigMode {
+				return "", 0, fmt.Errorf("只允许编辑用户主目录下的 Git 配置文件: %s", clean)
+			}
+			return "", 0, fmt.Errorf("路径必须在用户主目录下: %s", clean)
 		}
 		if isSystemProtectedPath(clean) {
 			return "", 0, fmt.Errorf("禁止修改系统目录下的文件: %s", clean)
 		}
 	}
-	return clean, 0o644, nil
+	return clean, defaultMode, nil
 }
 
 func isSystemProtectedPath(clean string) bool {

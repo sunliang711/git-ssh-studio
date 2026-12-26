@@ -1,7 +1,7 @@
 import React from 'react';
 import type { GitOverview } from '../../types/api';
-import { AllowedSignersCard } from '../git/AllowedSignersCard';
 import { getModuleDef, type GitModuleId } from '../git/catalog';
+import { UnifiedAllowedSignersCard } from './UnifiedAllowedSignersCard';
 import { type UnifiedCardContext } from './UnifiedFieldList';
 import { UnifiedFieldsCard } from './UnifiedFieldList';
 import {
@@ -28,7 +28,7 @@ export const UnifiedModuleCard: React.FC<UnifiedModuleCardProps> = ({
   onlyFields,
 }) => {
   const module = getModuleDef(id);
-  const { drafts, controller, changes } = ctx;
+  const { drafts } = ctx;
 
   switch (id) {
     case 'identity':
@@ -58,15 +58,7 @@ export const UnifiedModuleCard: React.FC<UnifiedModuleCardProps> = ({
         />
       );
     case 'allowed_signers':
-      return (
-        <AllowedSignersCard
-          module={module}
-          git={git}
-          pending={changes.find((c) => c.module === 'allowed_signers')}
-          draft={drafts.signers}
-          onChange={(signers) => controller.updateShared({ signers })}
-        />
-      );
+      return <UnifiedAllowedSignersCard module={module} git={git} ctx={ctx} />;
     case 'includes':
       return null;
   }

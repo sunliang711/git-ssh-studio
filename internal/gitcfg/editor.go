@@ -313,14 +313,11 @@ func (w *workset) updateAllowedSigners(req AllowedSignersRequest) error {
 	}
 	target := strings.TrimSpace(req.FilePath)
 	if target != "" {
-		target = filepath.Clean(e.Paths.ExpandHome(target))
-		if e.Paths.IsSensitivePath(target) {
-			return fmt.Errorf("禁止修改敏感路径: %s", e.Paths.CollapseHome(target))
+		resolved, _, pathErr := e.resolveWritablePathWithOpts(target, 0o644, w.allowExternal, false)
+		if pathErr != nil {
+			return pathErr
 		}
-		relHome, err := filepath.Rel(e.Paths.HomeDir, target)
-		if err != nil || relHome == ".." || strings.HasPrefix(relHome, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("allowed_signers 路径必须在用户主目录下: %s", target)
-		}
+		target = resolved
 	} else {
 		target = ov.Signing.AllowedSignersFile
 		if target == "" {
