@@ -75,12 +75,13 @@ type SigningStatus struct {
 
 // IncludeIfRule describes an [includeIf "..."] entry and the target profile file it loads.
 type IncludeIfRule struct {
-	Condition string             `json:"condition"`
-	RawPath   string             `json:"raw_path"`
-	Path      string             `json:"path"`
-	Exists    bool               `json:"exists"`
-	Identity  UserIdentity       `json:"identity"`
-	Config    ConfigFileSnapshot `json:"config"`
+	Condition  string             `json:"condition"`
+	RawPath    string             `json:"raw_path"`
+	Path       string             `json:"path"`
+	SourceFile string             `json:"source_file,omitempty"`
+	Exists     bool               `json:"exists"`
+	Identity   UserIdentity       `json:"identity"`
+	Config     ConfigFileSnapshot `json:"config"`
 }
 
 // AllowedSigner represents one principal-to-key mapping in allowed_signers.

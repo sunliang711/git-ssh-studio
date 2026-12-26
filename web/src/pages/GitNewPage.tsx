@@ -26,6 +26,7 @@ import { ConfigFileStackBar } from '../components/gitnew/ConfigFileStackBar';
 import { type UnifiedCardContext } from '../components/gitnew/UnifiedFieldList';
 import { UnifiedModuleCard } from '../components/gitnew/UnifiedModuleCard';
 import {
+  buildFileChoices,
   getScopeTargets,
   resolveFieldAcrossScope,
   resolveSigningAcrossScope,
@@ -148,6 +149,11 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
     .filter((card) => card.match !== null);
   const isIdentityTab = !searching && category === 'identity';
 
+  const ruleFileChoices = useMemo(
+    () => buildFileChoices(stackTargets, stackIndexMap),
+    [stackTargets, stackIndexMap],
+  );
+
   const signingState = useMemo(
     () => resolveSigningAcrossScope(scopeTargets, drafts, effectiveDefaultTarget),
     [scopeTargets, drafts, effectiveDefaultTarget],
@@ -213,6 +219,9 @@ const GitNewSettings: React.FC<GitNewPageProps & { git: GitOverview }> = ({
                   jump('signing', path);
                 }}
                 rulesOnly
+                ruleFileChoices={ruleFileChoices}
+                defaultSourceFile={effectiveDefaultTarget.path}
+                stackTargets={stackTargets}
               />
             </div>
 

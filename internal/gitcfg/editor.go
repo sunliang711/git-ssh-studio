@@ -45,13 +45,15 @@ type SwitchSigningRequest struct {
 
 // IncludeIfRequest creates or updates an [includeIf] rule and its target file.
 type IncludeIfRequest struct {
-	OriginalCondition string `json:"original_condition,omitempty"`
-	Condition         string `json:"condition"`
-	RawPath           string `json:"raw_path"`
-	Name              string `json:"name,omitempty"`
-	Email             string `json:"email,omitempty"`
-	SigningKey        string `json:"signing_key,omitempty"`
-	DryRun            bool   `json:"dry_run"`
+	OriginalCondition  string `json:"original_condition,omitempty"`
+	OriginalSourceFile string `json:"original_source_file,omitempty"`
+	Condition          string `json:"condition"`
+	RawPath            string `json:"raw_path"`
+	SourceFile         string `json:"source_file,omitempty"`
+	Name               string `json:"name,omitempty"`
+	Email              string `json:"email,omitempty"`
+	SigningKey         string `json:"signing_key,omitempty"`
+	DryRun             bool   `json:"dry_run"`
 }
 
 // AllowedSignersRequest replaces the managed entries of allowed_signers.
@@ -213,24 +215,46 @@ func (w *workset) upsertIncludeIf(req IncludeIfRequest) error {
 		return errors.New("条件 (condition) 和目标路径 (path) 不能为空")
 	}
 
-	mainCfg, _, err := w.openGitConfig("")
+	sourceCfg, sourcePath, err := w.openGitConfig(req.SourceFile)
 	if err != nil {
 		return err
 	}
-	updatedMain := mainCfg.content
-	newSection := fmt.Sprintf(`includeIf "%s"`, cond)
-	if req.OriginalCondition != "" && req.OriginalCondition != cond {
-		oldSection := fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition)
-		if hasIniSection(updatedMain, newSection) {
-			updatedMain = removeIniSection(updatedMain, oldSection)
-		} else {
-			updatedMain = renameIniSection(updatedMain, oldSection, newSection)
+
+	movedSource := false
+	if req.OriginalCondition != "" && strings.TrimSpace(req.OriginalSourceFile) != "" {
+		origPath, _, pathErr := w.editor.resolveWritableGitConfigWithOpts(req.OriginalSourceFile, w.allowExternal)
+		if pathErr != nil {
+			return pathErr
+		}
+		if origPath != sourcePath {
+			movedSource = true
+			origCfg, _, openErr := w.openGitConfig(origPath)
+			if openErr != nil {
+				return openErr
+			}
+			origCfg.content = removeIniSection(origCfg.content, fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition))
 		}
 	}
-	mainCfg.content = upsertIniKey(updatedMain, newSection, "path", rawPath)
 
+	updatedSource := sourceCfg.content
+	newSection := fmt.Sprintf(`includeIf "%s"`, cond)
+	if !movedSource && req.OriginalCondition != "" && req.OriginalCondition != cond {
+		oldSection := fmt.Sprintf(`includeIf "%s"`, req.OriginalCondition)
+		if hasIniSection(updatedSource, newSection) {
+			updatedSource = removeIniSection(updatedSource, oldSection)
+		} else {
+			updatedSource = renameIniSection(updatedSource, oldSection, newSection)
+		}
+	}
+	sourceCfg.content = upsertIniKey(updatedSource, newSection, "path", formatGitConfigValue(rawPath))
+
+	targetRaw := rawPath
+	expanded := w.editor.Paths.ExpandHome(rawPath)
+	if !filepath.IsAbs(expanded) {
+		targetRaw = filepath.Join(filepath.Dir(sourcePath), expanded)
+	}
 	// Opening the target also creates it on commit when it does not exist yet.
-	target, _, err := w.openGitConfig(rawPath)
+	target, _, err := w.openGitConfig(targetRaw)
 	if err != nil {
 		return err
 	}
@@ -253,22 +277,22 @@ func (w *workset) upsertIncludeIf(req IncludeIfRequest) error {
 // DeleteIncludeIf removes an [includeIf] section from ~/.gitconfig without deleting external target files.
 func (e *Editor) DeleteIncludeIf(condition string, dryRun bool) (*EditPreviewResponse, error) {
 	w := e.newWorkset()
-	if err := w.deleteIncludeIf(condition); err != nil {
+	if err := w.deleteIncludeIfFrom("", condition); err != nil {
 		return nil, err
 	}
 	return w.commit("删除 Git includeIf 规则: "+strings.TrimSpace(condition), dryRun)
 }
 
-func (w *workset) deleteIncludeIf(condition string) error {
+func (w *workset) deleteIncludeIfFrom(sourceFile, condition string) error {
 	condition = strings.TrimSpace(condition)
 	if condition == "" {
 		return errors.New("condition 不能为空")
 	}
-	mainCfg, _, err := w.openGitConfig("")
+	srcCfg, _, err := w.openGitConfig(sourceFile)
 	if err != nil {
 		return err
 	}
-	mainCfg.content = removeIniSection(mainCfg.content, fmt.Sprintf(`includeIf "%s"`, condition))
+	srcCfg.content = removeIniSection(srcCfg.content, fmt.Sprintf(`includeIf "%s"`, condition))
 	return nil
 }
 

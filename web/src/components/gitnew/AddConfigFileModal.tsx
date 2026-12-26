@@ -225,7 +225,7 @@ interface DirBrowserModalProps {
   onClose: () => void;
 }
 
-const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, onSelect, onClose }) => {
+export const DirBrowserModal: React.FC<DirBrowserModalProps> = ({ initialDir, onSelect, onClose }) => {
   const [data, setData] = useState<FSDirBrowseResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

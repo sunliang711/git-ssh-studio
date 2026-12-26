@@ -11,22 +11,29 @@ type IncludeOrderRequest struct {
 	AfterMain  []string `json:"after_main"`
 }
 
+// DeleteIncludeIfRequest deletes an [includeIf] section from a specific config file.
+type DeleteIncludeIfRequest struct {
+	Condition  string `json:"condition"`
+	SourceFile string `json:"source_file,omitempty"`
+}
+
 // BatchRequest carries every pending change of the Git page so they are previewed and saved together.
 type BatchRequest struct {
-	Summary            string                 `json:"summary,omitempty"`
-	AllowExternalPaths bool                   `json:"allow_external_paths,omitempty"`
-	IncludeOrder       *IncludeOrderRequest   `json:"include_order,omitempty"`
-	DeleteIncludeIfs   []string               `json:"delete_include_ifs,omitempty"`
-	IncludeIfs         []IncludeIfRequest     `json:"include_ifs,omitempty"`
-	Configs            []UpdateConfigRequest  `json:"configs,omitempty"`
-	Signing            []SwitchSigningRequest `json:"signing,omitempty"`
-	AllowedSigners     *AllowedSignersRequest `json:"allowed_signers,omitempty"`
-	DryRun             bool                   `json:"dry_run"`
+	Summary              string                   `json:"summary,omitempty"`
+	AllowExternalPaths   bool                     `json:"allow_external_paths,omitempty"`
+	IncludeOrder         *IncludeOrderRequest     `json:"include_order,omitempty"`
+	DeleteIncludeIfs     []string                 `json:"delete_include_ifs,omitempty"`
+	DeleteIncludeIfRules []DeleteIncludeIfRequest `json:"delete_include_if_rules,omitempty"`
+	IncludeIfs           []IncludeIfRequest       `json:"include_ifs,omitempty"`
+	Configs              []UpdateConfigRequest    `json:"configs,omitempty"`
+	Signing              []SwitchSigningRequest   `json:"signing,omitempty"`
+	AllowedSigners       *AllowedSignersRequest   `json:"allowed_signers,omitempty"`
+	DryRun               bool                     `json:"dry_run"`
 }
 
 // ApplyBatch applies all requested edits as a single preview or a single all-or-nothing write with one backup.
 func (e *Editor) ApplyBatch(req BatchRequest) (*EditPreviewResponse, error) {
-	if len(req.DeleteIncludeIfs)+len(req.IncludeIfs)+len(req.Configs)+len(req.Signing) == 0 &&
+	if len(req.DeleteIncludeIfs)+len(req.DeleteIncludeIfRules)+len(req.IncludeIfs)+len(req.Configs)+len(req.Signing) == 0 &&
 		req.AllowedSigners == nil && req.IncludeOrder == nil {
 		return nil, errors.New("没有需要保存的改动")
 	}
@@ -34,7 +41,12 @@ func (e *Editor) ApplyBatch(req BatchRequest) (*EditPreviewResponse, error) {
 	w.allowExternal = req.AllowExternalPaths
 
 	for _, cond := range req.DeleteIncludeIfs {
-		if err := w.deleteIncludeIf(cond); err != nil {
+		if err := w.deleteIncludeIfFrom("", cond); err != nil {
+			return nil, err
+		}
+	}
+	for _, del := range req.DeleteIncludeIfRules {
+		if err := w.deleteIncludeIfFrom(del.SourceFile, del.Condition); err != nil {
 			return nil, err
 		}
 	}

@@ -92,11 +92,16 @@ export function collectPending(
   const globalOps: GitConfigOp[] = [];
 
   if (drafts.rules) {
-    const { deletes, upserts } = ruleChanges(drafts.rules.base, drafts.rules.rows);
-    payload.delete_include_ifs = deletes;
+    const sourceAware = Boolean(opts?.allowExternalPaths);
+    const { deletes, deleteRules, upserts } = ruleChanges(drafts.rules.base, drafts.rules.rows, sourceAware);
+    if (sourceAware) {
+      if (deleteRules.length > 0) payload.delete_include_if_rules = deleteRules;
+    } else {
+      payload.delete_include_ifs = deletes;
+    }
     payload.include_ifs = upserts;
     // 条件不属于任何一个身份文件，单独列一项，免得默认身份被标成未保存。
-    const count = deletes.length + upserts.length;
+    const count = (sourceAware ? deleteRules.length : deletes.length) + upserts.length;
     const issue = rulesIssue(drafts.rules.rows);
     if (count > 0 || issue) {
       changes.set('rules', {

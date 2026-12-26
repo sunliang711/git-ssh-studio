@@ -236,3 +236,81 @@ func TestApplyBatchExternalPathsStillRejectsSystemAndSSH(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyBatchIncludeIfInIncludedFileAndMoveSource(t *testing.T) {
+	p, r, ed := setupTestGitEnv(t)
+	extDir := t.TempDir()
+	sharedFile := filepath.Join(extDir, "common.gitconfig")
+	identityFile := filepath.Join(extDir, "acme-identity.gitconfig")
+	cond := "hasconfig:remote.*.url:git@acme.dev:*/**"
+
+	_, err := ed.ApplyBatch(BatchRequest{
+		AllowExternalPaths: true,
+		IncludeOrder: &IncludeOrderRequest{
+			AfterMain: []string{sharedFile},
+		},
+		IncludeIfs: []IncludeIfRequest{{
+			Condition:  cond,
+			RawPath:    identityFile,
+			SourceFile: sharedFile,
+			Name:       "Acme User",
+			Email:      "dev@acme.dev",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ov, err := r.Overview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *IncludeIfRule
+	for i := range ov.IncludeIfRules {
+		if ov.IncludeIfRules[i].Condition == cond {
+			found = &ov.IncludeIfRules[i]
+			break
+		}
+	}
+	if found == nil || found.SourceFile != sharedFile || found.Identity.Email != "dev@acme.dev" {
+		t.Fatalf("expected includeIf from sharedFile, got %+v", found)
+	}
+
+	sim, err := r.Simulate("git@acme.dev:team/app.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sim.Effective.Email != "dev@acme.dev" {
+		t.Fatalf("expected nested include -> includeIf email, got %q", sim.Effective.Email)
+	}
+
+	// Move the includeIf rule from sharedFile into ~/.gitconfig.
+	if _, err := ed.ApplyBatch(BatchRequest{
+		AllowExternalPaths: true,
+		IncludeIfs: []IncludeIfRequest{{
+			OriginalCondition:  cond,
+			OriginalSourceFile: sharedFile,
+			Condition:          cond,
+			RawPath:            identityFile,
+			SourceFile:         p.GitConfig,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, sharedFile); strings.Contains(got, cond) {
+		t.Fatalf("includeIf rule should have been removed from sharedFile:\n%s", got)
+	}
+	if got := readFile(t, p.GitConfig); !strings.Contains(got, cond) {
+		t.Fatalf("includeIf rule should have been moved into ~/.gitconfig:\n%s", got)
+	}
+
+	// Delete from ~/.gitconfig via DeleteIncludeIfRules.
+	if _, err := ed.ApplyBatch(BatchRequest{
+		DeleteIncludeIfRules: []DeleteIncludeIfRequest{{Condition: cond, SourceFile: p.GitConfig}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, p.GitConfig); strings.Contains(got, cond) {
+		t.Fatalf("includeIf rule should have been deleted:\n%s", got)
+	}
+}

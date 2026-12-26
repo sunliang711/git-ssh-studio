@@ -31,7 +31,7 @@ export function resolvePath(raw: string, home: string): string {
 }
 
 export const currentRules = (git: GitOverview, drafts: GitDrafts): RuleRow[] =>
-  drafts.rules?.rows ?? parseRules(git.include_if_rules);
+  drafts.rules?.rows ?? parseRules(git.include_if_rules, git.global_config.path);
 
 export const currentIncludes = (git: GitOverview, drafts: GitDrafts): DirRow[] =>
   drafts.includes?.rows ?? includeModel.parse(git.global_config.entries);

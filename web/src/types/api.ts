@@ -100,7 +100,14 @@ export interface GitBatchPayload {
   allow_external_paths?: boolean;
   include_order?: { before_main: string[]; after_main: string[] };
   delete_include_ifs?: string[];
-  include_ifs?: { original_condition?: string; condition: string; raw_path: string }[];
+  delete_include_if_rules?: { condition: string; source_file?: string }[];
+  include_ifs?: {
+    original_condition?: string;
+    original_source_file?: string;
+    condition: string;
+    raw_path: string;
+    source_file?: string;
+  }[];
   configs: { target_file?: string; ops: GitConfigOp[] }[];
   signing: GitSigningRequest[];
   allowed_signers?: {
@@ -122,6 +129,7 @@ export interface GitIncludeIfRule {
   condition: string;
   raw_path: string;
   path: string;
+  source_file?: string;
   exists: boolean;
   identity: UserIdentity;
   config: GitConfigFileSnapshot;

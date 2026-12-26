@@ -5,8 +5,12 @@ export interface RuleRow {
   id: string;
   /** 已保存规则的原条件；新增的为 null。 */
   original: string | null;
+  /** 已保存规则原先写在哪个配置文件里；新增时为 null。 */
+  originalSourceFile?: string | null;
   condition: string;
   path: string;
+  /** 这条 [includeIf] 规则本身保存在哪个配置文件中（默认 ~/.gitconfig）。 */
+  sourceFile?: string;
 }
 
 export type ConditionKind = 'dir' | 'remote' | 'branch' | 'raw';
@@ -17,8 +21,15 @@ const PREFIXES: Record<Exclude<ConditionKind, 'raw'>, string> = {
   branch: 'onbranch:',
 };
 
-export const parseRules = (rules: GitIncludeIfRule[]): RuleRow[] =>
-  rules.map((r, i) => ({ id: `rule-${i}`, original: r.condition, condition: r.condition, path: r.raw_path }));
+export const parseRules = (rules: GitIncludeIfRule[], defaultSourceFile?: string): RuleRow[] =>
+  rules.map((r, i) => ({
+    id: `rule-${i}`,
+    original: r.condition,
+    originalSourceFile: r.source_file || defaultSourceFile,
+    condition: r.condition,
+    path: r.raw_path,
+    sourceFile: r.source_file || defaultSourceFile,
+  }));
 
 export function splitCondition(condition: string): { kind: ConditionKind; value: string } {
   for (const kind of ['dir', 'remote', 'branch'] as const) {
@@ -50,33 +61,94 @@ export function fixedCondition(condition: string): string | null {
     : null;
 }
 
-export function suggestRulePath(kind: ConditionKind, value: string): string {
-  const words = value.split(/[^A-Za-z0-9_-]+/).filter(Boolean);
-  const name = kind === 'raw' ? undefined : words[words.length - 1];
-  return `~/.gitconfig-${(name || 'custom').toLowerCase()}`;
+const DOMAIN_TLDS = new Set(['com', 'org', 'net', 'io', 'dev', 'cn', 'app', 'co', 'ai', 'me']);
+
+export function suggestRulePath(kind: ConditionKind, value: string, dirPrefix = '~'): string {
+  const base = dirPrefix.replace(/\/$/, '') || '~';
+  const slugify = (name?: string) => {
+    const clean = (name || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '');
+    return clean || 'custom';
+  };
+
+  if (kind === 'raw') return `${base}/.gitconfig-custom`;
+
+  if (kind === 'dir') {
+    const cleaned = value.trim().replace(/[/*]+$/g, '');
+    const parts = cleaned.split('/').filter((p) => p && p !== '~' && p !== '.');
+    return `${base}/.gitconfig-${slugify(parts.at(-1))}`;
+  }
+
+  if (kind === 'branch') {
+    const cleaned = value.trim().replace(/[*]+/g, '');
+    const parts = cleaned.split('/').filter(Boolean);
+    return `${base}/.gitconfig-${slugify(parts[0])}`;
+  }
+
+  // remote URL: 去掉协议、通配符和常见后缀，优先取组织名，其次取域名主体（避免出现 -com）。
+  const stripped = value
+    .trim()
+    .replace(/^[a-z]+:\/\//i, '')
+    .replace(/^git@/i, '')
+    .replace(/(\/\*\*|\/\*|:\*\*|:\*|\.git)+$/gi, '');
+  const segments = stripped.split(/[/:]+/).filter((s) => s && !s.includes('*'));
+  if (segments.length >= 2) {
+    return `${base}/.gitconfig-${slugify(segments.at(-1))}`;
+  }
+  if (segments.length === 1) {
+    const hostParts = segments[0].split('.').filter(Boolean);
+    while (hostParts.length > 1 && DOMAIN_TLDS.has(hostParts[hostParts.length - 1].toLowerCase())) {
+      hostParts.pop();
+    }
+    return `${base}/.gitconfig-${slugify(hostParts.at(-1))}`;
+  }
+  return `${base}/.gitconfig-custom`;
 }
 
 export interface RuleChanges {
   deletes: string[];
-  upserts: { original_condition?: string; condition: string; raw_path: string }[];
+  deleteRules: { condition: string; source_file?: string }[];
+  upserts: {
+    original_condition?: string;
+    original_source_file?: string;
+    condition: string;
+    raw_path: string;
+    source_file?: string;
+  }[];
 }
 
-export function ruleChanges(base: RuleRow[], rows: RuleRow[]): RuleChanges {
+export function ruleChanges(base: RuleRow[], rows: RuleRow[], sourceAware = false): RuleChanges {
   const remaining = new Set(rows.map((r) => r.id));
   const before = new Map(base.map((r) => [r.id, r]));
-  // 后端按条件删除，条件相同的规则会一起删掉，所以同条件里保留下来的要重新写入。
-  const deletes = new Set(base.filter((r) => !remaining.has(r.id)).map((r) => r.original!));
+  const removedRows = base.filter((r) => !remaining.has(r.id));
+  const deletes = new Set(removedRows.map((r) => r.original!));
+  const deletedKeys = new Set(
+    removedRows.map((r) => `${r.originalSourceFile || ''}::${r.original!}`),
+  );
+
   return {
     deletes: Array.from(deletes),
+    deleteRules: removedRows.map((r) => ({
+      condition: r.original!,
+      source_file: r.originalSourceFile || undefined,
+    })),
     upserts: rows
       .filter((r) => {
         const old = before.get(r.id);
-        return !old || deletes.has(r.original!) || old.condition !== r.condition || old.path !== r.path;
+        if (!old) return true;
+        const key = `${r.originalSourceFile || ''}::${r.original!}`;
+        if (sourceAware ? deletedKeys.has(key) : deletes.has(r.original!)) return true;
+        return (
+          old.condition !== r.condition ||
+          old.path !== r.path ||
+          (sourceAware && old.sourceFile !== r.sourceFile)
+        );
       })
       .map((r) => ({
         original_condition: r.original ?? undefined,
+        original_source_file: sourceAware ? r.originalSourceFile || undefined : undefined,
         condition: r.condition.trim(),
         raw_path: r.path.trim(),
+        source_file: sourceAware ? r.sourceFile || undefined : undefined,
       })),
   };
 }
@@ -85,8 +157,9 @@ export function rulesIssue(rows: RuleRow[]): string | null {
   const seen = new Set<string>();
   for (const r of rows) {
     if (!r.condition.trim() || !r.path.trim()) return '有一条身份规则没填完整';
-    if (r.original === null && seen.has(r.condition)) return `「${describeCondition(r.condition)}」已经有身份了`;
-    seen.add(r.condition);
+    const key = `${r.sourceFile || ''}::${r.condition}`;
+    if (r.original === null && seen.has(key)) return `「${describeCondition(r.condition)}」已经有身份了`;
+    seen.add(key);
   }
   return null;
 }

@@ -71,7 +71,7 @@ func (r *Reader) Overview() (*Overview, error) {
 
 	ov.GlobalConfig = r.ReadConfigFile(r.Paths.GitConfig)
 	ov.IncludeRules = r.readIncludeRules()
-	ov.IncludeIfRules = r.readIncludeIfRules()
+	ov.IncludeIfRules = r.readIncludeIfRules(ov.IncludeRules)
 	ov.AllowedSigners = r.readAllowedSigners(allowedFile)
 	ov.CredentialHelpers = r.readCredentialHelpers()
 	ov.LocalPubKeys = r.readLocalPubKeys()
@@ -262,9 +262,13 @@ func (r *Reader) readIncludeRules() []IncludeRule {
 }
 
 func (r *Reader) resolveConfigPath(rawPath string) string {
+	return r.resolveConfigPathFrom(r.Paths.GitConfig, rawPath)
+}
+
+func (r *Reader) resolveConfigPathFrom(baseFile, rawPath string) string {
 	resolved := r.Paths.ExpandHome(rawPath)
 	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(filepath.Dir(r.Paths.GitConfig), resolved)
+		resolved = filepath.Join(filepath.Dir(baseFile), resolved)
 	}
 	return filepath.Clean(resolved)
 }
@@ -289,54 +293,73 @@ func (r *Reader) readGitFileAll(path string) map[string][]string {
 	return result
 }
 
-func (r *Reader) readIncludeIfRules() []IncludeIfRule {
-	raw, err := os.ReadFile(r.Paths.GitConfig)
-	if err != nil {
-		return []IncludeIfRule{}
+func (r *Reader) readIncludeIfRules(includes []IncludeRule) []IncludeIfRule {
+	sources := make([]string, 0, 1+len(includes))
+	seen := make(map[string]bool)
+	addSource := func(p string) {
+		clean := filepath.Clean(p)
+		if !seen[clean] {
+			seen[clean] = true
+			sources = append(sources, clean)
+		}
 	}
+	addSource(r.Paths.GitConfig)
+	for _, inc := range includes {
+		if inc.Exists {
+			addSource(inc.Path)
+		}
+	}
+
 	rules := []IncludeIfRule{}
-	var currentCond string
-	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+	for _, src := range sources {
+		raw, err := os.ReadFile(src)
+		if err != nil {
 			continue
 		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			currentCond = ""
-			inner := strings.TrimSpace(line[1 : len(line)-1])
-			lower := strings.ToLower(inner)
-			if strings.HasPrefix(lower, "includeif ") {
-				cond := strings.TrimSpace(inner[len("includeif "):])
-				cond = strings.Trim(cond, `"`)
-				currentCond = cond
+		var currentCond string
+		scanner := bufio.NewScanner(strings.NewReader(string(raw)))
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+				continue
 			}
-			continue
-		}
-		if currentCond == "" {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(k), "path") {
-			rawPath := strings.TrimSpace(v)
-			rawPath = strings.Trim(rawPath, `"`)
-			resolved := r.resolveConfigPath(rawPath)
-			vals := r.readGitFileAll(resolved)
-			rules = append(rules, IncludeIfRule{
-				Condition: currentCond,
-				RawPath:   rawPath,
-				Path:      resolved,
-				Exists:    fileExists(resolved),
-				Identity: UserIdentity{
-					Name:       firstVal(vals["user.name"]),
-					Email:      firstVal(vals["user.email"]),
-					SigningKey: firstVal(vals["user.signingkey"]),
-				},
-				Config: r.ReadConfigFile(resolved),
-			})
+			if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+				currentCond = ""
+				inner := strings.TrimSpace(line[1 : len(line)-1])
+				lower := strings.ToLower(inner)
+				if strings.HasPrefix(lower, "includeif ") {
+					cond := strings.TrimSpace(inner[len("includeif "):])
+					cond = strings.Trim(cond, `"`)
+					currentCond = cond
+				}
+				continue
+			}
+			if currentCond == "" {
+				continue
+			}
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(k), "path") {
+				rawPath := strings.TrimSpace(v)
+				rawPath = strings.Trim(rawPath, `"`)
+				resolved := r.resolveConfigPathFrom(src, rawPath)
+				vals := r.readGitFileAll(resolved)
+				rules = append(rules, IncludeIfRule{
+					Condition:  currentCond,
+					RawPath:    rawPath,
+					Path:       resolved,
+					SourceFile: src,
+					Exists:     fileExists(resolved),
+					Identity: UserIdentity{
+						Name:       firstVal(vals["user.name"]),
+						Email:      firstVal(vals["user.email"]),
+						SigningKey: firstVal(vals["user.signingkey"]),
+					},
+					Config: r.ReadConfigFile(resolved),
+				})
+			}
 		}
 	}
 	return rules
