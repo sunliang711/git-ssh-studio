@@ -16,6 +16,12 @@ import { SetupWizardSummaryStep } from './SetupWizardSummaryStep';
 interface SetupWizardPanelProps {
   cfg: ROSSetupConfig;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
+  includePortMapping: boolean;
+  onToggleIncludePortMapping: (include: boolean) => void;
+  pmSelectedCount: number;
+  pmTotalCount: number;
+  pmBlockersCount: number;
+  onGoToPortMapping: () => void;
   result: ROSSetupResult | null;
   resultStale: boolean;
   generating: boolean;
@@ -23,8 +29,6 @@ interface SetupWizardPanelProps {
   onCopy: (text: string, label: string) => void;
   onDownload: (filename: string, content: string) => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
-  headerAction?: React.ReactNode;
-  leftExtra?: React.ReactNode;
 }
 
 const STEPS = [
@@ -40,6 +44,12 @@ const ALL_STEPS = STEPS.map((_, id) => id);
 export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   cfg,
   onChange,
+  includePortMapping,
+  onToggleIncludePortMapping,
+  pmSelectedCount,
+  pmTotalCount,
+  pmBlockersCount,
+  onGoToPortMapping,
   result,
   resultStale,
   generating,
@@ -47,8 +57,6 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
   onCopy,
   onDownload,
   onNotify,
-  headerAction,
-  leftExtra,
 }) => {
   const [step, setStep] = useSessionState('ros.setup.step', 0);
   const [reviewed, setReviewed] = useSessionState<number[]>('ros.setup.reviewed', []);
@@ -100,6 +108,12 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
       showIssue(issues[0]);
       return;
     }
+    if (includePortMapping && pmSelectedCount > 0 && pmBlockersCount > 0) {
+      markReviewed(ALL_STEPS);
+      setStep(SETUP_STEP.summary);
+      onNotify('error', `已勾选的端口映射还有 ${pmBlockersCount} 处未填完，请补全后再生成`);
+      return;
+    }
     markReviewed(ALL_STEPS);
     setStep(SETUP_STEP.summary);
     if (await onGenerate()) setOutputSeq((n) => n + 1);
@@ -121,7 +135,6 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
         <SetupStepper
           current={step}
           onSelect={goTo}
-          action={headerAction}
           steps={STEPS.map((item, id) => ({
             id,
             label: item.label,
@@ -133,7 +146,6 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
                 : reviewed.includes(id),
           }))}
         />
-        {leftExtra}
       </div>
 
       {/* 右列：当前步骤表单 + 生成结果 */}
@@ -175,8 +187,13 @@ export const SetupWizardPanel: React.FC<SetupWizardPanelProps> = ({
               <SetupWizardSummaryStep
                 cfg={cfg}
                 issues={issues}
+                includePortMapping={includePortMapping}
+                onToggleIncludePortMapping={onToggleIncludePortMapping}
+                pmSelectedCount={pmSelectedCount}
+                pmTotalCount={pmTotalCount}
+                pmBlockersCount={pmBlockersCount}
+                onGoToPortMapping={onGoToPortMapping}
                 onChange={onChange}
-                onDownload={onDownload}
                 onEditStep={goTo}
                 onShowIssue={showIssue}
               />

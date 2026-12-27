@@ -1,22 +1,19 @@
-import React, { useState } from 'react';
-import { ChevronDown, FileCog } from 'lucide-react';
+import React from 'react';
 import type { ROSSetupConfig, ROSSetupResult } from '../../types/api';
-import { PillTabs, SurfaceButton } from '../ui/primitives';
+import { PillTabs } from '../ui/primitives';
 import { useSessionState } from '../useSessionState';
-import { SetupConfImportCard } from './SetupConfImportCard';
 import { SetupSnippetPanel } from './SetupSnippetPanel';
 import { SetupWizardPanel } from './SetupWizardPanel';
 
 interface RosSetupWorkspaceProps {
   cfg: ROSSetupConfig;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
-  template?: string;
-  importing: boolean;
-  importedPath?: string;
-  defaultDisplayPath?: string;
-  onImport: (confPath: string) => void;
-  onSaveToConf: (redactSecrets: boolean, targetPath?: string) => void;
-  onDownloadTemplate: () => void;
+  includePortMapping: boolean;
+  onToggleIncludePortMapping: (include: boolean) => void;
+  pmSelectedCount: number;
+  pmTotalCount: number;
+  pmBlockersCount: number;
+  onGoToPortMapping: () => void;
   setupResult: ROSSetupResult | null;
   resultStale: boolean;
   generatingSetup: boolean;
@@ -34,13 +31,12 @@ const MODES = [
 export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
   cfg,
   onChange,
-  template,
-  importing,
-  importedPath,
-  defaultDisplayPath,
-  onImport,
-  onSaveToConf,
-  onDownloadTemplate,
+  includePortMapping,
+  onToggleIncludePortMapping,
+  pmSelectedCount,
+  pmTotalCount,
+  pmBlockersCount,
+  onGoToPortMapping,
   setupResult,
   resultStale,
   generatingSetup,
@@ -52,34 +48,6 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
   const [mode, setMode] = useSessionState<'wizard' | 'snippet'>('ros.setup.mode', 'wizard', {
     persist: true,
   });
-  const [confOpen, setConfOpen] = useState(false);
-
-  const confAction = (
-    <SurfaceButton
-      aria-expanded={confOpen}
-      onClick={() => setConfOpen((v) => !v)}
-      title={importedPath ? `已导入 ${importedPath}` : '从 .conf 文件导入参数，或把参数写回文件'}
-      className="h-7! px-3! text-[12px]!"
-    >
-      <FileCog className="h-3.5 w-3.5" />
-      导入 / 导出 .conf
-      <ChevronDown className={`h-3 w-3 transition-transform ${confOpen ? 'rotate-180' : ''}`} />
-    </SurfaceButton>
-  );
-
-  const confDrawer = confOpen ? (
-    <div className="gs-card p-4">
-      <SetupConfImportCard
-        template={template}
-        importing={importing}
-        importedPath={importedPath}
-        defaultDisplayPath={defaultDisplayPath}
-        onImport={onImport}
-        onSaveToConf={onSaveToConf}
-        onDownloadTemplate={onDownloadTemplate}
-      />
-    </div>
-  ) : null;
 
   return (
     <div className="space-y-4">
@@ -90,15 +58,18 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
           onChange={setMode}
           options={MODES.map((m) => ({ id: m.id, label: m.label }))}
         />
-        {mode === 'snippet' && confAction}
       </div>
-
-      {mode === 'snippet' && confDrawer}
 
       {mode === 'wizard' ? (
         <SetupWizardPanel
           cfg={cfg}
           onChange={onChange}
+          includePortMapping={includePortMapping}
+          onToggleIncludePortMapping={onToggleIncludePortMapping}
+          pmSelectedCount={pmSelectedCount}
+          pmTotalCount={pmTotalCount}
+          pmBlockersCount={pmBlockersCount}
+          onGoToPortMapping={onGoToPortMapping}
           result={setupResult}
           resultStale={resultStale}
           generating={generatingSetup}
@@ -106,8 +77,6 @@ export const RosSetupWorkspace: React.FC<RosSetupWorkspaceProps> = ({
           onCopy={onCopy}
           onDownload={onDownload}
           onNotify={onNotify}
-          headerAction={confAction}
-          leftExtra={confDrawer}
         />
       ) : (
         <SetupSnippetPanel

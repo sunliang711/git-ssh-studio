@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, FileCog, Undo2 } from 'lucide-react';
+import { Copy, Undo2 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { ROSOverview, ROSPortMappingConfig } from '../../types/api';
 import { scrollToElement } from '../scrollTo';
-import { SurfaceButton } from '../ui/primitives';
-import { PortMappingConfImportCard } from './PortMappingConfImportCard';
 import { PortMappingList } from './PortMappingList';
-import { rowLabel, toPortMappingConfig, type PortMappingRow } from './portMappingModel';
+import {
+  rowLabel,
+  toPortMappingConfig,
+  type PortMappingGlobals,
+  type PortMappingRow,
+} from './portMappingModel';
 import { PortMappingNetworkFields } from './PortMappingNetworkFields';
 import { PortMappingScriptCard } from './PortMappingScriptCard';
 import {
@@ -21,15 +23,11 @@ import { usePortMappingScript } from './usePortMappingScript';
 
 interface PortMappingPanelProps {
   pm: PortMappingState;
-  overview: ROSOverview | null;
-  importingConf: boolean;
-  importedConfPath?: string;
-  importedRawConfig?: string;
-  onImportConf: (path: string) => void;
-  /** 预览差异并在确认后写回 .conf。 */
-  onSaveToConf: (path: string, config: ROSPortMappingConfig) => void;
-  canSyncFromSetup?: boolean;
-  onSyncFromSetup?: () => void;
+  effectiveGlobals: PortMappingGlobals;
+  followSetup: boolean;
+  onToggleFollowSetup: (follow: boolean) => void;
+  onRevert: () => void;
+  onGoToSetup?: () => void;
   onCopy: (text: string, label: string) => void;
   onDownload: (filename: string, content: string) => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
@@ -40,29 +38,27 @@ const secondaryBtnCls =
 
 export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
   pm,
-  overview,
-  importingConf,
-  importedConfPath,
-  importedRawConfig,
-  onImportConf,
-  onSaveToConf,
-  canSyncFromSetup,
-  onSyncFromSetup,
+  effectiveGlobals,
+  followSetup,
+  onToggleFollowSetup,
+  onRevert,
+  onGoToSetup,
   onCopy,
   onDownload,
   onNotify,
 }) => {
-  const { globals } = pm.form;
   const [filter, setFilter] = useState('');
   const [networkOpen, setNetworkOpen] = useState(false);
-  const [confOpen, setConfOpen] = useState(false);
-  // Required-field errors only turn red once the user tries to copy or save.
+  // Required-field errors only turn red once the user tries to copy.
   const [showMissing, setShowMissing] = useState(false);
   const [preview, setPreview] = useState<{ title: string; script: string } | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ elementId: string } | null>(null);
   const scriptRef = useRef<HTMLElement>(null);
 
-  const issues = useMemo(() => collectPortMappingIssues(pm.form), [pm.form]);
+  const issues = useMemo(
+    () => collectPortMappingIssues({ globals: effectiveGlobals, rows: pm.form.rows }),
+    [effectiveGlobals, pm.form.rows],
+  );
   const saveBlockers = issues.filter((issue) => issue.level !== 'warn');
   const scriptBlockers = saveBlockers.filter((issue) => !issue.row || issue.row.selected);
   const visibleIssues = showMissing ? issues : issues.filter((issue) => issue.level !== 'missing');
@@ -70,7 +66,7 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
   const unselectedCount = pm.filledRows.length - pm.selectedRows.length;
   const canGenerate = pm.selectedRows.length > 0 && scriptBlockers.length === 0;
   const { script, ready, error } = usePortMappingScript(
-    canGenerate ? toPortMappingConfig(globals, pm.selectedRows) : null,
+    canGenerate ? toPortMappingConfig(effectiveGlobals, pm.selectedRows) : null,
     pm.mode === 'replace',
   );
 
@@ -101,44 +97,17 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
     onCopy(script, `NAT 脚本（${pm.selectedRows.length} 条，${pm.mode === 'replace' ? '整体替换' : '只追加'}）`);
   };
 
-  const handleSaveToConf = (path: string) => {
-    if (saveBlockers.length > 0) {
-      jumpToIssue(saveBlockers[0]);
-      return;
-    }
-    onSaveToConf(path, toPortMappingConfig(globals, pm.form.rows));
-  };
-
-  const handleImportConf = (path: string) => {
-    if (pm.edited && !window.confirm('当前端口映射有未保存的修改，导入会覆盖它们。确定继续吗？')) return;
-    setShowMissing(false);
-    onImportConf(path);
-  };
-
   const handleRevert = () => {
     if (!window.confirm('确定放弃未保存的端口映射修改，恢复到上次加载或保存的状态吗？')) return;
     setShowMissing(false);
-    pm.revert();
+    onRevert();
   };
-
-  const confAction = (
-    <SurfaceButton
-      aria-expanded={confOpen}
-      onClick={() => setConfOpen((v) => !v)}
-      title={importedConfPath ? `已导入 ${importedConfPath}` : '从 .conf 文件导入端口映射，或写回文件'}
-      className="h-7! px-3! text-[12px]!"
-    >
-      <FileCog className="h-3.5 w-3.5" />
-      导入 / 导出 .conf
-      <ChevronDown className={`h-3 w-3 transition-transform ${confOpen ? 'rotate-180' : ''}`} />
-    </SurfaceButton>
-  );
 
   const handlePreview = async (row: PortMappingRow) => {
     try {
       const res = await api.generateROSPortMapping({
         include_header: false,
-        port_mapping: toPortMappingConfig(globals, [row]),
+        port_mapping: toPortMappingConfig(effectiveGlobals, [row]),
       });
       setPreview({ title: rowLabel(row), script: res.script.trim() });
     } catch (err) {
@@ -148,29 +117,16 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {confOpen && (
-        <div className="gs-card p-4">
-          <PortMappingConfImportCard
-            importing={importingConf}
-            importedPath={importedConfPath}
-            defaultDisplayPath={overview?.display_path}
-            rawConfig={importedRawConfig ?? overview?.raw_config}
-            onImport={handleImportConf}
-            onSaveToConf={handleSaveToConf}
-          />
-        </div>
-      )}
-
       <section className="rounded-xl border border-slate-800 bg-slate-900/60">
         <PortMappingNetworkFields
-          globals={globals}
+          globals={effectiveGlobals}
           issues={issues.filter((issue) => !issue.row)}
           open={networkOpen}
+          followSetup={followSetup}
           onToggle={() => setNetworkOpen((v) => !v)}
+          onToggleFollowSetup={onToggleFollowSetup}
           onChange={pm.updateGlobals}
-          canSyncFromSetup={canSyncFromSetup}
-          onSyncFromSetup={onSyncFromSetup}
-          headerAction={confAction}
+          onGoToSetup={onGoToSetup}
         />
       </section>
 
@@ -239,7 +195,7 @@ export const PortMappingPanel: React.FC<PortMappingPanelProps> = ({
         className="scroll-mt-16 space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
       >
         <PortMappingScriptCard
-          globals={globals}
+          globals={effectiveGlobals}
           selectedCount={pm.selectedRows.length}
           totalCount={pm.filledRows.length}
           mode={pm.mode}

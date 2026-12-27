@@ -402,20 +402,8 @@ func (a *App) handleTunnelLog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"log": txt})
 }
 
-func (a *App) handleROSOverview(w http.ResponseWriter, r *http.Request) {
-	cfgPath := r.URL.Query().Get("config")
-	ov, err := a.ROS.Overview(cfgPath)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, ov)
-}
-
 func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ConfigPath    string                `json:"config_path,omitempty"`
-		FromFile      bool                  `json:"from_file,omitempty"`
 		IncludeHeader *bool                 `json:"include_header,omitempty"`
 		PortMapping   ros.PortMappingConfig `json:"port_mapping"`
 	}
@@ -427,15 +415,7 @@ func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
 	if req.IncludeHeader != nil {
 		includeHeader = *req.IncludeHeader
 	}
-	var (
-		res *ros.PortMappingResult
-		err error
-	)
-	if req.FromFile {
-		res, err = a.ROS.GeneratePortMappingFromFile(req.ConfigPath)
-	} else {
-		res, err = ros.GeneratePortMappingWithOptions(req.PortMapping, includeHeader)
-	}
+	res, err := ros.GeneratePortMappingWithOptions(req.PortMapping, includeHeader)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -445,23 +425,18 @@ func (a *App) handleROSPortMapping(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleROSSetup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ConfigPath string          `json:"config_path,omitempty"`
-		UseConfig  bool            `json:"use_config,omitempty"`
-		Setup      ros.SetupConfig `json:"setup"`
+		Setup              ros.SetupConfig       `json:"setup"`
+		IncludePortMapping bool                  `json:"include_port_mapping,omitempty"`
+		PortMapping        ros.PortMappingConfig `json:"port_mapping,omitempty"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var (
-		res *ros.SetupResult
-		err error
-	)
-	if req.UseConfig {
-		res, err = a.ROS.SetupFromConfig(req.ConfigPath, req.ConfigPath != "", req.Setup)
-	} else {
-		res, err = ros.GenerateSetup(req.Setup)
-	}
+	res, err := ros.GenerateSetupWithOptions(req.Setup, ros.SetupOptions{
+		IncludePortMapping: req.IncludePortMapping,
+		PortMapping:        req.PortMapping,
+	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -479,34 +454,6 @@ func (a *App) handleROSSetupSnippet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := ros.GenerateSetupSnippet(req.Setup, req.Options)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleROSSaveConfig(w http.ResponseWriter, r *http.Request) {
-	var req ros.SaveConfigRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.ROS.SaveConfig(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleROSSaveSetupConfig(w http.ResponseWriter, r *http.Request) {
-	var req ros.SaveSetupConfigRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.ROS.SaveSetupConfig(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

@@ -8,147 +8,6 @@ import (
 	"strings"
 )
 
-const defaultConfigTemplate = `# ros-setup config file
-# Lines beginning with # are ignored.
-
-# --- 全局 · 目标版本与部署安全 ---
-targetROSVersion=7.25
-startupDelaySec=10
-selfDeleteScript=true
-scriptFilename=setup.rsc
-
-# --- 基础 · 内网与 DHCP ---
-subnet=10.1.0.0/24
-# routerIP=
-# dhcpGateway=
-# dhcpDNS=
-dnsServer=223.5.5.5,119.29.29.29
-dnsCacheSize=10M
-brName=br-lan
-poolName=dhcpPool1
-# dhcpPoolStart=
-# dhcpPoolEnd=
-leaseTime=1d
-wanPort=1
-
-# --- 基础 · 时区与 NTP 对时 ---
-enableTimeNTP=true
-timeZone=Asia/Shanghai
-enableNTP=true
-ntpServers=time.apple.com,time.windows.com
-
-# --- 基础 · 外网接入 (pppoe | dhcp) ---
-wanMode=pppoe
-pppoeName=pppoe-out1
-pppoeUser=
-# pppoePassword=
-enableModemAccess=false
-# modemInterfaceIP=192.168.1.2/24
-
-# --- 基础 · 管理员账号 ---
-adminUser=userxx1
-# adminUserPassword=
-disableDefaultAdmin=true
-
-# --- 高级 · 常见服务端口 ---
-enableServices=true
-sshPort=20000
-wwwPort=8000
-winboxPort=8291
-sshLanOnly=false
-wwwLanOnly=true
-winboxLanOnly=false
-disableLegacySvcs=true
-macServerLanOnly=true
-neighborDiscoveryLanOnly=true
-enableMgmtBruteForceGuard=true
-mgmtGuardMaxAttempts=4
-mgmtGuardWindow=1m
-mgmtGuardBanDuration=1h
-# mgmtWhitelist=1.2.3.4/32|office,ddns.example.com|jump
-
-# --- 高级 · SSH 公钥与参数 (可选) ---
-enableSSHConfig=false
-# sshPublicKey=
-# sshKeyComment=
-sshHostKeyType=rsa
-sshStrongCrypto=true
-# sshKnownHostsValidation=false
-
-# --- 高级 · 基础防火墙与 DDNS ---
-enableFirewall=true
-enableDDNS=true
-enableUPnPDrop=true
-
-# --- 高级 · UPnP 开关与白名单 (可选) ---
-enableUPnP=false
-upnpAllowDisableExt=true
-# upnpWhitelist=10.1.1.29|qbittorrent,10.1.1.164|plex
-
-# --- 高级 · 日志降噪与连接跟踪 (默认开启) ---
-enableLogFilter=true
-logFilterTopics=info,!fetch
-enableConntrackTuning=true
-conntrackUDPTimeout=10s
-
-# --- 高级 · FastTrack ---
-enableFastTrack=true
-
-# --- 高级 · IPv6 (DHCPv6 PD + SLAAC + 防火墙) ---
-enableIPv6=false
-ipv6PoolName=v6Pool
-ipv6PrefixLength=64
-# ipv6Interface=
-# ipv6NDMTU=1492
-ipv6NDAdvertiseDNS=true
-ipv6EnableFirewall=true
-ipv6DropNonLAN=true
-
-# --- 高级 · Email 通知 (可选) ---
-emailHost=smtp.163.com
-# emailPort=
-# emailTLS=
-# emailUser=
-# emailFrom=
-# emailPassword=
-
-# --- 高级 · 自动备份 (可选) ---
-enableBackup=false
-# backupEmailTo=
-backupPrefix=ROS-Backup-
-backupInterval=3d
-backupEncrypt=false
-# backupPassword=
-backupIncludeRSC=true
-
-# --- 高级 · Cloudflare DDNS (可选) ---
-enableCFDDNS=false
-# cfDdnsZoneId=
-# cfDdnsToken=
-# cfDdnsDomain=
-cfDdnsRecordV4=true
-cfDdnsRecordV6=true
-# cfDdnsEmailTo=
-cfDdnsTitle=[RouterOS]
-cfDdnsTTL=300
-cfDdnsProxied=false
-# cfDdnsV4Interface=
-# cfDdnsV6Interface=
-cfDdnsV4CacheList=pub_ip_cf
-cfDdnsV6CacheList=pub_ipv6_cf
-cfDdnsSyncPubIP=true
-cfDdnsV4PubList=pub_ip
-cfDdnsFastInterval=2m
-cfDdnsSyncInterval=1d
-cfDdnsPppOnUp=true
-
-# --- 高级 · 跨网段旁路路由与静态路由 (可选) ---
-enableLanRoutes=false
-lanRouteOptionName=opt121-lan-routes
-# lanRoutes=10.2.0.0/16|10.1.1.70|tailscale subnet|true|true|true
-# staticRoutes=172.16.0.0/12|10.1.1.2|main|1|ping|lab
-`
-
 // BoolPtr returns a pointer to v.
 func BoolPtr(v bool) *bool {
 	return &v
@@ -160,11 +19,6 @@ func BoolOr(p *bool, fallback bool) bool {
 		return fallback
 	}
 	return *p
-}
-
-// ConfigTemplate returns the ros-setup configuration template.
-func ConfigTemplate() string {
-	return defaultConfigTemplate
 }
 
 // QuoteROS quotes a string literal for RouterOS scripts, matching rosQuote in ros-setup.sh.
@@ -526,6 +380,11 @@ func shouldEmitEmail(cfg SetupConfig) (bool, error) {
 
 // GenerateSetup builds the full RouterOS initialization script (setup.rsc) from modular generators.
 func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
+	return GenerateSetupWithOptions(cfg, SetupOptions{})
+}
+
+// GenerateSetupWithOptions builds the full RouterOS initialization script (setup.rsc) with optional port mapping rules.
+func GenerateSetupWithOptions(cfg SetupConfig, opts SetupOptions) (*SetupResult, error) {
 	cfg = WithSetupDefaults(cfg)
 
 	if cfg.WanPort < 1 || cfg.WanPort > 64 {
@@ -745,6 +604,18 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 		b.WriteString(wrapOptionalStep("ssh", sshBlock))
 	}
 
+	// 15.1 端口映射规则 (可选，无清理头 + 容错执行)
+	pmCount := 0
+	if opts.IncludePortMapping && len(opts.PortMapping.Mappings) > 0 {
+		pmRes, err := GeneratePortMappingWithOptions(opts.PortMapping, false)
+		if err != nil {
+			return nil, fmt.Errorf("生成附带的端口映射规则失败: %w", err)
+		}
+		pmCount = pmRes.RuleCount
+		b.WriteString("\n# === 15.1 端口映射规则 (DNAT + Hairpin NAT，容错执行) ===\n")
+		b.WriteString(wrapOptionalStep("port-mapping", pmRes.Script))
+	}
+
 	// 16. 收尾清理含敏感凭据的初始化脚本文件
 	if BoolOr(cfg.SelfDeleteScript, true) {
 		qScriptName, err := QuoteROS(scriptFilename)
@@ -756,10 +627,14 @@ func GenerateSetup(cfg SetupConfig) (*SetupResult, error) {
 	}
 	b.WriteString(":log info \"ros-setup: initialization finished\"\n")
 
+	warnings := buildSetupWarnings(cfg, &netCalc, emitEmail)
+	warnings = append(warnings, buildPortMappingSetupWarnings(cfg, opts)...)
+
 	return &SetupResult{
-		ScriptFilename: scriptFilename,
-		Network:        netCalc,
-		Script:         b.String(),
-		Warnings:       buildSetupWarnings(cfg, &netCalc, emitEmail),
+		ScriptFilename:   scriptFilename,
+		Network:          netCalc,
+		Script:           b.String(),
+		PortMappingCount: pmCount,
+		Warnings:         warnings,
 	}, nil
 }

@@ -582,33 +582,16 @@ export interface ROSNetworkCalc {
   dhcp_range: string;
 }
 
-export interface ROSOverview {
-  default_config_path: string;
-  config_path: string;
-  display_path: string;
-  config_exists: boolean;
-  parse_error?: string;
-  port_mapping: ROSPortMappingConfig;
-  setup: ROSSetupConfig;
-  port_mapping_script?: string;
-  script_error?: string;
-  raw_config: string;
-  config_template: string;
-}
-
 export interface ROSPortMappingResult {
-  config_path?: string;
-  display_path?: string;
   rule_count: number;
   script: string;
 }
 
 export interface ROSSetupResult {
-  config_path?: string;
-  display_path?: string;
   script_filename?: string;
   network: ROSNetworkCalc;
   script: string;
+  port_mapping_count?: number;
   warnings?: string[];
 }
 

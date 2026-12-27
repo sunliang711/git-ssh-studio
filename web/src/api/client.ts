@@ -9,7 +9,6 @@ import type {
   GitConfigFileSnapshot,
   GitOverview,
   GitSimulateResult,
-  ROSOverview,
   ROSOneTimeDropStatus,
   ROSPortMappingConfig,
   ROSPortMappingResult,
@@ -102,13 +101,7 @@ export const api = {
   getTunnelLog: (name: string) =>
     request<{ log: string }>(`/api/tunnels/${encodeURIComponent(name)}/log`),
 
-  getROS: (configPath?: string) => {
-    const q = configPath ? `?config=${encodeURIComponent(configPath)}` : '';
-    return request<ROSOverview>(`/api/ros${q}`);
-  },
   generateROSPortMapping: (payload: {
-    config_path?: string;
-    from_file?: boolean;
     include_header?: boolean;
     port_mapping: ROSPortMappingConfig;
   }) =>
@@ -117,9 +110,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   generateROSSetup: (payload: {
-    config_path?: string;
-    use_config?: boolean;
     setup: ROSSetupConfig;
+    include_port_mapping?: boolean;
+    port_mapping?: ROSPortMappingConfig;
   }) =>
     request<ROSSetupResult>('/api/ros/setup', {
       method: 'POST',
@@ -130,27 +123,6 @@ export const api = {
     options: ROSSetupSnippetOptions;
   }) =>
     request<ROSSetupSnippetResult>('/api/ros/setup/snippet', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  saveROSConfig: (payload: {
-    config_path?: string;
-    port_mapping: ROSPortMappingConfig;
-    raw_content?: string;
-    use_raw?: boolean;
-    dry_run: boolean;
-  }) =>
-    request<EditPreviewResponse>('/api/ros/config', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  saveROSSetupConfig: (payload: {
-    config_path?: string;
-    setup: ROSSetupConfig;
-    redact_secrets: boolean;
-    dry_run: boolean;
-  }) =>
-    request<EditPreviewResponse>('/api/ros/setup/config', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

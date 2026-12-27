@@ -114,7 +114,6 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tunnels/{name}/log", a.handleTunnelLog)
 
 	// RouterOS (portMapping & ros-setup)
-	mux.HandleFunc("GET /api/ros", a.handleROSOverview)
 	mux.HandleFunc("POST /api/ros/port-mapping", a.handleROSPortMapping)
 	mux.HandleFunc("POST /api/ros/setup", a.handleROSSetup)
 	mux.HandleFunc("POST /api/ros/setup/snippet", a.handleROSSetupSnippet)
@@ -122,14 +121,12 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ros/setup/drop", a.handleROSGetDrop)
 	mux.HandleFunc("DELETE /api/ros/setup/drop", a.handleROSRevokeDrop)
 	mux.HandleFunc("POST /api/ros/setup/push", a.handleROSSSHPush)
-	mux.HandleFunc("POST /api/ros/setup/config", a.handleROSSaveSetupConfig)
 	mux.HandleFunc("GET /api/ros/profiles", a.handleROSListProfiles)
 	mux.HandleFunc("POST /api/ros/profiles", a.handleROSSaveProfile)
 	mux.HandleFunc("POST /api/ros/profiles/work-dir", a.handleROSSetProfileWorkDir)
 	mux.HandleFunc("POST /api/ros/profiles/unlock", a.handleROSUnlockProfile)
 	mux.HandleFunc("POST /api/ros/profiles/rename", a.handleROSRenameProfile)
 	mux.HandleFunc("DELETE /api/ros/profiles/{name}", a.handleROSDeleteProfile)
-	mux.HandleFunc("POST /api/ros/config", a.handleROSSaveConfig)
 
 	// Local directory browser (for ros-setup profile work_dir)
 	mux.HandleFunc("GET /api/fs/dirs", a.handleFSBrowseDirs)

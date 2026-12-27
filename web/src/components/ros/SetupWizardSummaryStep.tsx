@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, ArrowRight, Download, Pencil } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Pencil } from 'lucide-react';
 import type { ROSSetupConfig } from '../../types/api';
 import { SetupField, setupInputCls } from './SetupField';
 import { listAdvancedFeatures } from './setupSummary';
@@ -7,7 +7,6 @@ import {
   effectiveScriptFilename,
   effectiveWanEthName,
   previewIPv4Network,
-  renderSetupConf,
   trimConfigField,
   validateScriptFilenameInput,
 } from './setupTypes';
@@ -16,8 +15,13 @@ import { SETUP_STEP, type SetupIssue } from './setupValidation';
 interface SetupWizardSummaryStepProps {
   cfg: ROSSetupConfig;
   issues: SetupIssue[];
+  includePortMapping: boolean;
+  onToggleIncludePortMapping: (include: boolean) => void;
+  pmSelectedCount: number;
+  pmTotalCount: number;
+  pmBlockersCount: number;
+  onGoToPortMapping: () => void;
   onChange: (patch: Partial<ROSSetupConfig>) => void;
-  onDownload: (filename: string, content: string) => void;
   onEditStep: (step: number) => void;
   onShowIssue: (issue: SetupIssue) => void;
 }
@@ -78,8 +82,13 @@ const Missing: React.FC = () => <span className="text-rose-400">未填写</span>
 export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
   cfg,
   issues,
+  includePortMapping,
+  onToggleIncludePortMapping,
+  pmSelectedCount,
+  pmTotalCount,
+  pmBlockersCount,
+  onGoToPortMapping,
   onChange,
-  onDownload,
   onEditStep,
   onShowIssue,
 }) => {
@@ -278,6 +287,46 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
           </label>
         </div>
 
+        {pmTotalCount > 0 && (
+          <div className="space-y-1.5 border-t border-slate-800/80 pt-3">
+            <label
+              className={`flex items-start gap-2 text-xs ${
+                pmSelectedCount === 0 ? 'cursor-not-allowed text-slate-500' : 'cursor-pointer text-slate-200'
+              }`}
+            >
+              <input
+                type="checkbox"
+                disabled={pmSelectedCount === 0}
+                checked={includePortMapping && pmSelectedCount > 0}
+                onChange={(e) => onToggleIncludePortMapping(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-600 bg-slate-950 accent-sky-500 disabled:opacity-40"
+              />
+              <span>
+                一并写入端口映射规则（已选 {pmSelectedCount} / {pmTotalCount} 条）
+                <span className="mt-0.5 block text-[11px] text-slate-400">
+                  {pmSelectedCount === 0
+                    ? '当前没有已勾选的映射条目；可前往「端口映射」勾选后再附带。'
+                    : '以无清理头、容错包裹的方式附在初始化脚本末尾，不影响基础联网和自删。'}
+                </span>
+              </span>
+            </label>
+            {includePortMapping && pmSelectedCount > 0 && pmBlockersCount > 0 && (
+              <div className="flex items-center gap-1.5 pl-5 text-[11px] text-amber-300">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>已选端口映射还有 {pmBlockersCount} 处未填完，</span>
+                <button
+                  type="button"
+                  onClick={onGoToPortMapping}
+                  className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-amber-200"
+                >
+                  前往「端口映射」补全
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <details className="text-[11px] text-slate-400">
           <summary className="cursor-pointer text-slate-300 hover:text-slate-100">为什么下载后不能改名？</summary>
           <p className="mt-1.5 leading-relaxed">
@@ -287,16 +336,6 @@ export const SetupWizardSummaryStep: React.FC<SetupWizardSummaryStepProps> = ({
           </p>
         </details>
       </div>
-
-      <button
-        type="button"
-        onClick={() => onDownload('ros-setup.conf', renderSetupConf(cfg, true))}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
-        title="密码自动注释脱敏，适合备份或下次再导入"
-      >
-        <Download className="h-3.5 w-3.5" />
-        导出脱敏 .conf
-      </button>
     </div>
   );
 };

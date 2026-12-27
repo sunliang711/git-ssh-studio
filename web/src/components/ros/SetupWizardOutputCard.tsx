@@ -42,6 +42,7 @@ export const SetupWizardOutputCard: React.FC<SetupWizardOutputCardProps> = ({
           <p className="mt-1 text-xs text-slate-400">
             重置后用 <code className="text-emerald-300">{result.network.admin_ip.split('/')[0]}</code>{' '}
             登录路由器，终端地址范围 {result.network.dhcp_range}
+            {result.port_mapping_count ? ` · 已附带 ${result.port_mapping_count} 条端口映射` : ''}
           </p>
         </div>
         <div className="flex gap-2">

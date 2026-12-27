@@ -93,45 +93,6 @@ func TestIsSensitivePath(t *testing.T) {
 	}
 }
 
-func TestDefaultROSConfigPath(t *testing.T) {
-	// Without init repo -> falls back to <home>/.local/apps/init/tools/rosScripts/config.
-	home1 := t.TempDir()
-	p1, err := Discover(home1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want1 := filepath.Join(home1, ".local", "apps", "init", "tools", "rosScripts", "config")
-	if p1.ROSConfigFile != want1 {
-		t.Fatalf("ROSConfigFile without init repo = %q, want %q", p1.ROSConfigFile, want1)
-	}
-
-	// With init repo discovered via ~/.ssh/config -> uses <InitRepoRoot>/tools/rosScripts/config.
-	home2 := t.TempDir()
-	customRepo := filepath.Join(home2, "custom", "init")
-	sshDir := filepath.Join(home2, ".ssh")
-	if err := os.MkdirAll(sshDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(customRepo, "config", "ssh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	shared := filepath.Join(customRepo, "config", "ssh", "shared.conf")
-	if err := os.WriteFile(shared, []byte(""), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include "+shared+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p2, err := Discover(home2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want2 := filepath.Join(customRepo, "tools", "rosScripts", "config")
-	if p2.ROSConfigFile != want2 {
-		t.Fatalf("ROSConfigFile with custom init repo = %q, want %q", p2.ROSConfigFile, want2)
-	}
-}
-
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)

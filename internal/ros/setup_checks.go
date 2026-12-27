@@ -276,3 +276,46 @@ func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) [
 	}
 	return warnings
 }
+
+func buildPortMappingSetupWarnings(cfg SetupConfig, opts SetupOptions) []string {
+	if !opts.IncludePortMapping {
+		return nil
+	}
+	if len(opts.PortMapping.Mappings) == 0 {
+		return []string{"已勾选一并写入端口映射，但当前没有已选条目，已跳过。"}
+	}
+
+	var warnings []string
+	pmSubnet := strings.TrimSpace(opts.PortMapping.Subnet)
+	pmBridge := strings.TrimSpace(opts.PortMapping.Bridge)
+	pmAddrList := strings.TrimSpace(opts.PortMapping.AddressList)
+
+	if pmSubnet != "" && pmSubnet != strings.TrimSpace(cfg.Subnet) {
+		warnings = append(warnings, fmt.Sprintf("端口映射使用的内网网段 (%s) 与初始化配置 (%s) 不一致，请确认是否符合预期。", pmSubnet, cfg.Subnet))
+	}
+	if pmBridge != "" && pmBridge != strings.TrimSpace(cfg.BrName) {
+		warnings = append(warnings, fmt.Sprintf("端口映射使用的内网网桥 (%s) 与初始化配置 (%s) 不一致，请确认目标网桥名称。", pmBridge, cfg.BrName))
+	}
+
+	if pmAddrList != "" {
+		cfMaintainsPubList := cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSRecordV4, true) && BoolOr(cfg.CFDDNSSyncPubIP, true)
+		if !cfMaintainsPubList {
+			warnings = append(warnings, fmt.Sprintf("已附带端口映射规则，但当前未开启 Cloudflare DDNS 同步公网 IPv4 列表；重置后地址列表 %s 将为空，需另行写入公网 IP 后端口映射才生效。", pmAddrList))
+		} else {
+			v4Pub := strings.TrimSpace(cfg.CFDDNSV4PubList)
+			if v4Pub == "" {
+				v4Pub = "pub_ip"
+			}
+			v4Cache := strings.TrimSpace(cfg.CFDDNSV4CacheList)
+			if v4Cache == "" {
+				v4Cache = "pub_ip_cf"
+			}
+			if v4Pub == v4Cache {
+				warnings = append(warnings, fmt.Sprintf("Cloudflare DDNS 因公网列表与缓存列表同名 (%s) 已跳过同步，端口映射引用的 %s 需另行维护。", v4Pub, pmAddrList))
+			} else if pmAddrList != v4Pub {
+				warnings = append(warnings, fmt.Sprintf("端口映射引用的公网地址列表 (%s) 与 Cloudflare DDNS 同步的列表 (%s) 不一致，请确认路由器上会维护 %s。", pmAddrList, v4Pub, pmAddrList))
+			}
+		}
+	}
+	return warnings
+}

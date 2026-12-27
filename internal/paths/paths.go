@@ -42,7 +42,6 @@ type Paths struct {
 	DefaultLocalSSHKeyPub string `json:"default_local_ssh_key_pub"`
 	OrbStackSSHConfig     string `json:"orbstack_ssh_config"`
 	LegacySSHLocal        string `json:"legacy_ssh_local"`
-	ROSConfigFile         string `json:"ros_config_file"`
 	ROSProfilesFile       string `json:"ros_profiles_file"`
 
 	// PickDirFunc overrides the native OS directory picker in tests.
@@ -108,9 +107,6 @@ func Discover(homeOverride string) (*Paths, error) {
 		if p.InitLocalSSHConfig == "" {
 			p.InitLocalSSHConfig = filepath.Join(p.InitRepoRoot, "config", "ssh", "local.conf")
 		}
-		p.ROSConfigFile = filepath.Join(p.InitRepoRoot, "tools", "rosScripts", "config")
-	} else {
-		p.ROSConfigFile = filepath.Join(home, ".local", "apps", "init", "tools", "rosScripts", "config")
 	}
 	p.ROSProfilesFile = filepath.Join(stateDir, "ros-profiles.json")
 

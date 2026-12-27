@@ -356,219 +356,23 @@ export function previewIPv4Network(
   };
 }
 
-export function renderSetupConf(cfg: ROSSetupConfig, redactSecrets: boolean): string {
-  const secretLine = (key: string, val: string) =>
-    redactSecrets || !val ? `# ${key}=` : `${key}=${val}`;
-
-  const lines: string[] = [
-    '# ros-setup config file',
-    '# Lines beginning with # are ignored.',
-    '',
-    '# --- 全局 · 目标版本与部署安全 ---',
-    `targetROSVersion=${cfg.target_ros_version || '7.25'}`,
-    `startupDelaySec=${cfg.startup_delay_sec ?? 10}`,
-    `selfDeleteScript=${cfg.self_delete_script !== false}`,
-    `scriptFilename=${effectiveScriptFilename(cfg)}`,
-    '',
-    '# --- 基础 · 内网与 DHCP ---',
-    `subnet=${cfg.subnet}`,
-    ...(cfg.router_ip?.trim() ? [`routerIP=${cfg.router_ip.trim()}`] : []),
-    ...(cfg.dhcp_gateway?.trim() ? [`dhcpGateway=${cfg.dhcp_gateway.trim()}`] : []),
-    ...(cfg.dhcp_dns?.trim() ? [`dhcpDNS=${cfg.dhcp_dns.trim()}`] : []),
-    `dnsServer=${cfg.dns_server}`,
-    `dnsCacheSize=${cfg.dns_cache_size || '10M'}`,
-    `brName=${cfg.br_name}`,
-    `poolName=${cfg.pool_name}`,
-    ...(cfg.dhcp_pool_start?.trim() ? [`dhcpPoolStart=${cfg.dhcp_pool_start.trim()}`] : []),
-    ...(cfg.dhcp_pool_end?.trim() ? [`dhcpPoolEnd=${cfg.dhcp_pool_end.trim()}`] : []),
-    `leaseTime=${cfg.lease_time || '1d'}`,
-    `wanPort=${cfg.wan_port || 1}`,
-  ];
-  if (cfg.wan_eth_name?.trim()) {
-    lines.push(`wanEthName=${cfg.wan_eth_name.trim()}`);
-  }
-  lines.push(
-    '',
-    '# --- 基础 · 时区与 NTP 对时 ---',
-    `enableTimeNTP=${cfg.enable_time_ntp !== false}`,
-    `timeZone=${cfg.time_zone || 'Asia/Shanghai'}`,
-    `enableNTP=${cfg.enable_ntp !== false}`,
-    `ntpServers=${cfg.ntp_servers || 'time.apple.com,time.windows.com'}`,
-  );
-  lines.push(
-    '',
-    '# --- 基础 · 外网接入 (pppoe | dhcp) ---',
-    `wanMode=${cfg.wan_mode || 'pppoe'}`,
-    `pppoeName=${cfg.pppoe_name}`,
-    `pppoeUser=${cfg.pppoe_user}`,
-    secretLine('pppoePassword', cfg.pppoe_password),
-    `enableModemAccess=${Boolean(cfg.enable_modem_access)}`,
-    ...(cfg.enable_modem_access || cfg.modem_interface_ip?.trim()
-      ? [`modemInterfaceIP=${(cfg.modem_interface_ip || '192.168.1.2/24').trim()}`]
-      : []),
-    '',
-    '# --- 基础 · 管理员账号 ---',
-    `adminUser=${cfg.admin_user}`,
-    secretLine('adminUserPassword', cfg.admin_user_password),
-    `disableDefaultAdmin=${cfg.disable_default_admin !== false}`,
-    '',
-    '# --- 高级 · 常见服务端口 ---',
-    `enableServices=${cfg.enable_services !== false}`,
-    `sshPort=${cfg.ssh_port}`,
-    `wwwPort=${cfg.www_port}`,
-    `winboxPort=${cfg.winbox_port}`,
-    `sshLanOnly=${Boolean(cfg.ssh_lan_only)}`,
-    `wwwLanOnly=${cfg.www_lan_only !== false}`,
-    `winboxLanOnly=${Boolean(cfg.winbox_lan_only)}`,
-    `disableLegacySvcs=${cfg.disable_legacy_svcs !== false}`,
-    `macServerLanOnly=${cfg.mac_server_lan_only !== false}`,
-    `neighborDiscoveryLanOnly=${cfg.neighbor_discovery_lan_only !== false}`,
-    `enableMgmtBruteForceGuard=${cfg.enable_mgmt_brute_force_guard !== false}`,
-    `mgmtGuardMaxAttempts=${cfg.mgmt_guard_max_attempts || 4}`,
-    `mgmtGuardWindow=${cfg.mgmt_guard_window || '1m'}`,
-    `mgmtGuardBanDuration=${cfg.mgmt_guard_ban_duration || '1h'}`,
-    ...(cfg.mgmt_whitelist?.trim()
-      ? [`mgmtWhitelist=${cfg.mgmt_whitelist.replace(/\r?\n/g, ',').trim()}`]
-      : []),
-    `enableMgmtModeSwitch=${Boolean(cfg.enable_mgmt_mode_switch)}`,
-    ...(cfg.enable_mgmt_mode_switch
-      ? [`mgmtDefaultMode=${cfg.mgmt_default_mode || 'whitelist'}`]
-      : []),
-    '',
-    '# --- 高级 · SSH 公钥与参数 ---',
-    `enableSSHConfig=${Boolean(cfg.enable_ssh_config)}`,
-    `sshStrongCrypto=${cfg.ssh_strong_crypto !== false}`,
-    ...(cfg.ssh_public_key?.trim() ? [`sshPublicKey=${cfg.ssh_public_key.trim()}`] : []),
-    ...(cfg.ssh_key_comment?.trim() ? [`sshKeyComment=${cfg.ssh_key_comment.trim()}`] : []),
-    ...(cfg.ssh_host_key_type?.trim() ? [`sshHostKeyType=${cfg.ssh_host_key_type.trim()}`] : []),
-    ...(cfg.ssh_known_hosts_validation !== undefined
-      ? [`sshKnownHostsValidation=${cfg.ssh_known_hosts_validation}`]
-      : []),
-    '',
-    '# --- 高级 · 基础防火墙与 DDNS ---',
-    `enableFirewall=${cfg.enable_firewall !== false}`,
-    `enableDDNS=${cfg.enable_ddns !== false}`,
-    `enableUPnPDrop=${cfg.enable_upnp_drop !== false}`,
-    '',
-    '# --- 高级 · UPnP 开关与白名单 ---',
-    `enableUPnP=${Boolean(cfg.enable_upnp)}`,
-    `upnpAllowDisableExt=${cfg.upnp_allow_disable_ext !== false}`,
-    ...(cfg.upnp_whitelist?.trim()
-      ? [`upnpWhitelist=${cfg.upnp_whitelist.replace(/\r?\n/g, ',').trim()}`]
-      : []),
-    '',
-    '# --- 高级 · 日志降噪与连接跟踪 ---',
-    `enableLogFilter=${cfg.enable_log_filter !== false}`,
-    `logFilterTopics=${cfg.log_filter_topics || 'info,!fetch'}`,
-    `enableConntrackTuning=${cfg.enable_conntrack_tuning !== false}`,
-    `conntrackUDPTimeout=${cfg.conntrack_udp_timeout || '10s'}`,
-    '',
-    '# --- 高级 · FastTrack ---',
-    `enableFastTrack=${cfg.enable_fasttrack !== false}`,
-    '',
-    '# --- 高级 · IPv6 ---',
-    `enableIPv6=${Boolean(cfg.enable_ipv6)}`,
-    `ipv6PoolName=${cfg.ipv6_pool_name || 'v6Pool'}`,
-    `ipv6PrefixLength=${cfg.ipv6_prefix_length || 64}`,
-  );
-  if (cfg.ipv6_interface?.trim()) {
-    lines.push(`ipv6Interface=${cfg.ipv6_interface.trim()}`);
-  }
-  if (cfg.ipv6_nd_mtu && cfg.ipv6_nd_mtu !== 0) {
-    lines.push(`ipv6NDMTU=${cfg.ipv6_nd_mtu}`);
-  }
-  lines.push(
-    `ipv6NDAdvertiseDNS=${cfg.ipv6_nd_advertise_dns !== false}`,
-    `ipv6EnableFirewall=${cfg.ipv6_enable_firewall !== false}`,
-    `ipv6DropNonLAN=${cfg.ipv6_drop_non_lan !== false}`,
-    '',
-    '# --- 高级 · Email 通知 ---',
-    `enableEmail=${Boolean(cfg.enable_email)}`,
-    `emailHost=${cfg.email_host}`,
-  );
-  if (cfg.email_port?.trim()) {
-    lines.push(`emailPort=${cfg.email_port.trim()}`);
-  }
-  if (cfg.email_tls?.trim()) {
-    lines.push(`emailTLS=${cfg.email_tls.trim()}`);
-  }
-  lines.push(
-    `emailUser=${cfg.email_user}`,
-  );
-  if (cfg.email_from?.trim()) {
-    lines.push(`emailFrom=${cfg.email_from.trim()}`);
-  }
-  lines.push(
-    secretLine('emailPassword', cfg.email_password),
-    '',
-    '# --- 高级 · 自动备份 ---',
-    `enableBackup=${Boolean(cfg.enable_backup)}`,
-    `backupEmailTo=${cfg.backup_email_to || ''}`,
-    `backupPrefix=${cfg.backup_prefix || 'ROS-Backup-'}`,
-    `backupInterval=${cfg.backup_interval || '3d'}`,
-    `backupEncrypt=${Boolean(cfg.backup_encrypt)}`,
-    secretLine('backupPassword', cfg.backup_password || ''),
-    `backupIncludeRSC=${cfg.backup_include_rsc !== false}`,
-    '',
-    '# --- 高级 · Cloudflare DDNS ---',
-    `enableCFDDNS=${Boolean(cfg.enable_cf_ddns)}`,
-    `cfDdnsZoneId=${cfg.cf_ddns_zone_id || ''}`,
-    secretLine('cfDdnsToken', cfg.cf_ddns_token || ''),
-    `cfDdnsDomain=${cfg.cf_ddns_domain || ''}`,
-    `cfDdnsRecordV4=${cfg.cf_ddns_record_v4 !== false}`,
-    `cfDdnsRecordV6=${cfg.cf_ddns_record_v6 !== false}`,
-    `cfDdnsEmailTo=${cfg.cf_ddns_email_to || ''}`,
-    `cfDdnsTitle=${cfg.cf_ddns_title || '[RouterOS]'}`,
-    `cfDdnsTTL=${cfg.cf_ddns_ttl || 300}`,
-    `cfDdnsProxied=${Boolean(cfg.cf_ddns_proxied)}`,
-    `cfDdnsV4Interface=${cfg.cf_ddns_v4_interface || ''}`,
-    `cfDdnsV6Interface=${cfg.cf_ddns_v6_interface || ''}`,
-    `cfDdnsV4CacheList=${cfg.cf_ddns_v4_cache_list || 'pub_ip_cf'}`,
-    `cfDdnsV6CacheList=${cfg.cf_ddns_v6_cache_list || 'pub_ipv6_cf'}`,
-    `cfDdnsSyncPubIP=${cfg.cf_ddns_sync_pub_ip !== false}`,
-    `cfDdnsV4PubList=${cfg.cf_ddns_v4_pub_list || 'pub_ip'}`,
-    `cfDdnsFastInterval=${cfg.cf_ddns_fast_interval || '2m'}`,
-    `cfDdnsSyncInterval=${cfg.cf_ddns_sync_interval || '1d'}`,
-    `cfDdnsPppOnUp=${cfg.cf_ddns_ppp_on_up !== false}`,
-    '',
-    '# --- 高级 · 跨网段旁路路由与静态路由 ---',
-    `enableLanRoutes=${Boolean(cfg.enable_lan_routes)}`,
-    `lanRouteOptionName=${cfg.lan_route_option_name || 'opt121-lan-routes'}`,
-    ...(cfg.lan_routes && cfg.lan_routes.length > 0
-      ? [
-          `lanRoutes=${cfg.lan_routes
-            .map((r) =>
-              [
-                r.dst_address.trim(),
-                r.gateway.trim(),
-                (r.comment || '').trim(),
-                r.option_121 !== false,
-                r.raw_notrack !== false,
-                r.static_route !== false,
-              ].join('|'),
-            )
-            .join(',')}`,
-        ]
-      : []),
-    ...(cfg.static_routes && cfg.static_routes.length > 0
-      ? [
-          `staticRoutes=${cfg.static_routes
-            .map((sr) =>
-              [
-                sr.dst_address.trim(),
-                sr.gateway.trim(),
-                (sr.routing_table || '').trim(),
-                sr.distance && sr.distance > 0 ? String(sr.distance) : '',
-                (sr.check_gateway || '').trim(),
-                (sr.comment || '').trim(),
-              ].join('|'),
-            )
-            .join(',')}`,
-        ]
-      : []),
-    '',
-  );
-  return lines.join('\n');
+export function derivePortMappingFromSetup(cfg: ROSSetupConfig): {
+  subnet: string;
+  bridge: string;
+  address_list: string;
+  gateway: string;
+  wan: string;
+} {
+  const subnet = (cfg.subnet || '').trim();
+  const bridge = (cfg.br_name || '').trim() || 'br-lan';
+  const address_list = (cfg.cf_ddns_v4_pub_list || '').trim() || 'pub_ip';
+  const wan =
+    (cfg.wan_mode || 'pppoe') === 'dhcp'
+      ? effectiveWanEthName(cfg)
+      : (cfg.pppoe_name || '').trim() || 'pppoe-out1';
+  const netPreview = subnet ? previewIPv4Network(subnet).calc : undefined;
+  const gateway = (cfg.router_ip || '').trim() || netPreview?.host_min || '';
+  return { subnet, bridge, address_list, gateway, wan };
 }
 
 export interface SnippetModuleMeta {

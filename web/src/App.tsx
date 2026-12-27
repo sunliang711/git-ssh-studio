@@ -18,7 +18,6 @@ import type {
   DoctorResponse,
   EditPreviewResponse,
   GitOverview,
-  ROSOverview,
   SSHOverview,
   TunnelInfo,
 } from './types/api';
@@ -68,7 +67,6 @@ export const App: React.FC = () => {
   const gitNewDrafts = useGitDrafts(git);
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
-  const [ros, setRos] = useState<ROSOverview | null>(null);
 
   const [pendingDiff, setPendingDiff] = useState<PendingDiff | null>(null);
   const [committing, setCommitting] = useState(false);
@@ -83,20 +81,18 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [docRes, bkRes, gitRes, sshRes, tunRes, rosRes] = await Promise.all([
+      const [docRes, bkRes, gitRes, sshRes, tunRes] = await Promise.all([
         api.getDoctor(),
         api.listBackups(),
         api.getGit(),
         api.getSSH(),
         api.listTunnels(),
-        api.getROS(),
       ]);
       setDoctor(docRes);
       setBackups(bkRes.backups || []);
       setGit(gitRes);
       setSsh(sshRes);
       setTunnels(tunRes.tunnels || []);
-      setRos(rosRes);
       const now = new Date();
       setCheckedAt(
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
@@ -254,9 +250,7 @@ export const App: React.FC = () => {
             onNotify={notify}
           />
         )}
-        {tab === 'ros' && (
-          <RosPage ros={ros} onRequestDiff={handleRequestDiff} onNotify={notify} />
-        )}
+        {tab === 'ros' && <RosPage onNotify={notify} />}
         {tab === 'history' && (
           <HistoryPage
             doctor={doctor}

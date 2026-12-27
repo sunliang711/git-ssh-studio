@@ -95,15 +95,8 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/ssh/hosts dry_run failed: %d %s", recSSH.Code, recSSH.Body.String())
 	}
 
-	// 5. RouterOS endpoints: GET /api/ros, POST /api/ros/config, POST /api/ros/port-mapping, POST /api/ros/setup.
-	reqROSGet := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:17890/api/ros", nil)
-	recROSGet := httptest.NewRecorder()
-	h.ServeHTTP(recROSGet, reqROSGet)
-	if recROSGet.Code != http.StatusOK {
-		t.Fatalf("GET /api/ros failed: %d %s", recROSGet.Code, recROSGet.Body.String())
-	}
-
-	saveCfgPayload, _ := json.Marshal(map[string]any{
+	// 5. RouterOS endpoints: POST /api/ros/port-mapping, POST /api/ros/setup, POST /api/ros/setup/snippet.
+	pmPayload, _ := json.Marshal(map[string]any{
 		"port_mapping": map[string]any{
 			"gateway":      "10.1.1.1",
 			"subnet":       "10.1.1.0/24",
@@ -121,29 +114,42 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 				},
 			},
 		},
-		"dry_run": false,
 	})
-	reqROSSave := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/config", bytes.NewReader(saveCfgPayload))
-	reqROSSave.Header.Set("Origin", "http://127.0.0.1:17890")
-	recROSSave := httptest.NewRecorder()
-	h.ServeHTTP(recROSSave, reqROSSave)
-	if recROSSave.Code != http.StatusOK {
-		t.Fatalf("POST /api/ros/config failed: %d %s", recROSSave.Code, recROSSave.Body.String())
+	reqROSPM := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/port-mapping", bytes.NewReader(pmPayload))
+	reqROSPM.Header.Set("Origin", "http://127.0.0.1:17890")
+	recROSPM := httptest.NewRecorder()
+	h.ServeHTTP(recROSPM, reqROSPM)
+	if recROSPM.Code != http.StatusOK || !bytes.Contains(recROSPM.Body.Bytes(), []byte(`"rule_count":1`)) {
+		t.Fatalf("POST /api/ros/port-mapping failed: %d %s", recROSPM.Code, recROSPM.Body.String())
 	}
 
 	setupPayload, _ := json.Marshal(map[string]any{
-		"use_config": true,
 		"setup": map[string]string{
 			"admin_user_password": "secret",
 			"pppoe_user":          "user1",
 			"pppoe_password":      "pass1",
+		},
+		"include_port_mapping": true,
+		"port_mapping": map[string]any{
+			"subnet":       "10.1.0.0/24",
+			"bridge":       "br-lan",
+			"address_list": "pub_ip",
+			"mappings": []map[string]string{
+				{
+					"protocol":     "tcp",
+					"dst_port":     "8443",
+					"to_addresses": "10.1.0.20",
+					"to_ports":     "443",
+					"comment":      "nas",
+				},
+			},
 		},
 	})
 	reqROSSetup := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/setup", bytes.NewReader(setupPayload))
 	reqROSSetup.Header.Set("Origin", "http://127.0.0.1:17890")
 	recROSSetup := httptest.NewRecorder()
 	h.ServeHTTP(recROSSetup, reqROSSetup)
-	if recROSSetup.Code != http.StatusOK {
+	if recROSSetup.Code != http.StatusOK || !bytes.Contains(recROSSetup.Body.Bytes(), []byte(`"port_mapping_count":1`)) {
 		t.Fatalf("POST /api/ros/setup failed: %d %s", recROSSetup.Code, recROSSetup.Body.String())
 	}
 

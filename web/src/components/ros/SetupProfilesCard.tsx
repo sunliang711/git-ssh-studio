@@ -20,7 +20,7 @@ import type {
 } from '../../types/api';
 import { Select } from '../Select';
 import { useSessionState } from '../useSessionState';
-import { normalizePortMappingConfig } from './portMappingModel';
+import { alignPortMappingWithSetup, normalizePortMappingConfig } from './portMappingModel';
 import { ProfileDiffList } from './ProfileDiffList';
 import { ProfileList, describeProfile } from './ProfileList';
 import { ProfileUnlockModal } from './ProfileUnlockModal';
@@ -198,7 +198,10 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const unlockAndLoad = async (name: string, password: string) => {
     const { profile } = await api.unlockROSProfile({ name, password });
     const normalized = normalizeSetupConfig(profile.setup ?? defaultSetupConfig);
-    const normalizedPM = normalizePortMappingConfig(profile.port_mapping);
+    const normalizedPM = alignPortMappingWithSetup(
+      normalized,
+      normalizePortMappingConfig(profile.port_mapping),
+    );
     markLoaded(profile.name, normalized, normalizedPM, password);
     onLoadProfile(normalized, normalizedPM, profile.name);
   };
@@ -232,7 +235,10 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
       return;
     }
     const normalized = normalizeSetupConfig(hit.setup ?? defaultSetupConfig);
-    const normalizedPM = normalizePortMappingConfig(hit.port_mapping);
+    const normalizedPM = alignPortMappingWithSetup(
+      normalized,
+      normalizePortMappingConfig(hit.port_mapping),
+    );
     markLoaded(hit.name, normalized, normalizedPM, '');
     onLoadProfile(normalized, normalizedPM, hit.name);
   };

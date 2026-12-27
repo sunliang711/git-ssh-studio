@@ -1,8 +1,6 @@
 package ros
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,34 +8,27 @@ import (
 	"git-ssh-studio/internal/safefs"
 )
 
-const samplePortMappingConfig = `gateway=10.1.1.1
-subnet=10.1.1.0/24
-bridge=br-lan
-wan=pppoe-out1
-dynWanTag=pm-dnat
-hairpinTag=pm-hairpin
-addressList=pub_ip
-
-mappings=(
-"udp|51820|10.1.1.33||wireguard"
-"tcp|2200|10.1.1.33|22|socks33 ssh"
-"tcp|50000-51000|10.1.1.33||frps tcp"
-"tcp|7205|10.1.1.33||http proxy only for aliyun|47.92.194.5"
-)
-
-# "tcp|52400|10.1.1.121|32400|plex server gamePC"
-`
-
-func TestParseAndGeneratePortMapping(t *testing.T) {
-	parsed, err := ParseConfig(samplePortMappingConfig, false)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
+func samplePortMappingConfigForTest() PortMappingConfig {
+	return PortMappingConfig{
+		Gateway:     "10.1.1.1",
+		Subnet:      "10.1.1.0/24",
+		Bridge:      "br-lan",
+		WAN:         "pppoe-out1",
+		DynWanTag:   "pm-dnat",
+		HairpinTag:  "pm-hairpin",
+		AddressList: "pub_ip",
+		Mappings: []PortMapping{
+			{Protocol: "udp", DstPort: "51820", ToAddresses: "10.1.1.33", Comment: "wireguard"},
+			{Protocol: "tcp", DstPort: "2200", ToAddresses: "10.1.1.33", ToPorts: "22", Comment: "socks33 ssh"},
+			{Protocol: "tcp", DstPort: "50000-51000", ToAddresses: "10.1.1.33", Comment: "frps tcp"},
+			{Protocol: "tcp", DstPort: "7205", ToAddresses: "10.1.1.33", Comment: "http proxy only for aliyun", SrcAddress: "47.92.194.5"},
+		},
 	}
-	if len(parsed.PortMapping.Mappings) != 4 {
-		t.Fatalf("mappings count = %d, want 4", len(parsed.PortMapping.Mappings))
-	}
+}
 
-	res, err := GeneratePortMapping(parsed.PortMapping)
+func TestGeneratePortMapping(t *testing.T) {
+	baseCfg := samplePortMappingConfigForTest()
+	res, err := GeneratePortMapping(baseCfg)
 	if err != nil {
 		t.Fatalf("GeneratePortMapping failed: %v", err)
 	}
@@ -86,7 +77,7 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 		t.Fatalf("src-address should not replace subnet on srcnat:\n%s", res.Script)
 	}
 	// Cross-subnet mapping target emits a dedicated hairpin rule
-	crossCfg := parsed.PortMapping
+	crossCfg := baseCfg
 	crossCfg.Mappings = []PortMapping{{
 		Protocol: "tcp", DstPort: "8443", ToAddresses: "10.2.1.10", ToPorts: "443", Comment: "remote-subnet",
 	}}
@@ -99,8 +90,8 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	}
 
 	// Single-rule preview without cleanup header.
-	singleCfg := parsed.PortMapping
-	singleCfg.Mappings = parsed.PortMapping.Mappings[1:2]
+	singleCfg := baseCfg
+	singleCfg.Mappings = baseCfg.Mappings[1:2]
 	singleRes, err := GeneratePortMappingWithOptions(singleCfg, false)
 	if err != nil {
 		t.Fatalf("GeneratePortMappingWithOptions(false) failed: %v", err)
@@ -113,7 +104,7 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	}
 
 	// Empty tags must never generate empty regex comment~"\$".
-	emptyTagCfg := parsed.PortMapping
+	emptyTagCfg := baseCfg
 	emptyTagCfg.DynWanTag = ""
 	emptyTagCfg.HairpinTag = ""
 	emptyTagRes, err := GeneratePortMappingWithOptions(emptyTagCfg, true)
@@ -131,7 +122,7 @@ func TestParseAndGeneratePortMapping(t *testing.T) {
 	}
 
 	// Regex metacharacters in custom tags must be escaped.
-	metaTagCfg := parsed.PortMapping
+	metaTagCfg := baseCfg
 	metaTagCfg.DynWanTag = "[pm:dnat]"
 	metaTagCfg.HairpinTag = "pm.hairpin+"
 	metaTagRes, err := GeneratePortMappingWithOptions(metaTagCfg, true)
@@ -219,80 +210,6 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	fwdWanIdx := strings.Index(res.Script, `comment="defconf: drop all from WAN not DSTNATed"`)
 	if ftIdx < 0 || fwdInvIdx < 0 || fwdWanIdx < 0 || ftIdx > fwdInvIdx || fwdInvIdx > fwdWanIdx {
 		t.Fatalf("expected forward guard rules after fasttrack:\n%s", res.Script)
-	}
-}
-
-func TestServiceDefaultConfigAndSave(t *testing.T) {
-	home := t.TempDir()
-	p, err := paths.Discover(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sfs := &safefs.Manager{
-		BackupDir:       p.BackupDir,
-		IsSensitivePath: p.IsSensitivePath,
-	}
-	svc := &Service{Paths: p, SafeFS: sfs}
-
-	if err := os.MkdirAll(filepath.Dir(p.ROSConfigFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p.ROSConfigFile, []byte(samplePortMappingConfig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	ov, err := svc.Overview("")
-	if err != nil {
-		t.Fatalf("Overview failed: %v", err)
-	}
-	wantCfg := filepath.Join(home, ".local", "apps", "init", "tools", "rosScripts", "config")
-	if !ov.ConfigExists || ov.ConfigPath != wantCfg {
-		t.Fatalf("unexpected overview config path: %+v", ov)
-	}
-	if len(ov.PortMapping.Mappings) != 4 || ov.PortMappingScript == "" {
-		t.Fatalf("expected parsed mappings and generated script: %+v", ov)
-	}
-
-	// SetupFromConfig should read subnet & brName from default config and merge overrides.
-	setupRes, err := svc.SetupFromConfig("", false, SetupConfig{
-		AdminUserPassword: "secret",
-		PPPoEUser:         "u1",
-		PPPoEPassword:     "p1",
-	})
-	if err != nil {
-		t.Fatalf("SetupFromConfig failed: %v", err)
-	}
-	if setupRes.Network.Subnet != "10.1.1.0/24" || setupRes.ConfigPath != p.ROSConfigFile {
-		t.Fatalf("expected setup to inherit 10.1.1.0/24 from default config: %+v", setupRes)
-	}
-
-	// SaveConfig should preserve trailing commented mappings while adding a rule.
-	pm := ov.PortMapping
-	pm.Mappings = append(pm.Mappings, PortMapping{
-		Protocol:    "tcp",
-		DstPort:     "8080",
-		ToAddresses: "10.1.1.50",
-		Comment:     "web",
-	})
-	saveRes, err := svc.SaveConfig(SaveConfigRequest{
-		PortMapping: pm,
-		DryRun:      false,
-	})
-	if err != nil {
-		t.Fatalf("SaveConfig failed: %v", err)
-	}
-	if !saveRes.HasDiff || saveRes.BackupID == "" {
-		t.Fatalf("expected diff and backup ID: %+v", saveRes)
-	}
-	savedRaw, err := os.ReadFile(p.ROSConfigFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(savedRaw), `"tcp|8080|10.1.1.50||web"`) {
-		t.Fatalf("missing newly saved rule:\n%s", string(savedRaw))
-	}
-	if !strings.Contains(string(savedRaw), `# "tcp|52400|10.1.1.121|32400|plex server gamePC"`) {
-		t.Fatalf("commented mapping line should be preserved:\n%s", string(savedRaw))
 	}
 }
 
@@ -424,27 +341,7 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		t.Fatalf("fasttrack snippet missing safe place-before:\n%s", ftRes.Script)
 	}
 
-	// 4. ParseConfig supports new setup keys in strict mode.
-	rawConf := `subnet=10.9.0.0/24
-wanMode=dhcp
-wanPort=1
-enableFastTrack=true
-enableIPv6=true
-ipv6PoolName=myV6
-ipv6PrefixLength=60
-ipv6NDMTU=1480
-sshLanOnly=true
-wwwLanOnly=true
-`
-	parsed, err := ParseConfig(rawConf, true)
-	if err != nil {
-		t.Fatalf("ParseConfig strict failed: %v", err)
-	}
-	if parsed.Setup.WanMode != WanModeDHCP || !BoolOr(parsed.Setup.EnableFastTrack, false) || !parsed.Setup.EnableIPv6 || parsed.Setup.IPv6PoolName != "myV6" || !BoolOr(parsed.Setup.WWWLanOnly, false) {
-		t.Fatalf("unexpected parsed setup: %+v", parsed.Setup)
-	}
-
-	// 5. FastTrack defaults to enabled, and can be explicitly disabled.
+	// 4. FastTrack defaults to enabled, and can be explicitly disabled.
 	defaultRes, err := GenerateSetup(SetupConfig{
 		WanMode:           WanModeDHCP,
 		AdminUserPassword: "secret",
@@ -571,10 +468,6 @@ wwwLanOnly=true
 	}
 	if strings.Index(fwClean.Script, `comment="allow ssh port"`) > strings.Index(fwClean.Script, `/ip service set ssh port=20000`) {
 		t.Fatalf("firewall allow ssh rule must precede /ip service set ssh:\n%s", fwClean.Script)
-	}
-	// Legacy .conf files containing deprecated lanListName still parse cleanly in strict mode.
-	if _, err := ParseConfig("lanListName=local\nsubnet=10.1.0.0/24\n", true); err != nil {
-		t.Fatalf("legacy lanListName should be accepted by ParseConfig: %v", err)
 	}
 }
 
@@ -763,29 +656,9 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 	if !strings.Contains(sshSnip.Script, `strong-crypto=yes`) {
 		t.Fatalf("expected strong-crypto=yes in ModuleSSH snippet:\n%s", sshSnip.Script)
 	}
-
-	// 5. ParseConfig accepts new keys in strict mode.
-	rawConf := `subnet=10.1.0.0/24
-dnsCacheSize=10M
-enableBackup=true
-backupEmailTo=ops@example.com
-backupInterval=5d
-backupIncludeRSC=true
-enableCFDDNS=true
-cfDdnsDomain=home.example.com
-cfDdnsTTL=1
-cfDdnsProxied=true
-`
-	parsed, err := ParseConfig(rawConf, true)
-	if err != nil {
-		t.Fatalf("ParseConfig strict failed for new keys: %v", err)
-	}
-	if parsed.Setup.DNSCacheSize != "10M" || !parsed.Setup.EnableBackup || !parsed.Setup.EnableCFDDNS || parsed.Setup.CFDDNSTTL != 1 || !parsed.Setup.CFDDNSProxied {
-		t.Fatalf("unexpected parsed config: %+v", parsed.Setup)
-	}
 }
 
-func TestSystemEnhancementsAndMerge(t *testing.T) {
+func TestSystemEnhancements(t *testing.T) {
 	// 1. Custom DHCP pool range + validation errors.
 	lanRes, err := GenerateSetupSnippet(SetupConfig{
 		Subnet:        "10.1.1.0/24",
@@ -889,68 +762,9 @@ func TestSystemEnhancementsAndMerge(t *testing.T) {
 	}, SetupSnippetOptions{Module: ModuleSSH}); err == nil {
 		t.Fatal("expected error for invalid sshHostKeyType")
 	}
-
-	// 5. ParseConfig strict mode accepts all new keys.
-	parsed, err := ParseConfig(`dhcpPoolStart=10.1.1.100
-dhcpPoolEnd=10.1.1.199
-enableTimeNTP=true
-timeZone=Asia/Shanghai
-enableNTP=true
-ntpServers=time.apple.com,time.windows.com
-enableSSHConfig=true
-sshPublicKey=ssh-ed25519 AAAAC3 test
-sshKeyComment=laptop
-sshHostKeyType=rsa
-sshKnownHostsValidation=false
-enableUPnP=true
-upnpAllowDisableExt=true
-upnpWhitelist=10.1.1.29|qb
-enableLogFilter=true
-logFilterTopics=info,!fetch
-enableConntrackTuning=true
-conntrackUDPTimeout=10s
-`, true)
-	if err != nil {
-		t.Fatalf("strict ParseConfig failed: %v", err)
-	}
-	if parsed.Setup.DHCPPoolStart != "10.1.1.100" || parsed.Setup.TimeZone != "Asia/Shanghai" || !parsed.Setup.EnableUPnP || !BoolOr(parsed.Setup.EnableLogFilter, false) || !BoolOr(parsed.Setup.EnableConntrackTuning, false) {
-		t.Fatalf("unexpected parsed fields: %+v", parsed.Setup)
-	}
-
-	// 6. MergeSetupConfig preserves previously missed fields and new fields.
-	base := SetupConfig{
-		DNSCacheSize: "16M",
-		ExtraServices: []ExtraServiceConfig{
-			{Name: "ftp", Enabled: true, Port: "2121", LanOnly: BoolPtr(true)},
-		},
-		EnableBackup:          true,
-		BackupEmailTo:         "ops@example.com",
-		EnableCFDDNS:          true,
-		CFDDNSDomain:          "home.example.com",
-		TimeZone:              "Asia/Shanghai",
-		EnableLogFilter:       BoolPtr(true),
-		EnableConntrackTuning: BoolPtr(true),
-		ConntrackUDPTimeout:   "15s",
-	}
-	over := SetupConfig{
-		DHCPPoolStart: "10.1.1.100",
-		DHCPPoolEnd:   "10.1.1.199",
-		EnableUPnP:    true,
-		UPnPWhitelist: "10.1.1.29",
-	}
-	merged := MergeSetupConfig(base, over)
-	if merged.DNSCacheSize != "16M" || len(merged.ExtraServices) != 1 || merged.ExtraServices[0].Port != "2121" {
-		t.Fatalf("merge lost dnsCacheSize or extraServices: %+v", merged)
-	}
-	if !merged.EnableBackup || merged.BackupEmailTo != "ops@example.com" || !merged.EnableCFDDNS || merged.CFDDNSDomain != "home.example.com" {
-		t.Fatalf("merge lost backup/cf_ddns fields: %+v", merged)
-	}
-	if merged.TimeZone != "Asia/Shanghai" || !BoolOr(merged.EnableLogFilter, false) || !BoolOr(merged.EnableConntrackTuning, false) || merged.ConntrackUDPTimeout != "15s" || merged.DHCPPoolStart != "10.1.1.100" || !merged.EnableUPnP {
-		t.Fatalf("merge lost new fields: %+v", merged)
-	}
 }
 
-func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
+func TestSetupHardeningChecksAndProfiles(t *testing.T) {
 	// 1. Version gating + linkage warnings + fault-tolerant wrapping.
 	res, err := GenerateSetup(SetupConfig{
 		TargetROSVersion:        ROSVersion722,
@@ -1024,22 +838,6 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 		t.Fatalf("effectiveBackupEmailTo = %q, want noreply@example.com", got)
 	}
 
-	// ParseConfig & RenderUpdatedSetupConfig round-trip emailFrom.
-	parsedEmail, err := ParseConfig("emailHost=smtp.resend.com\nemailUser=resend\nemailFrom=noreply@example.com\n", false)
-	if err != nil {
-		t.Fatalf("ParseConfig emailFrom failed: %v", err)
-	}
-	if parsedEmail.Setup.EmailFrom != "noreply@example.com" {
-		t.Fatalf("parsed EmailFrom = %q, want noreply@example.com", parsedEmail.Setup.EmailFrom)
-	}
-	renderedEmail := RenderUpdatedSetupConfig("", parsedEmail.Setup, true)
-	if !strings.Contains(renderedEmail, "emailFrom=noreply@example.com") {
-		t.Fatalf("expected emailFrom in rendered conf:\n%s", renderedEmail)
-	}
-	if got := MergeSetupConfig(SetupConfig{EmailFrom: "base@example.com"}, SetupConfig{}); got.EmailFrom != "base@example.com" {
-		t.Fatalf("MergeSetupConfig dropped EmailFrom: %q", got.EmailFrom)
-	}
-
 	// 2. Profile store CRUD + secret redaction by default.
 	tmp := t.TempDir()
 	p, err := paths.Discover(tmp)
@@ -1069,34 +867,6 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 	after, err := svc.ListProfiles()
 	if err != nil || len(after) != 0 {
 		t.Fatalf("expected empty profiles after delete, err=%v list=%+v", err, after)
-	}
-
-	// 3. RenderUpdatedSetupConfig preserves portMapping block and updates setup keys.
-	origConf := `gateway=10.1.1.1
-subnet=10.1.1.0/24
-bridge=br-lan
-wan=pppoe-out1
-adminUserPassword=old-secret
-mappings=(
-"tcp|2200|10.1.1.33|22|socks33 ssh"
-)
-`
-	updatedConf := RenderUpdatedSetupConfig(origConf, SetupConfig{
-		TargetROSVersion:  ROSVersion725,
-		StartupDelaySec:   IntPtr(5),
-		SelfDeleteScript:  BoolPtr(true),
-		Subnet:            "10.2.0.0/24",
-		AdminUserPassword: "new-secret-should-redact",
-		EnableLogFilter:   BoolPtr(true),
-	}, true)
-	if !strings.Contains(updatedConf, `"tcp|2200|10.1.1.33|22|socks33 ssh"`) {
-		t.Fatalf("expected mappings preserved:\n%s", updatedConf)
-	}
-	if strings.Contains(updatedConf, "new-secret-should-redact") || strings.Contains(updatedConf, "old-secret") {
-		t.Fatalf("expected secrets redacted:\n%s", updatedConf)
-	}
-	if _, err := ParseConfig(updatedConf, false); err != nil {
-		t.Fatalf("updated conf failed ParseConfig: %v\n%s", err, updatedConf)
 	}
 }
 
@@ -1184,20 +954,6 @@ func TestRouterIPGatewayPasswordWarningAndDefaults(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected error for invalid dhcpDNS")
 	}
-	renderedConf := RenderUpdatedSetupConfig("", SetupConfig{
-		DHCPDNS:   "10.1.1.2",
-		DNSServer: "223.5.5.5,119.29.29.29",
-	}, true)
-	parsedConf, err := ParseConfig(renderedConf, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v\n%s", err, renderedConf)
-	}
-	if parsedConf.Setup.DHCPDNS != "10.1.1.2" {
-		t.Fatalf("expected dhcpDNS=10.1.1.2 after round-trip, got %q", parsedConf.Setup.DHCPDNS)
-	}
-	if merged := MergeSetupConfig(SetupConfig{}, parsedConf.Setup); merged.DHCPDNS != "10.1.1.2" {
-		t.Fatalf("expected merged dhcpDNS=10.1.1.2, got %q", merged.DHCPDNS)
-	}
 }
 
 func TestCFDDNSSyncPubIP(t *testing.T) {
@@ -1254,28 +1010,6 @@ func TestCFDDNSSyncPubIP(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(collRes.Warnings, "\n"), "同名") {
 		t.Fatalf("expected same-name warning, got: %+v", collRes.Warnings)
-	}
-
-	// 4. ParseConfig inherits addressList into CFDDNSV4PubList unless overridden, and RenderUpdatedSetupConfig persists it.
-	parsedInherited, err := ParseConfig("addressList=wan_pub_ip\nenableCFDDNS=true\ncfDdnsDomain=home.example.com\n", false)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
-	}
-	if parsedInherited.Setup.CFDDNSV4PubList != "wan_pub_ip" {
-		t.Fatalf("CFDDNSV4PubList = %q, want wan_pub_ip", parsedInherited.Setup.CFDDNSV4PubList)
-	}
-
-	parsedExplicit, err := ParseConfig("addressList=wan_pub_ip\ncfDdnsSyncPubIP=false\ncfDdnsV4PubList=custom_pub\n", false)
-	if err != nil {
-		t.Fatalf("ParseConfig explicit failed: %v", err)
-	}
-	if parsedExplicit.Setup.CFDDNSV4PubList != "custom_pub" || BoolOr(parsedExplicit.Setup.CFDDNSSyncPubIP, true) {
-		t.Fatalf("unexpected explicit parsed fields: %+v", parsedExplicit.Setup)
-	}
-
-	rendered := RenderUpdatedSetupConfig("", parsedExplicit.Setup, true)
-	if !strings.Contains(rendered, "cfDdnsSyncPubIP=false") || !strings.Contains(rendered, "cfDdnsV4PubList=custom_pub") {
-		t.Fatalf("RenderUpdatedSetupConfig missing pub_ip fields:\n%s", rendered)
 	}
 }
 
@@ -1370,25 +1104,6 @@ func TestLanRoutesAndModemAccess(t *testing.T) {
 		t.Fatal("expected error for modem network address")
 	}
 
-	// Round-trip .conf parse & render & merge.
-	rendered := RenderUpdatedSetupConfig("", cfg, true)
-	parsed, err := ParseConfig(rendered, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed on rendered conf: %v\n%s", err, rendered)
-	}
-	if !parsed.Setup.EnableModemAccess || parsed.Setup.ModemInterfaceIP != "192.168.1.2/24" {
-		t.Fatalf("unexpected modem fields after round-trip: %+v", parsed.Setup)
-	}
-	if !parsed.Setup.EnableLanRoutes || len(parsed.Setup.LanRoutes) != 1 || len(parsed.Setup.StaticRoutes) != 1 {
-		t.Fatalf("unexpected route fields after round-trip: %+v", parsed.Setup)
-	}
-	if parsed.Setup.LanRoutes[0].DstAddress != "10.2.0.0/16" || parsed.Setup.StaticRoutes[0].RoutingTable != "wg-mark" {
-		t.Fatalf("unexpected route values: lan=%+v static=%+v", parsed.Setup.LanRoutes, parsed.Setup.StaticRoutes)
-	}
-	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
-	if len(merged.LanRoutes) != 1 || len(merged.StaticRoutes) != 1 || !merged.EnableModemAccess {
-		t.Fatalf("MergeSetupConfig dropped route/modem fields: %+v", merged)
-	}
 	if def := WithSetupDefaults(SetupConfig{}); def.TargetROSVersion != ROSVersion725 {
 		t.Fatalf("default TargetROSVersion = %q, want %q", def.TargetROSVersion, ROSVersion725)
 	}
@@ -1515,22 +1230,6 @@ func TestL2AccessHardeningDefaultsAndConfig(t *testing.T) {
 	if strings.Contains(offRes.Script, `/tool mac-server`) || strings.Contains(offRes.Script, `/ip neighbor discovery-settings`) {
 		t.Fatalf("expected L2 hardening skipped when false:\n%s", offRes.Script)
 	}
-
-	rendered := RenderUpdatedSetupConfig("", SetupConfig{
-		MacServerLanOnly:         BoolPtr(false),
-		NeighborDiscoveryLanOnly: BoolPtr(true),
-	}, true)
-	parsed, err := ParseConfig(rendered, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v\n%s", err, rendered)
-	}
-	if BoolOr(parsed.Setup.MacServerLanOnly, true) || !BoolOr(parsed.Setup.NeighborDiscoveryLanOnly, false) {
-		t.Fatalf("unexpected parsed L2 flags: mac=%v neighbor=%v", parsed.Setup.MacServerLanOnly, parsed.Setup.NeighborDiscoveryLanOnly)
-	}
-	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
-	if BoolOr(merged.MacServerLanOnly, true) || !BoolOr(merged.NeighborDiscoveryLanOnly, false) {
-		t.Fatalf("unexpected merged L2 flags: %+v", merged)
-	}
 }
 
 func TestMgmtBruteForceGuard(t *testing.T) {
@@ -1630,26 +1329,8 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 		t.Fatalf("LAN-only www should be skipped in unified ModuleServices snippet:\n%s", snip.Script)
 	}
 
-	// 5. Validation & .conf round-trip & MergeSetupConfig.
 	if _, err := GenerateSetupSnippet(SetupConfig{MgmtGuardMaxAttempts: 1}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
 		t.Fatal("expected error for MgmtGuardMaxAttempts=1")
-	}
-	rendered := RenderUpdatedSetupConfig("", SetupConfig{
-		EnableMgmtBruteForceGuard: BoolPtr(false),
-		MgmtGuardMaxAttempts:      5,
-		MgmtGuardWindow:           "3m",
-		MgmtGuardBanDuration:      "2h",
-	}, true)
-	parsed, err := ParseConfig(rendered, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
-	}
-	if BoolOr(parsed.Setup.EnableMgmtBruteForceGuard, true) || parsed.Setup.MgmtGuardMaxAttempts != 5 || parsed.Setup.MgmtGuardWindow != "3m" || parsed.Setup.MgmtGuardBanDuration != "2h" {
-		t.Fatalf("unexpected parsed guard config: %+v", parsed.Setup)
-	}
-	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
-	if BoolOr(merged.EnableMgmtBruteForceGuard, true) || merged.MgmtGuardMaxAttempts != 5 || merged.MgmtGuardBanDuration != "2h" {
-		t.Fatalf("unexpected merged guard config: %+v", merged)
 	}
 }
 
@@ -1774,19 +1455,6 @@ func TestScriptFilenameAndIPv6ManagementPorts(t *testing.T) {
 	if !strings.Contains(strings.Join(svcSnip.Warnings, "\n"), "IPv6") {
 		t.Fatalf("expected ModuleServices warning reminding IPv6 sync, got: %+v", svcSnip.Warnings)
 	}
-
-	// 7. .conf round-trip and MergeSetupConfig for scriptFilename.
-	rendered := RenderUpdatedSetupConfig("", SetupConfig{ScriptFilename: "setup-nj.rsc"}, true)
-	parsed, err := ParseConfig(rendered, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
-	}
-	if parsed.Setup.ScriptFilename != "setup-nj.rsc" {
-		t.Fatalf("parsed ScriptFilename = %q, want setup-nj.rsc", parsed.Setup.ScriptFilename)
-	}
-	if got := MergeSetupConfig(SetupConfig{ScriptFilename: "base.rsc"}, SetupConfig{}); got.ScriptFilename != "base.rsc" {
-		t.Fatalf("MergeSetupConfig dropped ScriptFilename: %q", got.ScriptFilename)
-	}
 }
 
 func TestMgmtWhitelist(t *testing.T) {
@@ -1903,19 +1571,6 @@ func TestMgmtWhitelist(t *testing.T) {
 			t.Fatalf("expected validation error for mgmtWhitelist=%q", bad)
 		}
 	}
-
-	// 6. .conf round-trip & MergeSetupConfig.
-	rendered := RenderUpdatedSetupConfig("", SetupConfig{
-		MgmtWhitelist: "1.2.3.4|office\nddns.example.com|home",
-	}, true)
-	parsed, err := ParseConfig(rendered, true)
-	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
-	}
-	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
-	if merged.MgmtWhitelist != "1.2.3.4|office,ddns.example.com|home" {
-		t.Fatalf("unexpected merged MgmtWhitelist: %q", merged.MgmtWhitelist)
-	}
 }
 
 func TestMgmtModeSwitch(t *testing.T) {
@@ -2008,22 +1663,90 @@ func TestMgmtModeSwitch(t *testing.T) {
 	}, SetupSnippetOptions{Module: ModuleServices}); err == nil {
 		t.Fatal("expected error when EnableMgmtBruteForceGuard=false with EnableMgmtModeSwitch=true")
 	}
+}
 
-	// 4. .conf round-trip & MergeSetupConfig.
-	rendered := RenderUpdatedSetupConfig("", SetupConfig{
-		MgmtWhitelist:        "1.2.3.4|office",
-		EnableMgmtModeSwitch: true,
-		MgmtDefaultMode:      "bruteforce",
-	}, true)
-	parsed, err := ParseConfig(rendered, true)
+func TestGenerateSetupWithPortMapping(t *testing.T) {
+	baseSetup := SetupConfig{
+		Subnet:            "10.1.0.0/24",
+		BrName:            "br-lan",
+		WanMode:           WanModeDHCP,
+		AdminUserPassword: "Str0ng!Pass#2026",
+		EnableCFDDNS:      true,
+		CFDDNSZoneID:      "z1",
+		CFDDNSToken:       "t1",
+		CFDDNSDomain:      "home.example.com",
+		CFDDNSSyncPubIP:   BoolPtr(true),
+		CFDDNSV4PubList:   "pub_ip",
+	}
+	pmCfg := PortMappingConfig{
+		Subnet:      "10.1.0.0/24",
+		Bridge:      "br-lan",
+		DynWanTag:   "pm-dnat",
+		HairpinTag:  "pm-hairpin",
+		AddressList: "pub_ip",
+		Mappings: []PortMapping{
+			{Protocol: "tcp", DstPort: "8443", ToAddresses: "10.1.0.20", ToPorts: "443", Comment: "nas"},
+		},
+	}
+
+	// 1. Happy path: fault-tolerant port-mapping block without remove header, placed before self-delete.
+	res, err := GenerateSetupWithOptions(baseSetup, SetupOptions{
+		IncludePortMapping: true,
+		PortMapping:        pmCfg,
+	})
 	if err != nil {
-		t.Fatalf("ParseConfig failed: %v", err)
+		t.Fatalf("GenerateSetupWithOptions failed: %v", err)
 	}
-	if !parsed.Setup.EnableMgmtModeSwitch || parsed.Setup.MgmtDefaultMode != "bruteforce" {
-		t.Fatalf("unexpected parsed switch fields: %+v", parsed.Setup)
+	if res.PortMappingCount != 1 {
+		t.Fatalf("PortMappingCount = %d, want 1", res.PortMappingCount)
 	}
-	merged := MergeSetupConfig(SetupConfig{}, parsed.Setup)
-	if !merged.EnableMgmtModeSwitch || merged.MgmtDefaultMode != "bruteforce" {
-		t.Fatalf("unexpected merged switch fields: %+v", merged)
+	if strings.Contains(res.Script, `/ip firewall nat remove [find chain=dstnat`) {
+		t.Fatalf("setup.rsc port-mapping block should not emit cleanup remove header:\n%s", res.Script)
+	}
+	pmIdx := strings.Index(res.Script, `:log info "ros-setup: port-mapping ok"`)
+	delIdx := strings.Index(res.Script, `/file remove [find name="setup.rsc"]`)
+	if pmIdx < 0 || delIdx < 0 || pmIdx > delIdx {
+		t.Fatalf("port-mapping block must appear before self-delete (pm=%d, del=%d):\n%s", pmIdx, delIdx, res.Script)
+	}
+	if !strings.Contains(res.Script, `dst-address-list=pub_ip dst-port=8443 to-addresses=10.1.0.20 to-ports=443 comment="nas pm-dnat"`) {
+		t.Fatalf("missing port-mapping dstnat rule in setup.rsc:\n%s", res.Script)
+	}
+	if strings.Contains(strings.Join(res.Warnings, "\n"), "pub_ip") {
+		t.Fatalf("unexpected pub_ip warning when CF DDNS syncs pub_ip: %+v", res.Warnings)
+	}
+
+	// 2. Warnings when CF DDNS is disabled or subnet/bridge/address_list mismatch.
+	noCFSetup := baseSetup
+	noCFSetup.EnableCFDDNS = false
+	mismatchPM := pmCfg
+	mismatchPM.Subnet = "10.2.0.0/24"
+	mismatchPM.Bridge = "br-other"
+	mismatchPM.AddressList = "custom_pub"
+	warnRes, err := GenerateSetupWithOptions(noCFSetup, SetupOptions{
+		IncludePortMapping: true,
+		PortMapping:        mismatchPM,
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetupWithOptions mismatch failed: %v", err)
+	}
+	joined := strings.Join(warnRes.Warnings, "\n")
+	for _, want := range []string{"10.2.0.0/24", "br-other", "未开启 Cloudflare DDNS 同步公网 IPv4 列表", "custom_pub"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected warning containing %q, got:\n%s", want, joined)
+		}
+	}
+
+	// 3. Empty mappings emits informational warning without error.
+	emptyPM := pmCfg
+	emptyPM.Mappings = nil
+	emptyRes, err := GenerateSetupWithOptions(baseSetup, SetupOptions{
+		IncludePortMapping: true,
+		PortMapping:        emptyPM,
+	})
+	if err != nil {
+		t.Fatalf("GenerateSetupWithOptions empty mappings failed: %v", err)
+	}
+	if emptyRes.PortMappingCount != 0 || !strings.Contains(strings.Join(emptyRes.Warnings, "\n"), "没有已选条目") {
+		t.Fatalf("unexpected empty mappings result: count=%d warnings=%+v", emptyRes.PortMappingCount, emptyRes.Warnings)
 	}
 }

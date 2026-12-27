@@ -1,4 +1,5 @@
-import type { ROSPortMapping, ROSPortMappingConfig } from '../../types/api';
+import type { ROSPortMapping, ROSPortMappingConfig, ROSSetupConfig } from '../../types/api';
+import { derivePortMappingFromSetup } from './setupTypes';
 
 export type PortMappingGlobals = Omit<ROSPortMappingConfig, 'mappings'>;
 
@@ -101,6 +102,32 @@ export function normalizePortMappingConfig(
     mappings: incoming?.mappings ?? [],
   });
   return toPortMappingConfig(form.globals, form.rows);
+}
+
+export function isPortMappingFollowingSetup(
+  setupCfg: ROSSetupConfig,
+  pmCfg: ROSPortMappingConfig,
+): boolean {
+  const derived = derivePortMappingFromSetup(setupCfg);
+  const sub = (pmCfg.subnet || '').trim();
+  const br = (pmCfg.bridge || '').trim();
+  const addr = (pmCfg.address_list || '').trim();
+  return (
+    (!sub || sub === derived.subnet) &&
+    (!br || br === derived.bridge) &&
+    (!addr || addr === derived.address_list)
+  );
+}
+
+export function alignPortMappingWithSetup(
+  setupCfg: ROSSetupConfig,
+  pmCfg: ROSPortMappingConfig,
+): ROSPortMappingConfig {
+  if (!isPortMappingFollowingSetup(setupCfg, pmCfg)) return pmCfg;
+  return {
+    ...pmCfg,
+    ...derivePortMappingFromSetup(setupCfg),
+  };
 }
 
 /** 会写入 config 的内容的指纹，不受勾选状态和空白行影响。 */

@@ -46,6 +46,7 @@ export function usePortMapping() {
 
   return {
     form,
+    baseline,
     edited,
     filledRows,
     selectedRows,
@@ -53,7 +54,7 @@ export function usePortMapping() {
     removed: removed?.row ?? null,
     setMode: setChosenMode,
 
-    /** 填入从文件读到的内容；force 为 false 时不覆盖未保存的修改。 */
+    /** 填入从档案读到的内容；force 为 false 时不覆盖未保存的修改。 */
     seed(cfg: ROSPortMappingConfig, force: boolean) {
       const incoming = formFromConfig(cfg);
       const current = latest.current;
@@ -64,10 +65,6 @@ export function usePortMapping() {
       }
       setBaseline(incoming);
       reset(incoming);
-    },
-    /** 从 .conf 导入到当前表单，保留原有基线以便触发未保存对比与还原。 */
-    importConfig(cfg: ROSPortMappingConfig) {
-      reset(formFromConfig(cfg));
     },
     markSaved() {
       setBaseline(latest.current.form);
