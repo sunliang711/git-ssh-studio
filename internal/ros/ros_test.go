@@ -993,6 +993,7 @@ func TestSetupHardeningChecksProfilesAndConfSave(t *testing.T) {
 	joinedWarnings := strings.Join(res.Warnings, "\n")
 	for _, want := range []string{
 		"未启用或未填全 Email SMTP",
+		"device-mode",
 		"日志降噪",
 		"upnplist 白名单为空",
 		"低于 7.25",

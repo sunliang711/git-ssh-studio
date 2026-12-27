@@ -402,6 +402,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}
 		warnings := []string{
 			"运行前请确保路由器已配置好 `/tool e-mail` SMTP 参数。",
+			deviceModeWarning,
 		}
 		if BoolOr(cfg.BackupIncludeRSC, true) {
 			warnings = append(warnings, "已开启同时导出 .rsc 文本配置（含 show-sensitive），请注意妥善保管备份邮件。")
@@ -527,6 +528,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if w := checkLeadingTrailingWhitespaceWarning("Cloudflare API Token", cfg.CFDDNSToken); w != "" {
 			warnings = append(warnings, w)
 		}
+		warnings = append(warnings, deviceModeWarning)
 		return &SetupSnippetResult{
 			Module:   ModuleCFDDNS,
 			Title:    "Cloudflare DDNS (双栈 + 兜底校准)",

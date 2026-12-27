@@ -150,6 +150,8 @@ func checkAdminPasswordWarning(adminUser, pwd string) string {
 	return fmt.Sprintf("管理员密码强度偏弱：%s（仅提醒，不阻止生成）。", strings.Join(issues, "、"))
 }
 
+const deviceModeWarning = "RouterOS 7.17+ 出厂或升级后可能处于受限 device-mode（禁用 fetch / scheduler / email）；若执行 /tool fetch 或定时任务报错 not allowed by device-mode，请先执行 /system/device-mode/update mode=advanced 并按提示拔电重启或短按 Reset/Mode 键确认。"
+
 func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) []string {
 	var warnings []string
 	ver := normalizeTargetROSVersion(cfg.TargetROSVersion)
@@ -180,6 +182,9 @@ func buildSetupWarnings(cfg SetupConfig, netCalc *NetworkCalc, emitEmail bool) [
 	}
 	if cfg.EnableBackup && BoolOr(cfg.BackupIncludeRSC, true) {
 		warnings = append(warnings, "自动备份已勾选同时导出 .rsc（含 show-sensitive 明文配置），请注意保护收件邮箱安全。")
+	}
+	if cfg.EnableBackup || cfg.EnableCFDDNS {
+		warnings = append(warnings, deviceModeWarning)
 	}
 	if cfg.EnableCFDDNS && !BoolOr(cfg.EnableLogFilter, true) {
 		warnings = append(warnings, "已开启 Cloudflare DDNS（默认 2m 快检），建议同时开启「日志降噪 (info,!fetch)」以免日志刷屏。")

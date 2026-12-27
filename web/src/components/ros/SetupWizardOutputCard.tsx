@@ -94,6 +94,9 @@ export const SetupWizardOutputCard: React.FC<SetupWizardOutputCardProps> = ({
             copyLabel="fetch 命令"
             onCopy={onCopy}
           />
+          <p className="text-[11px] text-slate-400">
+            若报错 <code className="text-slate-300">not allowed by device-mode</code>，可展开上方方式一里的「RouterOS 7.17+ 解锁命令」，或先点右上角「下载」并通过 Winbox Files 手动上传。
+          </p>
           <CommandBlock
             label="3. 重置并自动执行（会清空路由器现有配置）"
             command={`/system/reset-configuration no-defaults=yes skip-backup=yes run-after-reset=${scriptName}`}

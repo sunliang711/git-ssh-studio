@@ -25,6 +25,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   const [selectedIP, setSelectedIP] = useState('');
   const [busy, setBusy] = useState(false);
   const [showEmptyTip, setShowEmptyTip] = useState(false);
+  const [showDeviceModeTip, setShowDeviceModeTip] = useState(false);
   // Script served by the active link; regenerating the script does not update an existing link.
   const [servedScript, setServedScript] = useSessionState('ros.drop.script', '');
   const linkOutdated = status.active && servedScript !== '' && servedScript !== script;
@@ -220,6 +221,63 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
             <p className="text-slate-500">
               拉取后执行 <code className="text-slate-400">reset-configuration</code> 会自动清空上述临时配置。若仍超时，请检查 macOS 防火墙 / AP 隔离，或直接通过 Winbox MAC 连接把 <code className="text-slate-400">{targetFilename}</code> 拖进 Files 上传。
             </p>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-sky-500/15 pt-2.5">
+        <button
+          type="button"
+          aria-expanded={showDeviceModeTip}
+          onClick={() => setShowDeviceModeTip((v) => !v)}
+          className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200"
+        >
+          {showDeviceModeTip ? (
+            <ChevronDown className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" />
+          )}
+          报错 not allowed by device-mode？展开 RouterOS 7.17+ 解锁命令
+        </button>
+
+        {showDeviceModeTip && (
+          <div className="mt-2 space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-[11px] text-slate-300">
+            <p className="text-slate-400">
+              RouterOS 7.17+ 出厂或升级后可能处于受限 <code className="text-slate-300">device-mode</code>，默认禁用{' '}
+              <code className="text-slate-300">fetch</code>、<code className="text-slate-300">scheduler</code> 等功能（且{' '}
+              <code className="text-slate-300">reset-configuration</code> 不会重置它），会同时拦截脚本拉取以及自动备份 / CF DDNS 定时任务。
+            </p>
+
+            <CommandBlock
+              label="1. 查看当前受限状态（确认 fetch / scheduler 是否为 no）"
+              command="/system/device-mode/print"
+              copyLabel="device-mode 查看命令"
+              onCopy={onCopy}
+            />
+            <CommandBlock
+              label="2. 放开完整运维模式（推荐，同时解锁 fetch / scheduler / email 等）"
+              command="/system/device-mode/update mode=advanced"
+              copyLabel="device-mode advanced 命令"
+              onCopy={onCopy}
+            />
+            <CommandBlock
+              label="或仅放开本次脚本所需的 fetch 与定时任务"
+              command="/system/device-mode/update fetch=yes scheduler=yes"
+              copyLabel="device-mode 局部解锁命令"
+              onCopy={onCopy}
+            />
+
+            <div className="space-y-1 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+              <p>
+                <strong>必须物理确认（5 分钟内）：</strong>执行 update 后需<strong>拔掉电源重插</strong>、<strong>开机下短按机身 Reset / Mode 键（&lt; 1 秒）</strong>，或虚拟机在宿主机关机再开机；执行 <code className="text-amber-100">/system reboot</code> 软重启会取消修改。
+              </p>
+              <p>
+                <strong>不会丢配置：</strong>正常拔插电源不会清空原有配置（确保未停留在未退出的 Safe Mode，且通电时勿按住 Reset 键）。
+              </p>
+              <p>
+                <strong>远程不便断电时：</strong>可先点右上角「下载」并通过 Winbox Files 上传 <code className="text-amber-100">{targetFilename}</code> 执行重置，但定时备份与 Cloudflare DDNS 仍需后续解锁 <code className="text-amber-100">device-mode</code> 才会生效。
+              </p>
+            </div>
           </div>
         )}
       </div>
