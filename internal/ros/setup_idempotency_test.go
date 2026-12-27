@@ -33,6 +33,23 @@ func assertNotContains(t *testing.T, script string, unwanted ...string) {
 }
 
 // RouterOS before 7.25 redials on every pppoe-client set, so the set must be guarded by a comparison.
+func TestWANSnippetSkipsUnchangedInterface(t *testing.T) {
+	cfg := SetupConfig{WanMode: WanModePPPoE, PPPoEUser: "u", PPPoEPassword: `p$1"x`}
+	script := mustSnippet(t, cfg, ModuleWAN).Script
+	assertContains(t, script,
+		`[/interface pppoe-client get $c password] != "p\$1\"x"`,
+		`[/interface pppoe-client get $c interface] != "ether1.wan"`,
+		`[/interface pppoe-client get $c comment] != "ros-setup: wan") do={`,
+	)
+	assertNotContains(t, script, `get $c profile]`)
+
+	cfg.EnableCFDDNS = true
+	assertContains(t, mustSnippet(t, cfg, ModuleWAN).Script, `[/interface pppoe-client get $c profile] != "pppoe-cf-ddns") do={`)
+
+	assertContains(t, mustSnippet(t, SetupConfig{WanMode: WanModeDHCP}, ModuleWAN).Script,
+		`:if ([/ip dhcp-client get $d disabled] ||`)
+}
+
 // Switching the firewall off must drop the whole managed chain, never leave "drop other traffic" without its accepts.
 // Rules re-added by standalone modules must land where the full setup puts them, not after the tail drop.
 // Option 121 embeds the gateway, so a LAN change must refresh bypass routes already present on the router.

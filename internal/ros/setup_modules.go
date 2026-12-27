@@ -741,7 +741,10 @@ func buildWANBlock(cfg SetupConfig, idempotent bool) (string, error) {
   :if ([:len $c] = 0) do={
     /ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no comment="ros-setup: wan"
   } else={
-    /ip dhcp-client set ($c->0) disabled=no add-default-route=yes use-peer-dns=no comment="ros-setup: wan"
+    :local d ($c->0)
+    :if ([/ip dhcp-client get $d disabled] || [:tostr [/ip dhcp-client get $d add-default-route]] != "yes" || [/ip dhcp-client get $d use-peer-dns] || [/ip dhcp-client get $d comment] != "ros-setup: wan") do={
+      /ip dhcp-client set $d disabled=no add-default-route=yes use-peer-dns=no comment="ros-setup: wan"
+    }
     :if ([:len $c] > 1) do={ :for i from=1 to=([:len $c] - 1) do={ /ip dhcp-client remove ($c->$i) } }
   }
 }
@@ -776,23 +779,30 @@ func buildWANBlock(cfg SetupConfig, idempotent bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		profileArg := ""
+		profileArg, profileDiffers := "", ""
 		if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSPPPOnUp, true) {
 			b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes } }` + "\n")
 			profileArg = ` profile="pppoe-cf-ddns"`
+			profileDiffers = ` || [/interface pppoe-client get $c profile] != "pppoe-cf-ddns"`
 		}
 		if idempotent {
 			b.WriteString(`/ip dhcp-client remove [find comment="ros-setup: wan"]` + "\n")
 			fmt.Fprintf(&b, `:foreach old in=[/interface pppoe-client find comment="ros-setup: wan" name!=%s] do={ :local oldName [/interface pppoe-client get $old name]; /interface list member remove [find list="WAN" interface=$oldName]; /interface pppoe-client remove $old }`+"\n", qPPPoEName)
+			// RouterOS before 7.25 redials on any pppoe-client set, even with identical values, so compare first.
 			fmt.Fprintf(&b, `{
   :local p [/interface pppoe-client find name=%s]
   :if ([:len $p] = 0) do={
     /interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s comment="ros-setup: wan"
   } else={
-    /interface pppoe-client set ($p->0) disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no%s comment="ros-setup: wan"
+    :local c ($p->0)
+    :if ([/interface pppoe-client get $c disabled] || [/interface pppoe-client get $c interface] != %s || [/interface pppoe-client get $c user] != %s || [/interface pppoe-client get $c password] != %s || ![/interface pppoe-client get $c add-default-route] || [/interface pppoe-client get $c use-peer-dns] || [/interface pppoe-client get $c comment] != "ros-setup: wan"%s) do={
+      /interface pppoe-client set $c disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no%s comment="ros-setup: wan"
+    }
   }
 }
-`, qPPPoEName, qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg, qWanEth, qPPPoEUser, qPPPoEPass, profileArg)
+`, qPPPoEName, qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg,
+				qWanEth, qPPPoEUser, qPPPoEPass, profileDiffers,
+				qWanEth, qPPPoEUser, qPPPoEPass, profileArg)
 			wanList, err := buildInterfaceListsBlock(cfg, false, true)
 			if err != nil {
 				return "", err
