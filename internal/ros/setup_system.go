@@ -130,7 +130,7 @@ func buildTimeNTPBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	if BoolOr(cfg.EnableNTP, true) {
 		b.WriteString("/system ntp client set enabled=yes\n")
 		if cleanupExisting {
-			b.WriteString("/system ntp client servers remove [find]\n")
+			b.WriteString("/system ntp client servers remove [find dynamic=no]\n")
 		}
 		rawServers := strings.TrimSpace(cfg.NTPServers)
 		if rawServers == "" {
@@ -426,7 +426,7 @@ func buildUPnPBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	var b strings.Builder
 	if cleanupExisting {
 		b.WriteString("/ip upnp interfaces remove [find]\n")
-		b.WriteString(`/ip firewall address-list remove [find list=upnplist]` + "\n")
+		b.WriteString(`/ip firewall address-list remove [find list=upnplist dynamic=no]` + "\n")
 	}
 	fmt.Fprintf(&b, "/ip upnp set enabled=yes allow-disable-external-interface=%s\n", allowDisableExt)
 	fmt.Fprintf(&b, "/ip upnp interfaces add interface=%s type=internal\n", qBrName)

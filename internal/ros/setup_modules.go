@@ -86,16 +86,14 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		script, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, false, opts.IncludeBridge, opts.CleanupExisting)
+		script, err := buildSetupInterfacesAndLanDHCP(cfg, netCalc, false, opts.IncludeBridge, true)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
 			"已跳过物理网口重命名，避免正在运行的路由器瞬间断网。",
-			fmt.Sprintf("如路由器上已存在网桥 %s，请保持「包含创建网桥」为关闭状态（或勾选清理旧配置以跳过重复建桥）。", cfg.BrName),
-		}
-		if opts.CleanupExisting {
-			warnings = append(warnings, fmt.Sprintf("已开启清理旧配置：将移除网桥 %s 上的同名地址池、DHCP Server 与网段记录后重建，期间可能短暂影响内网续租。", cfg.BrName))
+			fmt.Sprintf("已采用幂等原地更新：若网桥 %s 上已有地址池、DHCP Server 或管理 IP 将直接原地更新，重复执行不会产生冲突；如路由器已存在网桥 %s，请保持「包含创建网桥」关闭（开启时也会自动判重跳过）。", cfg.BrName, cfg.BrName),
+			"若路由器此前通过全量 setup.rsc 初始化且本次更换了内网网段或管理 IP，请确认旧网段/旧管理 IP 是否仍需手动清理。",
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleLanDHCP,
@@ -117,18 +115,13 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 				return nil, fmt.Errorf("缺少必填项: pppoePassword")
 			}
 		}
-		script, err := buildWANBlock(cfg, opts.CleanupExisting)
+		script, err := buildWANBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
 			fmt.Sprintf("当前绑定的 WAN 物理口名称为 %s，如与目标路由器实际网口名不同请先修改再粘贴。", effectiveWanEthName(cfg)),
-		}
-		if opts.CleanupExisting {
-			warnings = append(warnings, "已开启清理旧配置：将移除同名 WAN 客户端及对应 masquerade 规则后重建。")
-			if cfg.WanMode == WanModePPPoE {
-				warnings = append(warnings, fmt.Sprintf("防火墙/NAT/mangle 已改用 interface-list=WAN；若还有其他旧规则直接引用 %s（如 DHCPv6 Client），重建后请检查其接口引用。", cfg.PPPoEName))
-			}
+			"已采用幂等更新：WAN 接口、NAT 与光猫规则均支持重复执行，参数未变化时不会强行断开重建（若此前由全量 setup.rsc 创建且切换了 WAN 模式，请留意清理原 WAN 客户端）。",
 		}
 		if cfg.WanMode == WanModePPPoE {
 			if w := checkLeadingTrailingWhitespaceWarning("PPPoE 宽带密码", cfg.PPPoEPassword); w != "" {
@@ -154,12 +147,16 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if cfg.AdminUserPassword == "" {
 			return nil, fmt.Errorf("缺少必填项: adminUserPassword")
 		}
-		script, err := buildAdminBlock(cfg)
+		script, err := buildAdminBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
 		warnings := []string{
+			"已支持幂等执行：账号不存在时自动创建，已存在时直接更新密码与 full 权限。",
 			"粘贴后请新开一个 SSH/Winbox 会话验证新账号能正常登录，再关闭当前会话。",
+		}
+		if strings.TrimSpace(cfg.AdminUser) == "admin" && BoolOr(cfg.DisableDefaultAdmin, true) {
+			warnings = append(warnings, "当前管理员用户名为默认 admin，已自动跳过「禁用 admin」步骤以免锁门。")
 		}
 		if w := checkLeadingTrailingWhitespaceWarning("管理员密码", cfg.AdminUserPassword); w != "" {
 			warnings = append(warnings, w)
@@ -185,7 +182,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		b.WriteString(listsBlock + "\n")
 		b.WriteString("# 1. 先清理旧的管理端口放行、防爆破规则、白名单与热切换脚本\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n")
-		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
+		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n\n")
 
 		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero)
@@ -303,10 +300,10 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 	case ModuleFastTrack:
 		var b strings.Builder
 		b.WriteString("# IPv4 FastTrack 加速\n")
-		b.WriteString(buildIPv4FastTrackBlock(opts.PlaceBeforeZero, opts.CleanupExisting))
+		b.WriteString(buildIPv4FastTrackBlock(opts.PlaceBeforeZero, true))
 		if opts.IncludeIPv6FT {
 			b.WriteString("\n# IPv6 FastTrack 加速 (RouterOS 7.18+)\n")
-			b.WriteString(buildIPv6FastTrackBlock(opts.PlaceBeforeZero, opts.CleanupExisting))
+			b.WriteString(buildIPv6FastTrackBlock(opts.PlaceBeforeZero, true))
 		}
 		warnings := []string{
 			"FastTrack 流量会绕过部分 mangle / simple queue / IPsec 策略，如使用了复杂分流队列请按需排除标记连接。",
@@ -326,7 +323,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		script, err := buildIPv6Block(cfg, BoolOr(cfg.EnableFastTrack, true), opts.CleanupExisting)
+		script, err := buildIPv6Block(cfg, BoolOr(cfg.EnableFastTrack, true), true)
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +393,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleBackup:
-		script, err := buildBackupBlock(cfg, opts.CleanupExisting)
+		script, err := buildBackupBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
@@ -420,7 +417,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleTimeNTP:
-		script, err := buildTimeNTPBlock(cfg, opts.CleanupExisting)
+		script, err := buildTimeNTPBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
@@ -434,7 +431,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleSSH:
-		script, err := buildSSHBlock(cfg, opts.CleanupExisting, true)
+		script, err := buildSSHBlock(cfg, true, true)
 		if err != nil {
 			return nil, err
 		}
@@ -448,7 +445,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleUPnP:
-		script, err := buildUPnPBlock(cfg, opts.CleanupExisting)
+		script, err := buildUPnPBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
@@ -490,7 +487,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}, nil
 
 	case ModuleCFDDNS:
-		script, err := buildCFDDNSBlock(cfg, opts.CleanupExisting)
+		script, err := buildCFDDNSBlock(cfg, true)
 		if err != nil {
 			return nil, err
 		}
@@ -545,7 +542,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
-		script, err := buildLanRoutesBlock(cfg, netCalc, opts.CleanupExisting)
+		script, err := buildLanRoutesBlock(cfg, netCalc, true)
 		if err != nil {
 			return nil, err
 		}
@@ -565,6 +562,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if hasNotrack {
 			warnings = append(warnings, fmt.Sprintf("已为旁路目标网段生成 /ip firewall raw notrack（入接口 %s），避免非对称路由触发 conntrack 丢包。", cfg.BrName))
 		}
+		warnings = append(warnings, "已为片段生成条目添加 ros-setup: 前缀注释，修改或删减路由后重跑可自动清理旧条目（若此前由全量 setup.rsc 写入且无前缀，需首次按原网段覆盖或手动删旧）。")
 		return &SetupSnippetResult{
 			Module:   ModuleLanRoutes,
 			Title:    "跨网段旁路路由与静态路由",
@@ -578,7 +576,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 	}
 }
 
-func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includePortRename, includeBridge, cleanupExisting bool) (string, error) {
+func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includePortRename, includeBridge, idempotent bool) (string, error) {
 	qBrName, err := QuoteROS(cfg.BrName)
 	if err != nil {
 		return "", err
@@ -615,7 +613,7 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 	}
 
 	if includeBridge {
-		if cleanupExisting {
+		if idempotent {
 			fmt.Fprintf(&b, "{ :if ([:len [/interface bridge find name=%s]] = 0) do={ /interface bridge add name=%s } }\n", qBrName, qBrName)
 		} else {
 			fmt.Fprintf(&b, "/interface bridge add name=%s\n", qBrName)
@@ -629,21 +627,64 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 		}
 	}
 
-	if cleanupExisting {
-		fmt.Fprintf(&b, "/ip dhcp-server remove [find interface=%s or address-pool=%s]\n", qBrName, qPoolName)
-		fmt.Fprintf(&b, "/ip dhcp-server network remove [find address=%q]\n", netCalc.DHCPNetwork)
-		fmt.Fprintf(&b, "/ip pool remove [find name=%s]\n", qPoolName)
-		fmt.Fprintf(&b, "/ip address remove [find interface=%s address=%q]\n", qBrName, netCalc.AdminIP)
-	}
-
 	dhcpDNS, err := effectiveDHCPDNS(cfg, netCalc)
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
-	fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
-	fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s\n", qPoolName, qBrName, cfg.LeaseTime)
-	fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway)
+	if idempotent {
+		fmt.Fprintf(&b, `{
+  :local same [/ip address find interface=%s address=%q]
+  :if ([:len $same] > 0) do={
+    /ip address set ($same->0) disabled=no comment="ros-setup: lan"
+    :if ([:len $same] > 1) do={ :for i from=1 to=([:len $same] - 1) do={ /ip address remove ($same->$i) } }
+    /ip address remove [find interface=%s comment="ros-setup: lan" address!=%q]
+  } else={
+    :local existing [/ip address find interface=%s comment="ros-setup: lan"]
+    :if ([:len $existing] > 0) do={
+      /ip address set ($existing->0) address=%s disabled=no
+      :if ([:len $existing] > 1) do={ :for i from=1 to=([:len $existing] - 1) do={ /ip address remove ($existing->$i) } }
+    } else={
+      /ip address add address=%s interface=%s comment="ros-setup: lan"
+    }
+  }
+}
+`, qBrName, netCalc.AdminIP, qBrName, netCalc.AdminIP, qBrName, netCalc.AdminIP, netCalc.AdminIP, qBrName)
+		fmt.Fprintf(&b, `{
+  :local p [/ip pool find name=%s]
+  :if ([:len $p] = 0) do={
+    /ip pool add name=%s ranges=%s
+  } else={
+    /ip pool set ($p->0) ranges=%s
+  }
+}
+`, qPoolName, qPoolName, netCalc.DHCPRange, netCalc.DHCPRange)
+		fmt.Fprintf(&b, `{
+  :local s [/ip dhcp-server find interface=%s]
+  :if ([:len $s] = 0) do={
+    /ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s
+  } else={
+    /ip dhcp-server set ($s->0) address-pool=%s disabled=no lease-time=%s
+    :if ([:len $s] > 1) do={ :for i from=1 to=([:len $s] - 1) do={ /ip dhcp-server remove ($s->$i) } }
+  }
+}
+`, qBrName, qPoolName, qBrName, cfg.LeaseTime, qPoolName, cfg.LeaseTime)
+		fmt.Fprintf(&b, "/ip dhcp-server network remove [find comment=\"ros-setup: lan\" address!=%q]\n", netCalc.DHCPNetwork)
+		fmt.Fprintf(&b, `{
+  :local n [/ip dhcp-server network find address=%q]
+  :if ([:len $n] = 0) do={
+    /ip dhcp-server network add address=%s dns-server=%s gateway=%s comment="ros-setup: lan"
+  } else={
+    /ip dhcp-server network set ($n->0) dns-server=%s gateway=%s comment="ros-setup: lan"
+    :if ([:len $n] > 1) do={ :for i from=1 to=([:len $n] - 1) do={ /ip dhcp-server network remove ($n->$i) } }
+  }
+}
+`, netCalc.DHCPNetwork, netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway, dhcpDNS, netCalc.Gateway)
+	} else {
+		fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
+		fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
+		fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s\n", qPoolName, qBrName, cfg.LeaseTime)
+		fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway)
+	}
 	if includeBridge {
 		lanList, err := buildInterfaceListsBlock(cfg, true, false)
 		if err != nil {
@@ -684,7 +725,7 @@ func buildInterfaceListsBlock(cfg SetupConfig, includeLAN, includeWAN bool) (str
 	return b.String(), nil
 }
 
-func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
+func buildWANBlock(cfg SetupConfig, idempotent bool) (string, error) {
 	qWanEth, err := QuoteROS(effectiveWanEthName(cfg))
 	if err != nil {
 		return "", err
@@ -692,18 +733,37 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 
 	var b strings.Builder
 	if cfg.WanMode == WanModeDHCP {
-		fmt.Fprintf(&b, "/ip dhcp-client remove [find interface=%s]\n", qWanEth)
-		if cleanupExisting {
-			fmt.Fprintf(&b, "/ip firewall nat remove [find chain=srcnat action=masquerade out-interface=%s]\n", qWanEth)
-			b.WriteString(`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface-list="WAN"]` + "\n")
+		if idempotent {
+			b.WriteString(`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
+			b.WriteString(`:foreach old in=[/interface pppoe-client find comment="ros-setup: wan"] do={ :local oldName [/interface pppoe-client get $old name]; /interface list member remove [find list="WAN" interface=$oldName]; /interface pppoe-client remove $old }` + "\n")
+			fmt.Fprintf(&b, `/ip dhcp-client remove [find comment="ros-setup: wan" interface!=%s]`+"\n", qWanEth)
+			fmt.Fprintf(&b, `{
+  :local c [/ip dhcp-client find interface=%s]
+  :if ([:len $c] = 0) do={
+    /ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no comment="ros-setup: wan"
+  } else={
+    /ip dhcp-client set ($c->0) disabled=no add-default-route=yes use-peer-dns=no comment="ros-setup: wan"
+    :if ([:len $c] > 1) do={ :for i from=1 to=([:len $c] - 1) do={ /ip dhcp-client remove ($c->$i) } }
+  }
+}
+`, qWanEth, qWanEth)
+			wanList, err := buildInterfaceListsBlock(cfg, false, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(wanList)
+			b.WriteString(`/ip firewall nat remove [find chain=srcnat action=masquerade comment="ros-setup: wan masquerade"]` + "\n")
+			b.WriteString(`{ :if ([:len [/ip firewall nat find chain=srcnat action=masquerade out-interface-list="WAN" disabled=no]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade out-interface-list="WAN" comment="ros-setup: wan masquerade" } }` + "\n")
+		} else {
+			fmt.Fprintf(&b, "/ip dhcp-client remove [find interface=%s]\n", qWanEth)
+			fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no\n", qWanEth)
+			wanList, err := buildInterfaceListsBlock(cfg, false, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(wanList)
+			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
 		}
-		fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no\n", qWanEth)
-		wanList, err := buildInterfaceListsBlock(cfg, false, true)
-		if err != nil {
-			return "", err
-		}
-		b.WriteString(wanList)
-		b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
 	} else {
 		qPPPoEUser, err := QuoteROS(cfg.PPPoEUser)
 		if err != nil {
@@ -717,29 +777,45 @@ func buildWANBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if cleanupExisting {
-			fmt.Fprintf(&b, "/ip firewall nat remove [find chain=srcnat action=masquerade out-interface=%s]\n", qPPPoEName)
-			b.WriteString(`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface-list="WAN"]` + "\n")
-			b.WriteString(`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
-			fmt.Fprintf(&b, `/interface list member remove [find list="WAN" interface=%s]`+"\n", qPPPoEName)
-			fmt.Fprintf(&b, "/interface pppoe-client remove [find name=%s]\n", qPPPoEName)
-		}
 		profileArg := ""
 		if cfg.EnableCFDDNS && BoolOr(cfg.CFDDNSPPPOnUp, true) {
 			b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes } }` + "\n")
 			profileArg = ` profile="pppoe-cf-ddns"`
 		}
-		fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s\n",
-			qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg)
-		wanList, err := buildInterfaceListsBlock(cfg, false, true)
-		if err != nil {
-			return "", err
+		if idempotent {
+			b.WriteString(`/ip dhcp-client remove [find comment="ros-setup: wan"]` + "\n")
+			fmt.Fprintf(&b, `:foreach old in=[/interface pppoe-client find comment="ros-setup: wan" name!=%s] do={ :local oldName [/interface pppoe-client get $old name]; /interface list member remove [find list="WAN" interface=$oldName]; /interface pppoe-client remove $old }`+"\n", qPPPoEName)
+			fmt.Fprintf(&b, `{
+  :local p [/interface pppoe-client find name=%s]
+  :if ([:len $p] = 0) do={
+    /interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s comment="ros-setup: wan"
+  } else={
+    /interface pppoe-client set ($p->0) disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no%s comment="ros-setup: wan"
+  }
+}
+`, qPPPoEName, qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg, qWanEth, qPPPoEUser, qPPPoEPass, profileArg)
+			wanList, err := buildInterfaceListsBlock(cfg, false, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(wanList)
+			b.WriteString(`/ip firewall nat remove [find chain=srcnat action=masquerade comment="ros-setup: wan masquerade"]` + "\n")
+			b.WriteString(`{ :if ([:len [/ip firewall nat find chain=srcnat action=masquerade out-interface-list="WAN" disabled=no]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade out-interface-list="WAN" comment="ros-setup: wan masquerade" } }` + "\n")
+			b.WriteString(`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
+			b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
+		} else {
+			fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s\n",
+				qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg)
+			wanList, err := buildInterfaceListsBlock(cfg, false, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(wanList)
+			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
+			b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
 		}
-		b.WriteString(wanList)
-		b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
-		b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
 	}
-	modemBlock, err := buildModemAccessBlock(cfg, cleanupExisting)
+	modemBlock, err := buildModemAccessBlock(cfg, idempotent)
 	if err != nil {
 		return "", err
 	}
@@ -1224,11 +1300,11 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 	// 1. Always clean existing managed firewall rules & address lists first so full setup
 	// and standalone snippet share one idempotent whole-block path.
 	if enableFW {
-		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
+		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n")
 	} else if enableSvcs {
-		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist]` + "\n")
+		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n")
 	}
@@ -1237,12 +1313,18 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 	}
 
 	// 2. Sync UPnP & upnplist before input chain references !upnplist.
-	if opts.includeUPnP && cfg.EnableUPnP {
-		upnpBlock, err := buildUPnPBlock(cfg, true)
-		if err != nil {
-			return "", err
+	if opts.includeUPnP {
+		if cfg.EnableUPnP {
+			upnpBlock, err := buildUPnPBlock(cfg, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(upnpBlock)
+		} else {
+			b.WriteString("/ip upnp set enabled=no\n")
+			b.WriteString("/ip upnp interfaces remove [find]\n")
+			b.WriteString(`/ip firewall address-list remove [find list=upnplist dynamic=no]` + "\n")
 		}
-		b.WriteString(upnpBlock)
 	}
 
 	// 3. IPv4 input chain (accepts LAN traffic first, then WAN service rules & drop tail).
@@ -1292,13 +1374,17 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 	}
 
 	// 6. Optionally sync IPv6 firewall filter chain in the unified snippet.
-	if opts.includeIPv6Sync && cfg.EnableIPv6 && BoolOr(cfg.IPv6EnableFirewall, true) {
-		includeFT6 := enableFT && rosVersionAtLeast(cfg.TargetROSVersion, ROSVersion718)
-		v6FW, err := buildIPv6FirewallFilterBlock(cfg, includeFT6, true)
-		if err != nil {
-			return "", err
+	if opts.includeIPv6Sync && cfg.EnableIPv6 {
+		if BoolOr(cfg.IPv6EnableFirewall, true) {
+			includeFT6 := enableFT && rosVersionAtLeast(cfg.TargetROSVersion, ROSVersion718)
+			v6FW, err := buildIPv6FirewallFilterBlock(cfg, includeFT6, true)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(v6FW)
+		} else {
+			b.WriteString(buildIPv6FirewallCleanupBlock())
 		}
-		b.WriteString(v6FW)
 	}
 
 	// 7. Install RouterOS mgmt-mode hot-switch script when dual-mode switch is enabled.
@@ -1333,7 +1419,7 @@ func buildIPv4ForwardGuardBlock(cfg SetupConfig, cleanupExisting bool) (string, 
 func buildIPv4FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 	var b strings.Builder
 	if cleanupExisting {
-		b.WriteString(`/ip firewall filter remove [find chain=forward comment="defconf: fasttrack" or comment="defconf: accept established,related,untracked"]` + "\n")
+		b.WriteString(`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked)\$"]` + "\n")
 	}
 	if placeBeforeZero {
 		b.WriteString("{\n")
@@ -1375,13 +1461,19 @@ func buildIPv6FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 	return b.String()
 }
 
+func buildIPv6FirewallCleanupBlock() string {
+	var b strings.Builder
+	b.WriteString(`/ipv6 firewall address-list remove [find list=bad_ipv6 dynamic=no]` + "\n")
+	b.WriteString(`/ipv6 firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
+	b.WriteString(`/ipv6 firewall filter remove [find comment~"^defconf:"]` + "\n")
+	b.WriteString(`/ipv6 firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n")
+	return b.String()
+}
+
 func buildIPv6FirewallFilterBlock(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (string, error) {
 	var b strings.Builder
 	if cleanupExisting {
-		b.WriteString(`/ipv6 firewall address-list remove [find list=bad_ipv6]` + "\n")
-		b.WriteString(`/ipv6 firewall address-list remove [find list=mgmt_whitelist]` + "\n")
-		b.WriteString(`/ipv6 firewall filter remove [find comment~"^defconf:"]` + "\n")
-		b.WriteString(`/ipv6 firewall filter remove [find chain=input comment~"^allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port"]` + "\n")
+		b.WriteString(buildIPv6FirewallCleanupBlock())
 	}
 	for _, item := range badIPv6Entries {
 		fmt.Fprintf(&b, `/ipv6 firewall address-list add address=%s comment=%q list=bad_ipv6`+"\n", item.address, item.comment)
@@ -1458,7 +1550,7 @@ func buildIPv6FirewallFilterBlock(cfg SetupConfig, includeFastTrack6, cleanupExi
 	return b.String(), nil
 }
 
-func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (string, error) {
+func buildIPv6Block(cfg SetupConfig, includeFastTrack6, idempotent bool) (string, error) {
 	if cfg.IPv6PrefixLength < 48 || cfg.IPv6PrefixLength > 64 {
 		return "", fmt.Errorf("ipv6PrefixLength 建议在 48-64 之间（常见 64）: %d", cfg.IPv6PrefixLength)
 	}
@@ -1483,16 +1575,33 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 	var b strings.Builder
 	b.WriteString("/ipv6 settings set disable-ipv6=no forward=yes\n")
 
-	if cleanupExisting {
-		b.WriteString(`/ipv6 dhcp-client remove [find comment="dhcpv6Client"]` + "\n")
-		b.WriteString(`/ipv6 address remove [find comment="v6"]` + "\n")
-		b.WriteString(`/ipv6 firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
+	if idempotent {
+		fmt.Fprintf(&b, `{
+  :local c [/ipv6 dhcp-client find comment="dhcpv6Client"]
+  :if ([:len $c] = 0) do={
+    /ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no
+  } else={
+    /ipv6 dhcp-client set ($c->0) add-default-route=yes dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no
+    :if ([:len $c] > 1) do={ :for i from=1 to=([:len $c] - 1) do={ /ipv6 dhcp-client remove ($c->$i) } }
+  }
+}
+`, qV6Iface, qPoolName, cfg.IPv6PrefixLength, qV6Iface, qPoolName, cfg.IPv6PrefixLength)
+		fmt.Fprintf(&b, `{
+  :local a [/ipv6 address find comment="v6"]
+  :if ([:len $a] = 0) do={
+    /ipv6 address add address=::1 comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes
+  } else={
+    /ipv6 address set ($a->0) address=::1 from-pool=%s interface=%s advertise=yes no-dad=yes
+    :if ([:len $a] > 1) do={ :for i from=1 to=([:len $a] - 1) do={ /ipv6 address remove ($a->$i) } }
+  }
+}
+`, qPoolName, qBrName, qPoolName, qBrName)
+	} else {
+		fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no`+"\n",
+			qV6Iface, qPoolName, cfg.IPv6PrefixLength)
+		fmt.Fprintf(&b, `/ipv6 address add address=::1 comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes`+"\n",
+			qPoolName, qBrName)
 	}
-
-	fmt.Fprintf(&b, `/ipv6 dhcp-client add add-default-route=yes comment="dhcpv6Client" dhcp-options="" interface=%s pool-name=%s pool-prefix-length=%d request=prefix use-peer-dns=no`+"\n",
-		qV6Iface, qPoolName, cfg.IPv6PrefixLength)
-	fmt.Fprintf(&b, `/ipv6 address add address=::1 comment="v6" from-pool=%s interface=%s advertise=yes no-dad=yes`+"\n",
-		qPoolName, qBrName)
 
 	advDNS := "yes"
 	if !BoolOr(cfg.IPv6NDAdvertiseDNS, true) {
@@ -1500,8 +1609,13 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 	}
 	if mtu > 0 {
 		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s mtu=%d\n", qBrName, advDNS, mtu)
+	} else if idempotent {
+		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s mtu=unspecified\n", qBrName, advDNS)
 	} else {
 		fmt.Fprintf(&b, "/ipv6 nd set [ find default=yes ] interface=%s advertise-dns=%s\n", qBrName, advDNS)
+	}
+	if idempotent {
+		b.WriteString(`/ipv6 firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
 	}
 	if cfg.WanMode == WanModePPPoE {
 		b.WriteString(`/ipv6 firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1433-65535` + "\n")
@@ -1513,12 +1627,14 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, cleanupExisting bool) (s
 			return "", err
 		}
 		b.WriteString(v6FW)
+	} else if idempotent {
+		b.WriteString(buildIPv6FirewallCleanupBlock())
 	}
 
 	return b.String(), nil
 }
 
-func buildAdminBlock(cfg SetupConfig) (string, error) {
+func buildAdminBlock(cfg SetupConfig, idempotent bool) (string, error) {
 	qAdminUser, err := QuoteROS(cfg.AdminUser)
 	if err != nil {
 		return "", err
@@ -1529,6 +1645,22 @@ func buildAdminBlock(cfg SetupConfig) (string, error) {
 	}
 
 	var b strings.Builder
+	if idempotent {
+		fmt.Fprintf(&b, `{
+  :local u [/user find name=%s]
+  :if ([:len $u] = 0) do={
+    /user add name=%s password=%s group=full
+  } else={
+    /user set ($u->0) password=%s group=full disabled=no
+  }
+}
+`, qAdminUser, qAdminUser, qAdminPass, qAdminPass)
+		if BoolOr(cfg.DisableDefaultAdmin, true) && strings.TrimSpace(cfg.AdminUser) != "admin" {
+			b.WriteString(`/user disable [find name="admin"]` + "\n")
+		}
+		return b.String(), nil
+	}
+
 	fmt.Fprintf(&b, "/user add name=%s password=%s group=full\n", qAdminUser, qAdminPass)
 	if BoolOr(cfg.DisableDefaultAdmin, true) {
 		b.WriteString("/user disable admin\n")

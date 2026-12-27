@@ -161,8 +161,7 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 			"enable_fasttrack": true,
 		},
 		"options": map[string]any{
-			"module":           "ipv6",
-			"cleanup_existing": true,
+			"module": "ipv6",
 		},
 	})
 	reqROSSnippet := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/ros/setup/snippet", bytes.NewReader(snippetPayload))

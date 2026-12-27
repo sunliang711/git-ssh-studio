@@ -224,7 +224,6 @@ type SetupConfig struct {
 // SetupSnippetOptions controls standalone RouterOS command snippet generation for a single module.
 type SetupSnippetOptions struct {
 	Module          string `json:"module"`
-	CleanupExisting bool   `json:"cleanup_existing,omitempty"`
 	PlaceBeforeZero bool   `json:"place_before_zero,omitempty"`
 	IncludeIPv6FT   bool   `json:"include_ipv6_ft,omitempty"`
 	IncludeBridge   bool   `json:"include_bridge,omitempty"`

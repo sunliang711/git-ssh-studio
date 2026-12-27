@@ -557,7 +557,6 @@ export interface ROSSetupConfig {
 
 export interface ROSSetupSnippetOptions {
   module: ROSSetupModule;
-  cleanup_existing?: boolean;
   place_before_zero?: boolean;
   include_ipv6_ft?: boolean;
   include_bridge?: boolean;

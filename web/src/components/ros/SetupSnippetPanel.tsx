@@ -34,18 +34,6 @@ interface SetupSnippetPanelProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
-/** 提供“先清理同名旧配置”选项的模块；防火墙片段始终内置清理，不在此列。 */
-const CLEANUP_MODULES: ROSSetupModule[] = [
-  'lan_dhcp',
-  'wan',
-  'time_ntp',
-  'ssh',
-  'ipv6',
-  'backup',
-  'cf_ddns',
-  'lan_routes',
-];
-
 const OptionCheckbox: React.FC<{
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -70,7 +58,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
   onNotify,
 }) => {
   const [activeMod, setActiveMod] = useSessionState<ROSSetupModule>('ros.snippet.module', 'firewall');
-  const [cleanupExisting, setCleanupExisting] = useState(false);
   const [includeBridge, setIncludeBridge] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [snippet, setSnippet] = useState<ROSSetupSnippetResult | null>(null);
@@ -78,7 +65,7 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
   const [outputSeq, setOutputSeq] = useState(0);
   const outputRef = useRef<HTMLElement>(null);
 
-  const inputSignature = `${stableConfigSignature(cfg)}|${cleanupExisting}|${includeBridge}`;
+  const inputSignature = `${stableConfigSignature(cfg)}|${includeBridge}`;
   const stale = snippet !== null && snippetSignature !== inputSignature;
 
   useEffect(() => {
@@ -94,7 +81,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
     try {
       const options: ROSSetupSnippetOptions = {
         module: activeMod,
-        cleanup_existing: cleanupExisting,
         include_bridge: includeBridge,
       };
       const res = await api.generateROSSetupSnippet({ setup: cfg, options });
@@ -178,7 +164,7 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
               </p>
             )}
 
-            {CLEANUP_MODULES.includes(activeMod) && (
+            {(activeMod === 'lan_dhcp' || activeMod === 'ipv6') && (
               <div className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
                 {activeMod === 'lan_dhcp' && (
                   <OptionCheckbox checked={includeBridge} onChange={setIncludeBridge}>
@@ -193,9 +179,6 @@ export const SetupSnippetPanel: React.FC<SetupSnippetPanelProps> = ({
                     在 IPv6 防火墙中附带 fasttrack6 规则
                   </OptionCheckbox>
                 )}
-                <OptionCheckbox checked={cleanupExisting} onChange={setCleanupExisting}>
-                  先清理同名旧配置（重复执行时建议勾选）
-                </OptionCheckbox>
               </div>
             )}
           </div>

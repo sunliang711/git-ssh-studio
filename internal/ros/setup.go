@@ -484,7 +484,7 @@ func GenerateSetupWithOptions(cfg SetupConfig, opts SetupOptions) (*SetupResult,
 	}
 
 	// 6. 管理员账号（前置到选装包之前，确保任何选装失败都不会锁门）
-	adminBlock, err := buildAdminBlock(cfg)
+	adminBlock, err := buildAdminBlock(cfg, false)
 	if err != nil {
 		return nil, err
 	}

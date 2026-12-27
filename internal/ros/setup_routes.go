@@ -99,8 +99,12 @@ func validateModemAccess(cfg SetupConfig) (addrCIDR string, networkCIDR string, 
 	return fmt.Sprintf("%s/%d", pfx.Addr().String(), bits), masked.String(), nil
 }
 
-func buildModemAccessBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
+func buildModemAccessBlock(cfg SetupConfig, idempotent bool) (string, error) {
 	if !cfg.EnableModemAccess || cfg.WanMode == WanModeDHCP {
+		if idempotent {
+			return `/ip address remove [find comment="modem mgmt"]` + "\n" +
+				`/ip firewall nat remove [find chain=srcnat action=masquerade comment="modem mgmt masquerade"]` + "\n", nil
+		}
 		return "", nil
 	}
 	addrCIDR, netCIDR, err := validateModemAccess(cfg)
@@ -112,16 +116,27 @@ func buildModemAccessBlock(cfg SetupConfig, cleanupExisting bool) (string, error
 		return "", err
 	}
 	var b strings.Builder
-	if cleanupExisting {
-		fmt.Fprintf(&b, "/ip address remove [find interface=%s comment=\"modem mgmt\"]\n", qWanEth)
+	if idempotent {
+		fmt.Fprintf(&b, `{
+  :local m [/ip address find comment="modem mgmt"]
+  :if ([:len $m] = 0) do={
+    /ip address add address=%s interface=%s comment="modem mgmt"
+  } else={
+    /ip address set ($m->0) address=%s interface=%s disabled=no
+    :if ([:len $m] > 1) do={ :for i from=1 to=([:len $m] - 1) do={ /ip address remove ($m->$i) } }
+  }
+}
+`, addrCIDR, qWanEth, addrCIDR, qWanEth)
 		b.WriteString(`/ip firewall nat remove [find chain=srcnat action=masquerade comment="modem mgmt masquerade"]` + "\n")
+		fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s dst-address=%s comment=\"modem mgmt masquerade\"\n", qWanEth, netCIDR)
+		return b.String(), nil
 	}
 	fmt.Fprintf(&b, "/ip address add address=%s interface=%s comment=\"modem mgmt\"\n", addrCIDR, qWanEth)
 	fmt.Fprintf(&b, "/ip firewall nat add chain=srcnat action=masquerade out-interface=%s dst-address=%s comment=\"modem mgmt masquerade\"\n", qWanEth, netCIDR)
 	return b.String(), nil
 }
 
-func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting bool) (string, error) {
+func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, idempotent bool) (string, error) {
 	if len(cfg.LanRoutes) == 0 && len(cfg.StaticRoutes) == 0 {
 		return "", nil
 	}
@@ -142,6 +157,11 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 	var b strings.Builder
 	var opt121Routes []LanRouteConfig
 
+	if idempotent {
+		b.WriteString(`/ip route remove [find dynamic=no comment~"^ros-setup: (lan-route|static-route)"]` + "\n")
+		b.WriteString(`/ip firewall raw remove [find comment~"^ros-setup: raw-notrack"]` + "\n")
+	}
+
 	for i, r := range cfg.LanRoutes {
 		pfx, err := parseIPv4Prefix(fmt.Sprintf("第 %d 条旁路路由目标网段", i+1), r.DstAddress)
 		if err != nil {
@@ -157,14 +177,21 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 		if comment == "" {
 			comment = fmt.Sprintf("lan route %s via %s", dstCIDR, gwStr)
 		}
+		if idempotent {
+			if rawUserComment := strings.TrimSpace(r.Comment); rawUserComment != "" {
+				comment = fmt.Sprintf("ros-setup: lan-route %s", rawUserComment)
+			} else {
+				comment = fmt.Sprintf("ros-setup: lan-route %s via %s", dstCIDR, gwStr)
+			}
+		}
 
 		if BoolOr(r.StaticRoute, true) {
 			qComment, err := QuoteROS(comment)
 			if err != nil {
 				return "", err
 			}
-			if cleanupExisting {
-				fmt.Fprintf(&b, "/ip route remove [find dst-address=%q routing-table=\"main\"]\n", dstCIDR)
+			if idempotent {
+				fmt.Fprintf(&b, "/ip route remove [find dynamic=no dst-address=%q routing-table=\"main\"]\n", dstCIDR)
 			}
 			fmt.Fprintf(&b, "/ip route add dst-address=%s gateway=%s routing-table=\"main\" comment=%s\n", dstCIDR, gwStr, qComment)
 		}
@@ -174,11 +201,18 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 			if strings.TrimSpace(r.Comment) != "" {
 				rawComment = fmt.Sprintf("notrack %s (%s)", dstCIDR, strings.TrimSpace(r.Comment))
 			}
+			if idempotent {
+				if strings.TrimSpace(r.Comment) != "" {
+					rawComment = fmt.Sprintf("ros-setup: raw-notrack %s (%s)", dstCIDR, strings.TrimSpace(r.Comment))
+				} else {
+					rawComment = fmt.Sprintf("ros-setup: raw-notrack %s", dstCIDR)
+				}
+			}
 			qRawComment, err := QuoteROS(rawComment)
 			if err != nil {
 				return "", err
 			}
-			if cleanupExisting {
+			if idempotent {
 				fmt.Fprintf(&b, "/ip firewall raw remove [find chain=prerouting action=notrack in-interface=%s src-address=%q dst-address=%q]\n",
 					qBrName, netCalc.DHCPNetwork, dstCIDR)
 			}
@@ -210,6 +244,8 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 }
 `, qOptName, qOptName, hexVal, hexVal)
 		fmt.Fprintf(&b, "/ip dhcp-server network set [find address=%q] dhcp-option=%s\n", netCalc.DHCPNetwork, qOptName)
+	} else if idempotent {
+		fmt.Fprintf(&b, "{ :if ([:len [/ip dhcp-server option find name=%s]] > 0) do={ /ip dhcp-server network set [find address=%q dhcp-option=%s] dhcp-option=\"\"; /ip dhcp-server option remove [find name=%s] } }\n", qOptName, netCalc.DHCPNetwork, qOptName, qOptName)
 	}
 
 	for i, sr := range cfg.StaticRoutes {
@@ -240,8 +276,8 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 			return "", fmt.Errorf("第 %d 条静态路由 distance 必须在 0-255 之间: %d", i+1, sr.Distance)
 		}
 
-		if cleanupExisting {
-			fmt.Fprintf(&b, "/ip route remove [find dst-address=%q gateway=%q routing-table=%s]\n", dstCIDR, gwStr, qTable)
+		if idempotent {
+			fmt.Fprintf(&b, "/ip route remove [find dynamic=no dst-address=%q gateway=%q routing-table=%s]\n", dstCIDR, gwStr, qTable)
 		}
 		if table != "main" {
 			fmt.Fprintf(&b, "{ :if ([:len [/routing table find name=%s]] = 0) do={ /routing table add name=%s fib } }\n", qTable, qTable)
@@ -257,8 +293,16 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, cleanupExisting b
 		if checkGW != "" {
 			args = append(args, fmt.Sprintf("check-gateway=%s", checkGW))
 		}
-		if c := strings.TrimSpace(sr.Comment); c != "" {
-			qc, err := QuoteROS(c)
+		comment := strings.TrimSpace(sr.Comment)
+		if idempotent {
+			if comment != "" {
+				comment = fmt.Sprintf("ros-setup: static-route %s", comment)
+			} else {
+				comment = fmt.Sprintf("ros-setup: static-route %s via %s", dstCIDR, gwStr)
+			}
+		}
+		if comment != "" {
+			qc, err := QuoteROS(comment)
 			if err != nil {
 				return "", err
 			}

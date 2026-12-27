@@ -278,8 +278,7 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		PPPoEName: "pppoe-out1",
 		BrName:    "br-lan",
 	}, SetupSnippetOptions{
-		Module:          ModuleIPv6,
-		CleanupExisting: true,
+		Module: ModuleIPv6,
 	})
 	if err != nil {
 		t.Fatalf("IPv6 snippet failed: %v", err)
@@ -328,10 +327,12 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		Module:          ModuleFastTrack,
 		PlaceBeforeZero: true,
 		IncludeIPv6FT:   true,
-		CleanupExisting: true,
 	})
 	if err != nil {
 		t.Fatalf("fasttrack snippet failed: %v", err)
+	}
+	if !strings.Contains(ftRes.Script, `comment~"^defconf: (fasttrack|accept established,related,untracked)\$"`) {
+		t.Fatalf("fasttrack snippet should safely match forward chain defconf rules:\n%s", ftRes.Script)
 	}
 	if !strings.Contains(ftRes.Script, "{\n  :local ftFirst [/ip firewall filter find chain=forward dynamic=no]") ||
 		!strings.Contains(ftRes.Script, "{\n  :local ft6First [/ipv6 firewall filter find chain=forward dynamic=no]") {
@@ -370,27 +371,28 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		t.Fatalf("FastTrack should be omitted when explicitly disabled:\n%s", noFTRes.Script)
 	}
 
-	// 6. lan_dhcp and wan snippets support cleanup_existing for idempotent re-runs.
+	// 6. lan_dhcp, wan, and admin snippets are idempotent by default.
 	lanClean, err := GenerateSetupSnippet(SetupConfig{
 		Subnet: "10.30.0.0/24",
 		BrName: "br-lan",
 	}, SetupSnippetOptions{
-		Module:          ModuleLanDHCP,
-		IncludeBridge:   true,
-		CleanupExisting: true,
+		Module:        ModuleLanDHCP,
+		IncludeBridge: true,
 	})
 	if err != nil {
-		t.Fatalf("lan_dhcp cleanup snippet failed: %v", err)
+		t.Fatalf("lan_dhcp idempotent snippet failed: %v", err)
 	}
 	for _, want := range []string{
 		`if ([:len [/interface bridge find name="br-lan"]] = 0)`,
-		`/ip dhcp-server remove [find interface="br-lan" or address-pool="dhcpPool1"]`,
-		`/ip dhcp-server network remove [find address="10.30.0.0/24"]`,
-		`/ip pool remove [find name="dhcpPool1"]`,
-		`/ip address remove [find interface="br-lan" address="10.30.0.1/24"]`,
+		`:local same [/ip address find interface="br-lan" address="10.30.0.1/24"]`,
+		`comment="ros-setup: lan"`,
+		`:local p [/ip pool find name="dhcpPool1"]`,
+		`:local s [/ip dhcp-server find interface="br-lan"]`,
+		`/ip dhcp-server network remove [find comment="ros-setup: lan" address!="10.30.0.0/24"]`,
+		`:local n [/ip dhcp-server network find address="10.30.0.0/24"]`,
 	} {
 		if !strings.Contains(lanClean.Script, want) {
-			t.Fatalf("lan_dhcp cleanup snippet missing %q:\n%s", want, lanClean.Script)
+			t.Fatalf("lan_dhcp idempotent snippet missing %q:\n%s", want, lanClean.Script)
 		}
 	}
 
@@ -400,28 +402,51 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		PPPoEPassword: "p",
 		PPPoEName:     "pppoe-out1",
 	}, SetupSnippetOptions{
-		Module:          ModuleWAN,
-		CleanupExisting: true,
+		Module: ModuleWAN,
 	})
 	if err != nil {
-		t.Fatalf("wan cleanup snippet failed: %v", err)
+		t.Fatalf("wan idempotent snippet failed: %v", err)
 	}
 	for _, want := range []string{
-		`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface="pppoe-out1"]`,
-		`/ip firewall nat remove [find chain=srcnat action=masquerade out-interface-list="WAN"]`,
+		`/ip dhcp-client remove [find comment="ros-setup: wan"]`,
+		`:foreach old in=[/interface pppoe-client find comment="ros-setup: wan" name!="pppoe-out1"]`,
+		`:local p [/interface pppoe-client find name="pppoe-out1"]`,
+		`/ip firewall nat remove [find chain=srcnat action=masquerade comment="ros-setup: wan masquerade"]`,
 		`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]`,
-		`/interface list member remove [find list="WAN" interface="pppoe-out1"]`,
-		`/interface pppoe-client remove [find name="pppoe-out1"]`,
+		`/ip address remove [find comment="modem mgmt"]`,
 	} {
 		if !strings.Contains(wanClean.Script, want) {
-			t.Fatalf("wan cleanup snippet missing %q:\n%s", want, wanClean.Script)
+			t.Fatalf("wan idempotent snippet missing %q:\n%s", want, wanClean.Script)
 		}
 	}
-	natRmIdx := strings.Index(wanClean.Script, `/ip firewall nat remove`)
-	memberRmIdx := strings.Index(wanClean.Script, `/interface list member remove`)
-	pppoeRmIdx := strings.Index(wanClean.Script, `/interface pppoe-client remove`)
-	if natRmIdx > pppoeRmIdx || memberRmIdx > pppoeRmIdx {
-		t.Fatalf("wan cleanup must remove NAT and WAN list member before removing pppoe-client interface:\n%s", wanClean.Script)
+
+	adminSnip, err := GenerateSetupSnippet(SetupConfig{
+		AdminUser:         "ops",
+		AdminUserPassword: "Str0ng!Pass#2026",
+	}, SetupSnippetOptions{Module: ModuleAdmin})
+	if err != nil {
+		t.Fatalf("admin idempotent snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`:local u [/user find name="ops"]`,
+		`/user add name="ops" password="Str0ng!Pass#2026" group=full`,
+		`/user set ($u->0) password="Str0ng!Pass#2026" group=full disabled=no`,
+		`/user disable [find name="admin"]`,
+	} {
+		if !strings.Contains(adminSnip.Script, want) {
+			t.Fatalf("admin idempotent snippet missing %q:\n%s", want, adminSnip.Script)
+		}
+	}
+	adminSelf, err := GenerateSetupSnippet(SetupConfig{
+		AdminUser:           "admin",
+		AdminUserPassword:   "Str0ng!Pass#2026",
+		DisableDefaultAdmin: BoolPtr(true),
+	}, SetupSnippetOptions{Module: ModuleAdmin})
+	if err != nil {
+		t.Fatalf("admin self-named snippet failed: %v", err)
+	}
+	if strings.Contains(adminSelf.Script, `/user disable`) {
+		t.Fatalf("admin snippet must not disable active admin account:\n%s", adminSelf.Script)
 	}
 
 	fwClean, err := GenerateSetupSnippet(SetupConfig{
@@ -438,7 +463,7 @@ func TestGenerateSetupSnippets(t *testing.T) {
 		t.Fatalf("firewall cleanup snippet failed: %v", err)
 	}
 	for _, want := range []string{
-		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
+		`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]`,
 		`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]`,
 		`/ip upnp interfaces remove [find]`,
 		`/ip firewall address-list add address=10.30.0.5 list=upnplist comment="nas"`,
@@ -517,7 +542,6 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		},
 	}, SetupSnippetOptions{
 		Module:          ModuleServices,
-		CleanupExisting: true,
 		PlaceBeforeZero: true,
 	})
 	if err != nil {
@@ -549,8 +573,7 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		BackupPassword:   `bk"p$1`,
 		BackupIncludeRSC: BoolPtr(true),
 	}, SetupSnippetOptions{
-		Module:          ModuleBackup,
-		CleanupExisting: true,
+		Module: ModuleBackup,
 	})
 	if err != nil {
 		t.Fatalf("backup snippet failed: %v", err)
@@ -576,8 +599,7 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		CFDDNSMailTo: "ops@example.com",
 		CFDDNSTTL:    300,
 	}, SetupSnippetOptions{
-		Module:          ModuleCFDDNS,
-		CleanupExisting: true,
+		Module: ModuleCFDDNS,
 	})
 	if err != nil {
 		t.Fatalf("cf_ddns snippet failed: %v", err)
@@ -689,14 +711,14 @@ func TestSystemEnhancements(t *testing.T) {
 	timeRes, err := GenerateSetupSnippet(SetupConfig{
 		TimeZone:   "Asia/Tokyo",
 		NTPServers: "time.apple.com, ntp.nict.jp",
-	}, SetupSnippetOptions{Module: ModuleTimeNTP, CleanupExisting: true})
+	}, SetupSnippetOptions{Module: ModuleTimeNTP})
 	if err != nil {
 		t.Fatalf("time_ntp snippet failed: %v", err)
 	}
 	for _, want := range []string{
 		`/system clock set time-zone-name="Asia/Tokyo"`,
 		`/system ntp client set enabled=yes`,
-		`/system ntp client servers remove [find]`,
+		`/system ntp client servers remove [find dynamic=no]`,
 		`/system ntp client servers add address="time.apple.com"`,
 		`/system ntp client servers add address="ntp.nict.jp"`,
 	} {
@@ -752,7 +774,7 @@ func TestSystemEnhancements(t *testing.T) {
 		PPPoEName:     "pppoe-out1",
 		BrName:        "br-lan",
 		UPnPWhitelist: "10.1.1.29",
-	}, SetupSnippetOptions{Module: ModuleUPnP, CleanupExisting: true})
+	}, SetupSnippetOptions{Module: ModuleUPnP})
 	if err != nil || !strings.Contains(upnpRes.Script, `/ip upnp interfaces remove [find]`) {
 		t.Fatalf("upnp cleanup snippet failed: err=%v script=%v", err, upnpRes)
 	}
@@ -1078,14 +1100,19 @@ func TestLanRoutesAndModemAccess(t *testing.T) {
 		}
 	}
 
-	// Standalone lan_routes snippet with cleanupExisting.
-	snip, err := GenerateSetupSnippet(cfg, SetupSnippetOptions{Module: ModuleLanRoutes, CleanupExisting: true})
+	// Standalone lan_routes snippet is idempotent with ros-setup prefix comments.
+	snip, err := GenerateSetupSnippet(cfg, SetupSnippetOptions{Module: ModuleLanRoutes})
 	if err != nil {
 		t.Fatalf("GenerateSetupSnippet(lan_routes) failed: %v", err)
 	}
 	for _, want := range []string{
-		`/ip route remove [find dst-address="10.2.0.0/16" routing-table="main"]`,
+		`/ip route remove [find dynamic=no comment~"^ros-setup: (lan-route|static-route)"]`,
+		`/ip firewall raw remove [find comment~"^ros-setup: raw-notrack"]`,
+		`/ip route remove [find dynamic=no dst-address="10.2.0.0/16" routing-table="main"]`,
 		`/ip firewall raw remove [find chain=prerouting action=notrack in-interface="br-lan" src-address="10.1.1.0/24" dst-address="10.2.0.0/16"]`,
+		`comment="ros-setup: lan-route tailscale subnet"`,
+		`comment="ros-setup: raw-notrack 10.2.0.0/16 (tailscale subnet)"`,
+		`comment="ros-setup: static-route pang luyou"`,
 		`value=0x000a010101100a020a010146`,
 	} {
 		if !strings.Contains(snip.Script, want) {
@@ -1316,7 +1343,7 @@ func TestMgmtBruteForceGuard(t *testing.T) {
 	}
 	for _, want := range []string{
 		`comment~"^(mgmt bruteforce|allow `,
-		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
+		`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]`,
 		`dst-port=20000,28291 in-interface-list="WAN" log=yes log-prefix="blacklist: " protocol=tcp src-address-list=mgmt_stage3 place-before=($inFirst->0)`,
 		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
 		`comment="allow winbox port" dst-port=28291 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
@@ -1432,7 +1459,7 @@ func TestScriptFilenameAndIPv6ManagementPorts(t *testing.T) {
 		SSHLanOnly:    BoolPtr(false),
 		WinboxLanOnly: BoolPtr(true),
 		WWWLanOnly:    BoolPtr(true),
-	}, SetupSnippetOptions{Module: ModuleIPv6, CleanupExisting: true})
+	}, SetupSnippetOptions{Module: ModuleIPv6})
 	if err != nil {
 		t.Fatalf("ModuleIPv6 snippet failed: %v", err)
 	}
@@ -1454,6 +1481,40 @@ func TestScriptFilenameAndIPv6ManagementPorts(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(svcSnip.Warnings, "\n"), "IPv6") {
 		t.Fatalf("expected ModuleServices warning reminding IPv6 sync, got: %+v", svcSnip.Warnings)
+	}
+
+	// 7. IPv6 DHCP mode clears MTU (!mtu) and disabled IPv6 firewall cleans old rules; firewall snippet cleans UPnP when disabled.
+	v6NoFW, err := GenerateSetupSnippet(SetupConfig{
+		WanMode:            WanModeDHCP,
+		IPv6EnableFirewall: BoolPtr(false),
+	}, SetupSnippetOptions{Module: ModuleIPv6})
+	if err != nil {
+		t.Fatalf("ModuleIPv6 dhcp+no-fw snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`advertise-dns=yes mtu=unspecified`,
+		`/ipv6 firewall address-list remove [find list=bad_ipv6 dynamic=no]`,
+		`/ipv6 firewall address-list remove [find list=mgmt_whitelist dynamic=no]`,
+		`/ipv6 firewall filter remove [find comment~"^defconf:"]`,
+	} {
+		if !strings.Contains(v6NoFW.Script, want) {
+			t.Fatalf("ModuleIPv6 dhcp+no-fw snippet missing %q:\n%s", want, v6NoFW.Script)
+		}
+	}
+	fwNoUPnP, err := GenerateSetupSnippet(SetupConfig{
+		EnableUPnP: false,
+	}, SetupSnippetOptions{Module: ModuleFirewall})
+	if err != nil {
+		t.Fatalf("ModuleFirewall no-upnp snippet failed: %v", err)
+	}
+	for _, want := range []string{
+		`/ip upnp set enabled=no`,
+		`/ip upnp interfaces remove [find]`,
+		`/ip firewall address-list remove [find list=upnplist dynamic=no]`,
+	} {
+		if !strings.Contains(fwNoUPnP.Script, want) {
+			t.Fatalf("ModuleFirewall no-upnp snippet missing %q:\n%s", want, fwNoUPnP.Script)
+		}
 	}
 }
 
@@ -1556,7 +1617,7 @@ func TestMgmtWhitelist(t *testing.T) {
 	}
 	for _, want := range []string{
 		`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow `,
-		`/ip firewall address-list remove [find list=mgmt_whitelist]`,
+		`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]`,
 		`/ip firewall address-list add address=1.2.3.4 list=mgmt_whitelist`,
 		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist place-before=($inFirst->0)`,
 	} {
