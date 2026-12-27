@@ -90,10 +90,21 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
+		routesSync, err := buildLanRoutesResyncBlock(cfg, netCalc)
+		if err != nil {
+			return nil, err
+		}
+		script += routesSync
 		warnings := []string{
 			"已跳过物理网口重命名，避免正在运行的路由器瞬间断网。",
 			fmt.Sprintf("已采用幂等原地更新：若网桥 %s 上已有地址池、DHCP Server 或管理 IP 将直接原地更新，重复执行不会产生冲突；如路由器已存在网桥 %s，请保持「包含创建网桥」关闭（开启时也会自动判重跳过）。", cfg.BrName, cfg.BrName),
 		}
+		if routesSync != "" {
+			warnings = append(warnings, "若路由器上已有本工具生成的跨网段旁路路由，会按当前网段与网关同步重建 Option 121、静态路由与 raw notrack。")
+		} else {
+			warnings = append(warnings, "若路由器上已配置跨网段旁路路由 (Option 121)，修改网段后请再生成并执行「跨网段旁路与静态路由」片段。")
+		}
+		warnings = append(warnings, "修改网段后，端口映射的回流规则仍指向旧网段，请重新生成并执行端口映射脚本。")
 		return &SetupSnippetResult{
 			Module:   ModuleLanDHCP,
 			Title:    "内网 LAN 与 DHCP",

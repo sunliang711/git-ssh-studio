@@ -84,6 +84,28 @@ func TestStandaloneRulesKeepSetupOrder(t *testing.T) {
 }
 
 // Option 121 embeds the gateway, so a LAN change must refresh bypass routes already present on the router.
+func TestLanDHCPSnippetResyncsBypassRoutes(t *testing.T) {
+	cfg := SetupConfig{
+		Subnet:    "10.9.0.0/24",
+		LanRoutes: []LanRouteConfig{{DstAddress: "10.2.0.0/16", Gateway: "10.9.0.5"}},
+	}
+	script := mustSnippet(t, cfg, ModuleLanDHCP).Script
+	guard := `:if ([:len [/ip dhcp-server option find name="opt121-lan-routes"]] > 0 ||`
+	assertContains(t, script, guard,
+		`value=0x000a090001100a020a090005`,
+		`/ip dhcp-server network set [find address="10.9.0.0/24"] dhcp-option="opt121-lan-routes"`,
+		`src-address=10.9.0.0/24 dst-address=10.2.0.0/16`,
+	)
+	if strings.Index(script, guard) < strings.Index(script, `/ip dhcp-server network add`) {
+		t.Fatalf("bypass routes must be rebuilt after the DHCP network:\n%s", script)
+	}
+
+	cfg.LanRoutes = nil
+	res := mustSnippet(t, cfg, ModuleLanDHCP)
+	assertNotContains(t, res.Script, `dhcp-option`)
+	assertContains(t, strings.Join(res.Warnings, "\n"), "Option 121")
+}
+
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.
 func TestCFDDNSScriptsRunFromLimitedContext(t *testing.T) {
 	script := mustSnippet(t, SetupConfig{WanMode: WanModePPPoE, CFDDNSDomain: "home.example.com"}, ModuleCFDDNS).Script

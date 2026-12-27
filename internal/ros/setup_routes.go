@@ -136,6 +136,25 @@ func buildModemAccessBlock(cfg SetupConfig, idempotent bool) (string, error) {
 	return b.String(), nil
 }
 
+// buildLanRoutesResyncBlock rebuilds bypass routes after a LAN change, because Option 121 embeds the
+// default gateway and raw notrack matches the LAN subnet. It only runs on routers that already have them.
+func buildLanRoutesResyncBlock(cfg SetupConfig, netCalc NetworkCalc) (string, error) {
+	if len(cfg.LanRoutes) == 0 {
+		return "", nil
+	}
+	block, err := buildLanRoutesBlock(cfg, netCalc, true)
+	if err != nil {
+		return "", err
+	}
+	qOptName, err := QuoteROS(cfg.LanRouteOptionName)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`:if ([:len [/ip dhcp-server option find name=%s]] > 0 || [:len [/ip firewall raw find comment~"^ros-setup: raw-notrack"]] > 0 || [:len [/ip route find dynamic=no comment~"^ros-setup: lan-route"]] > 0) do={
+%s}
+`, qOptName, block), nil
+}
+
 func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, idempotent bool) (string, error) {
 	if len(cfg.LanRoutes) == 0 && len(cfg.StaticRoutes) == 0 {
 		return "", nil
