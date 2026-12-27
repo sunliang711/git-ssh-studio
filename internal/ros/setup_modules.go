@@ -93,7 +93,6 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		warnings := []string{
 			"已跳过物理网口重命名，避免正在运行的路由器瞬间断网。",
 			fmt.Sprintf("已采用幂等原地更新：若网桥 %s 上已有地址池、DHCP Server 或管理 IP 将直接原地更新，重复执行不会产生冲突；如路由器已存在网桥 %s，请保持「包含创建网桥」关闭（开启时也会自动判重跳过）。", cfg.BrName, cfg.BrName),
-			"若路由器此前通过全量 setup.rsc 初始化且本次更换了内网网段或管理 IP，请确认旧网段/旧管理 IP 是否仍需手动清理。",
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleLanDHCP,
@@ -121,7 +120,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		}
 		warnings := []string{
 			fmt.Sprintf("当前绑定的 WAN 物理口名称为 %s，如与目标路由器实际网口名不同请先修改再粘贴。", effectiveWanEthName(cfg)),
-			"已采用幂等更新：WAN 接口、NAT 与光猫规则均支持重复执行，参数未变化时不会强行断开重建（若此前由全量 setup.rsc 创建且切换了 WAN 模式，请留意清理原 WAN 客户端）。",
+			"已采用幂等更新：WAN 接口、NAT 与光猫规则均支持重复执行，参数未变化时不会强行断开重建。",
 		}
 		if cfg.WanMode == WanModePPPoE {
 			if w := checkLeadingTrailingWhitespaceWarning("PPPoE 宽带密码", cfg.PPPoEPassword); w != "" {
@@ -562,7 +561,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if hasNotrack {
 			warnings = append(warnings, fmt.Sprintf("已为旁路目标网段生成 /ip firewall raw notrack（入接口 %s），避免非对称路由触发 conntrack 丢包。", cfg.BrName))
 		}
-		warnings = append(warnings, "已为片段生成条目添加 ros-setup: 前缀注释，修改或删减路由后重跑可自动清理旧条目（若此前由全量 setup.rsc 写入且无前缀，需首次按原网段覆盖或手动删旧）。")
+		warnings = append(warnings, "已为路由与 notrack 条目统一添加 ros-setup: 前缀注释，修改或删减路由后重跑可自动清理旧条目。")
 		return &SetupSnippetResult{
 			Module:   ModuleLanRoutes,
 			Title:    "跨网段旁路路由与静态路由",
@@ -680,10 +679,10 @@ func buildSetupInterfacesAndLanDHCP(cfg SetupConfig, netCalc NetworkCalc, includ
 }
 `, netCalc.DHCPNetwork, netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway, dhcpDNS, netCalc.Gateway)
 	} else {
-		fmt.Fprintf(&b, "/ip address add address=%s interface=%s\n", netCalc.AdminIP, qBrName)
+		fmt.Fprintf(&b, "/ip address add address=%s interface=%s comment=\"ros-setup: lan\"\n", netCalc.AdminIP, qBrName)
 		fmt.Fprintf(&b, "/ip pool add name=%s ranges=%s\n", qPoolName, netCalc.DHCPRange)
 		fmt.Fprintf(&b, "/ip dhcp-server add address-pool=%s disabled=no interface=%s lease-time=%s\n", qPoolName, qBrName, cfg.LeaseTime)
-		fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s\n", netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway)
+		fmt.Fprintf(&b, "/ip dhcp-server network add address=%s dns-server=%s gateway=%s comment=\"ros-setup: lan\"\n", netCalc.DHCPNetwork, dhcpDNS, netCalc.Gateway)
 	}
 	if includeBridge {
 		lanList, err := buildInterfaceListsBlock(cfg, true, false)
@@ -756,13 +755,13 @@ func buildWANBlock(cfg SetupConfig, idempotent bool) (string, error) {
 			b.WriteString(`{ :if ([:len [/ip firewall nat find chain=srcnat action=masquerade out-interface-list="WAN" disabled=no]] = 0) do={ /ip firewall nat add chain=srcnat action=masquerade out-interface-list="WAN" comment="ros-setup: wan masquerade" } }` + "\n")
 		} else {
 			fmt.Fprintf(&b, "/ip dhcp-client remove [find interface=%s]\n", qWanEth)
-			fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no\n", qWanEth)
+			fmt.Fprintf(&b, "/ip dhcp-client add interface=%s disabled=no add-default-route=yes use-peer-dns=no comment=\"ros-setup: wan\"\n", qWanEth)
 			wanList, err := buildInterfaceListsBlock(cfg, false, true)
 			if err != nil {
 				return "", err
 			}
 			b.WriteString(wanList)
-			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
+			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\" comment=\"ros-setup: wan masquerade\"\n")
 		}
 	} else {
 		qPPPoEUser, err := QuoteROS(cfg.PPPoEUser)
@@ -804,14 +803,14 @@ func buildWANBlock(cfg SetupConfig, idempotent bool) (string, error) {
 			b.WriteString(`/ip firewall mangle remove [find chain=forward comment="pppoe clamp-to-pmtu"]` + "\n")
 			b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
 		} else {
-			fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s\n",
+			fmt.Fprintf(&b, "/interface pppoe-client add disabled=no interface=%s user=%s password=%s add-default-route=yes use-peer-dns=no name=%s%s comment=\"ros-setup: wan\"\n",
 				qWanEth, qPPPoEUser, qPPPoEPass, qPPPoEName, profileArg)
 			wanList, err := buildInterfaceListsBlock(cfg, false, true)
 			if err != nil {
 				return "", err
 			}
 			b.WriteString(wanList)
-			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\"\n")
+			b.WriteString("/ip firewall nat add chain=srcnat action=masquerade out-interface-list=\"WAN\" comment=\"ros-setup: wan masquerade\"\n")
 			b.WriteString(`/ip firewall mangle add action=change-mss chain=forward comment="pppoe clamp-to-pmtu" new-mss=clamp-to-pmtu out-interface-list="WAN" protocol=tcp tcp-flags=syn tcp-mss=1453-65535` + "\n")
 		}
 	}

@@ -168,8 +168,11 @@ func TestCalculateNetworkAndGenerateSetup(t *testing.T) {
 	if !strings.Contains(res.Script, `password="p@ss\"word\$1"`) {
 		t.Fatalf("expected escaped password in script:\n%s", res.Script)
 	}
-	if !strings.Contains(res.Script, `/ip address add address=10.1.1.1/24 interface="br-lan"`) {
-		t.Fatalf("expected adminIP 10.1.1.1/24:\n%s", res.Script)
+	if !strings.Contains(res.Script, `/ip address add address=10.1.1.1/24 interface="br-lan" comment="ros-setup: lan"`) ||
+		!strings.Contains(res.Script, `/ip dhcp-server network add address=10.1.1.0/24 dns-server=10.1.1.1 gateway=10.1.1.1 comment="ros-setup: lan"`) ||
+		!strings.Contains(res.Script, `/interface pppoe-client add disabled=no interface="ether1.wan" user="pppoe-u" password="pppoe-p" add-default-route=yes use-peer-dns=no name="pppoe-out1" comment="ros-setup: wan"`) ||
+		!strings.Contains(res.Script, `/ip firewall nat add chain=srcnat action=masquerade out-interface-list="WAN" comment="ros-setup: wan masquerade"`) {
+		t.Fatalf("expected ros-setup prefix comments in full setup script:\n%s", res.Script)
 	}
 	if !strings.Contains(res.Script, `/tool e-mail set from="ops@example.com"`) {
 		t.Fatalf("expected email setup:\n%s", res.Script)
@@ -1088,12 +1091,12 @@ func TestLanRoutesAndModemAccess(t *testing.T) {
 	for _, want := range []string{
 		`/ip address add address=192.168.1.2/24 interface="ether1.wan" comment="modem mgmt"`,
 		`/ip firewall nat add chain=srcnat action=masquerade out-interface="ether1.wan" dst-address=192.168.1.0/24 comment="modem mgmt masquerade"`,
-		`/ip route add dst-address=10.2.0.0/16 gateway=10.1.1.70 routing-table="main" comment="tailscale subnet"`,
-		`/ip firewall raw add action=notrack chain=prerouting in-interface="br-lan" src-address=10.1.1.0/24 dst-address=10.2.0.0/16 comment="notrack 10.2.0.0/16 (tailscale subnet)"`,
+		`/ip route add dst-address=10.2.0.0/16 gateway=10.1.1.70 routing-table="main" comment="ros-setup: lan-route tailscale subnet"`,
+		`/ip firewall raw add action=notrack chain=prerouting in-interface="br-lan" src-address=10.1.1.0/24 dst-address=10.2.0.0/16 comment="ros-setup: raw-notrack 10.2.0.0/16 (tailscale subnet)"`,
 		`/ip dhcp-server option add code=121 name="opt121-lan-routes" value=0x000a010101100a020a010146`,
 		`/ip dhcp-server network set [find address="10.1.1.0/24"] dhcp-option="opt121-lan-routes"`,
 		`/routing table add name="wg-mark" fib`,
-		`/ip route add dst-address=0.0.0.0/0 gateway=10.1.1.164 routing-table="wg-mark" distance=1 check-gateway=ping comment="pang luyou"`,
+		`/ip route add dst-address=0.0.0.0/0 gateway=10.1.1.164 routing-table="wg-mark" distance=1 check-gateway=ping comment="ros-setup: static-route pang luyou"`,
 	} {
 		if !strings.Contains(res.Script, want) {
 			t.Fatalf("GenerateSetup missing %q:\n%s", want, res.Script)

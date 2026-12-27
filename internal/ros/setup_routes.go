@@ -173,16 +173,11 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, idempotent bool) 
 		}
 		dstCIDR := pfx.Masked().String()
 		gwStr := gw.String()
-		comment := strings.TrimSpace(r.Comment)
-		if comment == "" {
-			comment = fmt.Sprintf("lan route %s via %s", dstCIDR, gwStr)
-		}
-		if idempotent {
-			if rawUserComment := strings.TrimSpace(r.Comment); rawUserComment != "" {
-				comment = fmt.Sprintf("ros-setup: lan-route %s", rawUserComment)
-			} else {
-				comment = fmt.Sprintf("ros-setup: lan-route %s via %s", dstCIDR, gwStr)
-			}
+		var comment string
+		if rawUserComment := strings.TrimSpace(r.Comment); rawUserComment != "" {
+			comment = fmt.Sprintf("ros-setup: lan-route %s", rawUserComment)
+		} else {
+			comment = fmt.Sprintf("ros-setup: lan-route %s via %s", dstCIDR, gwStr)
 		}
 
 		if BoolOr(r.StaticRoute, true) {
@@ -197,16 +192,11 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, idempotent bool) 
 		}
 
 		if BoolOr(r.RawNotrack, true) {
-			rawComment := fmt.Sprintf("bypass conntrack for %s", dstCIDR)
+			var rawComment string
 			if strings.TrimSpace(r.Comment) != "" {
-				rawComment = fmt.Sprintf("notrack %s (%s)", dstCIDR, strings.TrimSpace(r.Comment))
-			}
-			if idempotent {
-				if strings.TrimSpace(r.Comment) != "" {
-					rawComment = fmt.Sprintf("ros-setup: raw-notrack %s (%s)", dstCIDR, strings.TrimSpace(r.Comment))
-				} else {
-					rawComment = fmt.Sprintf("ros-setup: raw-notrack %s", dstCIDR)
-				}
+				rawComment = fmt.Sprintf("ros-setup: raw-notrack %s (%s)", dstCIDR, strings.TrimSpace(r.Comment))
+			} else {
+				rawComment = fmt.Sprintf("ros-setup: raw-notrack %s", dstCIDR)
 			}
 			qRawComment, err := QuoteROS(rawComment)
 			if err != nil {
@@ -294,20 +284,16 @@ func buildLanRoutesBlock(cfg SetupConfig, netCalc NetworkCalc, idempotent bool) 
 			args = append(args, fmt.Sprintf("check-gateway=%s", checkGW))
 		}
 		comment := strings.TrimSpace(sr.Comment)
-		if idempotent {
-			if comment != "" {
-				comment = fmt.Sprintf("ros-setup: static-route %s", comment)
-			} else {
-				comment = fmt.Sprintf("ros-setup: static-route %s via %s", dstCIDR, gwStr)
-			}
-		}
 		if comment != "" {
-			qc, err := QuoteROS(comment)
-			if err != nil {
-				return "", err
-			}
-			args = append(args, fmt.Sprintf("comment=%s", qc))
+			comment = fmt.Sprintf("ros-setup: static-route %s", comment)
+		} else {
+			comment = fmt.Sprintf("ros-setup: static-route %s via %s", dstCIDR, gwStr)
 		}
+		qc, err := QuoteROS(comment)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, fmt.Sprintf("comment=%s", qc))
 		fmt.Fprintf(&b, "/ip route add %s\n", strings.Join(args, " "))
 	}
 
