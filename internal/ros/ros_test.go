@@ -764,7 +764,9 @@ func TestSystemEnhancements(t *testing.T) {
 		`/ip upnp set enabled=yes allow-disable-external-interface=yes`,
 		`/ip firewall address-list add address=10.1.1.29 list=upnplist comment="qbittorrent"`,
 		`/ip firewall address-list add address=10.1.1.164 list=upnplist comment="plex server"`,
-		`/system logging set [find action=memory topics~"^info"] topics=info,!fetch`,
+		`:local l [/system logging find action=memory topics~"^info"]`,
+		`:set l [/system logging find .id=*1 default=yes action=memory]`,
+		`/system logging set $l topics=info,!fetch`,
 		`/ip firewall connection tracking set udp-timeout=10s`,
 	} {
 		if !strings.Contains(fullRes.Script, want) {

@@ -269,7 +269,13 @@ func buildLogFilterBlock(cfg SetupConfig) (string, error) {
 	if strings.ContainsAny(topics, " \t\n\r\"") {
 		return "", fmt.Errorf("无效的日志 topics 规则: %q", topics)
 	}
-	return fmt.Sprintf("/system logging set [find action=memory topics~\"^info\"] topics=%s\n", topics), nil
+	// Rule *1 is the built-in "info" rule; fall back to it when an earlier run changed its topics away from info.
+	return fmt.Sprintf(`{
+  :local l [/system logging find action=memory topics~"^info"]
+  :if ([:len $l] = 0) do={ :set l [/system logging find .id=*1 default=yes action=memory] }
+  /system logging set $l topics=%s
+}
+`, topics), nil
 }
 
 func buildConntrackBlock(cfg SetupConfig) (string, error) {
