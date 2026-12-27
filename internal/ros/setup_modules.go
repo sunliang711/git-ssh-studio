@@ -499,7 +499,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			fastDesc = fmt.Sprintf("包含快检（默认 2m，本地 address-list 缓存比对）与每日兜底校准（默认 1d，直查 CF API），并按需同步公网 IPv4 到 %s。", v4Pub)
 		}
 		warnings := []string{
-			"凭据已通过 cf-ddns-env 脚本管理，业务逻辑合并为 ddns-cf-core（并保留 ddns-cf-fast / ddns-cf-sync 两个短触发脚本），缺失环境变量时会自动加载。",
+			"凭据已通过 cf-ddns-env 脚本管理，业务逻辑合并为 ddns-cf-core（并保留 ddns-cf-fast / ddns-cf-sync 两个短触发脚本），每次运行都会重新加载凭据，修改 cf-ddns-env 后立即生效。",
 			fastDesc,
 		}
 		if cfg.WanMode == WanModePPPoE && BoolOr(cfg.CFDDNSPPPOnUp, true) {

@@ -640,7 +640,7 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 		t.Fatalf("expected placeholder credential warning, got: %+v", cfRes.Warnings)
 	}
 
-	// 4.1 CF DDNS in DHCP mode or with cfDdnsPppOnUp=false must not touch PPP profile.
+	// 4.1 CF DDNS with cfDdnsPppOnUp=false must not bind the PPP profile, only clear a previous on-up trigger.
 	cfNoPPP, err := GenerateSetupSnippet(SetupConfig{
 		WanMode:       WanModePPPoE,
 		PPPoEName:     "pppoe-out1",
@@ -650,8 +650,9 @@ func TestDNSCacheSizeExtraServicesBackupAndCFDDNS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cf_ddns no-ppp snippet failed: %v", err)
 	}
-	if strings.Contains(cfNoPPP.Script, `pppoe-cf-ddns`) {
-		t.Fatalf("did not expect pppoe-cf-ddns profile when cfDdnsPppOnUp=false:\n%s", cfNoPPP.Script)
+	if !strings.Contains(cfNoPPP.Script, `/ppp profile set [find name="pppoe-cf-ddns"] on-up=""`) ||
+		strings.Contains(cfNoPPP.Script, `profile="pppoe-cf-ddns"`) || strings.Contains(cfNoPPP.Script, `/ppp profile add`) {
+		t.Fatalf("expected only on-up cleanup when cfDdnsPppOnUp=false:\n%s", cfNoPPP.Script)
 	}
 
 	// 4.2 Full setup with PPPoE + CF DDNS binds pppoe-out1 directly to pppoe-cf-ddns, and SSH snippet supports strong-crypto.

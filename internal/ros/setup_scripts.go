@@ -7,6 +7,10 @@ import (
 
 const cfDDNSScriptPolicy = "ftp,reboot,read,write,policy,test,password,sniff,sensitive,romon"
 
+// cfDDNSScriptFlags lets PPP profile on-up run the DDNS scripts: since RouterOS 7.25 on-up runs with
+// limited permissions and calling a script that needs more fails with "not enough permissions (9)".
+const cfDDNSScriptFlags = "dont-require-permissions=yes policy=" + cfDDNSScriptPolicy
+
 func effectiveEmailFrom(cfg SetupConfig) string {
 	if s := strings.TrimSpace(cfg.EmailFrom); s != "" {
 		return s
@@ -226,11 +230,11 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	}
 
 	// 1. 凭据环境变量脚本 + 开机初始化
-	fmt.Fprintf(&b, "/system script add name=\"cf-ddns-env\" policy=%s source=%s\n", cfDDNSScriptPolicy, qEnvSrc)
+	fmt.Fprintf(&b, "/system script add name=\"cf-ddns-env\" %s source=%s\n", cfDDNSScriptFlags, qEnvSrc)
 	fmt.Fprintf(&b, "/system scheduler add name=\"init-ddns-cf-vars\" start-time=startup on-event=\"/system script run \\\"cf-ddns-env\\\"\" policy=%s comment=\"cf ddns env init\"\n", cfDDNSScriptPolicy)
 	b.WriteString("/system script run \"cf-ddns-env\"\n")
 
-	// 2. 唯一核心函数脚本 ddns-cf-core（注册全局函数 $cfDdnsRun，运行时缺失环境变量则自动加载 cf-ddns-env）
+	// 2. 唯一核心函数脚本 ddns-cf-core（注册全局函数 $cfDdnsRun，每次运行都从 cf-ddns-env 重新加载凭据）
 	coreSrc, err := renderCFDDNSCoreScript(cfDDNSScriptParams{
 		Domain:    domain,
 		EmailTo:   emailTo,
@@ -251,7 +255,7 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, "/system script add name=\"ddns-cf-core\" policy=%s source=%s\n", cfDDNSScriptPolicy, qCoreSrc)
+	fmt.Fprintf(&b, "/system script add name=\"ddns-cf-core\" %s source=%s\n", cfDDNSScriptFlags, qCoreSrc)
 	b.WriteString("/system script run \"ddns-cf-core\"\n")
 
 	// 3. 两个极短手工/定时触发脚本（ddns-cf-fast / ddns-cf-sync）
@@ -268,7 +272,7 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "/system script add name=%q policy=%s source=%s\n", trigger.name, cfDDNSScriptPolicy, qTrigSrc)
+		fmt.Fprintf(&b, "/system script add name=%q %s source=%s\n", trigger.name, cfDDNSScriptFlags, qTrigSrc)
 	}
 
 	// 4. 定时兜底任务（fast 默认 2m 检查缓存，sync 每日 03:00:00 全量校准）
@@ -289,6 +293,8 @@ func buildCFDDNSBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		b.WriteString(`{ :if ([:len [/ppp profile find name="pppoe-cf-ddns"]] = 0) do={ /ppp profile add name="pppoe-cf-ddns" change-tcp-mss=yes } }` + "\n")
 		fmt.Fprintf(&b, "/ppp profile set [find name=\"pppoe-cf-ddns\"] change-tcp-mss=yes on-up=%s\n", qOnUpSrc)
 		fmt.Fprintf(&b, `{ :local p [/interface pppoe-client find name=%s]; :if ([:len $p] > 0 && [/interface pppoe-client get ($p->0) profile] != "pppoe-cf-ddns") do={ /interface pppoe-client set ($p->0) profile="pppoe-cf-ddns" } }`+"\n", qPPPoEName)
+	} else if cleanupExisting {
+		b.WriteString(`/ppp profile set [find name="pppoe-cf-ddns"] on-up=""` + "\n")
 	}
 	return b.String(), nil
 }
@@ -299,7 +305,9 @@ func buildCFDDNSTriggerScript(recV4, recV6 bool, mode string, useCache bool) str
 		useCacheStr = "true"
 	}
 	var b strings.Builder
-	b.WriteString(`:if ([:len [/system/script/environment find name="cfDdnsRun"]] = 0) do={ /system script run "ddns-cf-core" }` + "\n")
+	// Globals are scoped per RouterOS user and on-up may not read /system script environment, so reload
+	// the function on every run instead of probing for (or trusting) a previously registered copy.
+	b.WriteString("/system script run \"ddns-cf-core\"\n:global cfDdnsRun\n")
 	if recV4 {
 		fmt.Fprintf(&b, ":do {\n  $cfDdnsRun \"A\" %s\n} on-error={\n  :log warning \"CF DDNS %s IPv4 failed\"\n}\n", useCacheStr, mode)
 	}
@@ -384,19 +392,15 @@ func renderCFDDNSCoreScript(p cfDDNSScriptParams) (string, error) {
   :local ipv6CacheList %s
   :local ipv4PubList %s
 
-  :local envTokenItem [/system/script/environment find name="cfDdnsToken"]
-  :local envZoneItem [/system/script/environment find name="cfDdnsZoneId"]
-  :if ([:len $envTokenItem] = 0 || [:len $envZoneItem] = 0) do={
-    :do { /system script run "cf-ddns-env" } on-error={}
-    :set envTokenItem [/system/script/environment find name="cfDdnsToken"]
-    :set envZoneItem [/system/script/environment find name="cfDdnsZoneId"]
-  }
-  :if ([:len $envTokenItem] = 0 || [:len $envZoneItem] = 0) do={
-    :log error "CF DNS: missing cfDdnsToken or cfDdnsZoneId environment"
+  :do { /system script run "cf-ddns-env" } on-error={}
+  :global cfDdnsToken
+  :global cfDdnsZoneId
+  :if ([:len $cfDdnsToken] = 0 || [:len $cfDdnsZoneId] = 0) do={
+    :log error "CF DNS: missing cfDdnsToken or cfDdnsZoneId, check script cf-ddns-env"
     :error "abort"
   }
-  :local cfToken [/system/script/environment get ($envTokenItem->0) value]
-  :local zoneId [/system/script/environment get ($envZoneItem->0) value]
+  :local cfToken $cfDdnsToken
+  :local zoneId $cfDdnsZoneId
 
   :local ipVersion "IPv4"
   :local cacheList $ipv4CacheList
