@@ -754,7 +754,7 @@ func TestSystemEnhancements(t *testing.T) {
 		t.Fatalf("full setup with new options failed: %v", err)
 	}
 	userIdx := strings.Index(fullRes.Script, `/user add name="ops"`)
-	keyIdx := strings.Index(fullRes.Script, `/user ssh-keys add user="ops" key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey M3Air"`)
+	keyIdx := strings.Index(fullRes.Script, `/user ssh-keys add user="ops" key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey ros-setup: M3Air"`)
 	if userIdx < 0 || keyIdx < 0 || keyIdx < userIdx {
 		t.Fatalf("ssh-keys add must appear after user add (user=%d, key=%d):\n%s", userIdx, keyIdx, fullRes.Script)
 	}

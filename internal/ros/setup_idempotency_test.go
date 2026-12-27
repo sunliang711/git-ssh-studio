@@ -106,20 +106,25 @@ func TestLanDHCPSnippetResyncsBypassRoutes(t *testing.T) {
 	assertContains(t, strings.Join(res.Warnings, "\n"), "Option 121")
 }
 
-func TestSSHSnippetKeepsOtherKeys(t *testing.T) {
+func TestSSHSnippetReplacesOnlyManagedKeys(t *testing.T) {
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPoOn/tPTn3r+x28Th+INZk198ML7EY6miJ8RCNBHoRT"
-	const byFingerprint = `[:pick [/user ssh-keys get $k fingerprint] 0 50] = "SHA256:48QtUq91uGygCbgPC/hGmTNRHYgiBpA6GyEleDw6Jxg"`
+	const add = `/user ssh-keys add user="userxx1" key="` + key
 
-	script := mustSnippet(t, SetupConfig{SSHPublicKey: key + " key-a"}, ModuleSSH).Script
-	assertContains(t, script, byFingerprint, `/user ssh-keys remove [find user="userxx1" info="key-a"]`)
-	assertNotContains(t, script, `remove [find user="userxx1"]`)
-
-	script = mustSnippet(t, SetupConfig{SSHPublicKey: key + " key-a", SSHKeyComment: "laptop"}, ModuleSSH).Script
-	assertContains(t, script, byFingerprint, `/user ssh-keys remove [find user="userxx1" info="laptop"]`)
-
-	script = mustSnippet(t, SetupConfig{SSHPublicKey: key}, ModuleSSH).Script
-	assertContains(t, script, byFingerprint)
-	assertNotContains(t, script, `info=`)
+	for _, tc := range []struct{ pubKey, comment, wantAdd string }{
+		{key + " key-a", "", add + ` ros-setup: key-a"`},
+		{key + " key-a", "laptop", add + ` ros-setup: laptop"`},
+		{key + " key-a", "ros-setup: laptop", add + ` ros-setup: laptop"`},
+		{key, "", add + ` ros-setup:"`},
+	} {
+		script := mustSnippet(t, SetupConfig{SSHPublicKey: tc.pubKey, SSHKeyComment: tc.comment}, ModuleSSH).Script
+		assertContains(t, script, tc.wantAdd,
+			`:local old [/user ssh-keys find user="userxx1" info~"^ros-setup:"]`,
+			`[:pick [/user ssh-keys get $k fingerprint] 0 50] = "SHA256:48QtUq91uGygCbgPC/hGmTNRHYgiBpA6GyEleDw6Jxg"`,
+		)
+		if strings.Index(script, `ssh-keys add`) > strings.Index(script, `ssh-keys remove`) {
+			t.Fatalf("old keys must be removed only after the new key is added:\n%s", script)
+		}
+	}
 }
 
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.

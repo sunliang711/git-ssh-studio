@@ -189,6 +189,22 @@ func buildSSHParamsBlock(cfg SetupConfig, includeStrongCrypto bool) (string, err
 	return "/ip ssh set " + strings.Join(parts, " ") + "\n", nil
 }
 
+// sshKeyLabelPrefix marks keys managed by this tool, like the comments on firewall rules and routes.
+const sshKeyLabelPrefix = "ros-setup:"
+
+// labelSSHKey rewrites the OpenSSH key comment to "ros-setup: <label>", preferring the configured label.
+func labelSSHKey(pubKey, label string) string {
+	fields := strings.Fields(pubKey)
+	if len(fields) < 2 {
+		return pubKey
+	}
+	if label = strings.TrimSpace(label); label == "" {
+		label = strings.Join(fields[2:], " ")
+	}
+	label = strings.TrimSpace(strings.TrimPrefix(label, sshKeyLabelPrefix))
+	return strings.TrimSpace(fields[0] + " " + fields[1] + " " + sshKeyLabelPrefix + " " + label)
+}
+
 // sshKeyFingerprint returns the OpenSSH style "SHA256:..." fingerprint, or "" when the key is not valid base64.
 func sshKeyFingerprint(pubKey string) string {
 	fields := strings.Fields(pubKey)
@@ -211,13 +227,7 @@ func buildSSHKeyBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	if strings.ContainsAny(pubKey, "\n\r") {
 		return "", fmt.Errorf("SSH 公钥不能包含换行符（请粘贴单行 OpenSSH 公钥）")
 	}
-	comment := strings.TrimSpace(cfg.SSHKeyComment)
-	if comment != "" {
-		fields := strings.Fields(pubKey)
-		if len(fields) >= 2 {
-			pubKey = fields[0] + " " + fields[1] + " " + comment
-		}
-	}
+	pubKey = labelSSHKey(pubKey, cfg.SSHKeyComment)
 	qUser, err := QuoteROS(cfg.AdminUser)
 	if err != nil {
 		return "", err
@@ -227,22 +237,23 @@ func buildSSHKeyBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 		return "", err
 	}
 
-	var b strings.Builder
-	if cleanupExisting {
-		// Replace only this key (any label) and keys carrying the same label; keep the user's other keys.
-		if fp := sshKeyFingerprint(pubKey); fp != "" {
-			fmt.Fprintf(&b, ":do { :foreach k in=[/user ssh-keys find user=%s] do={ :if ([:pick [/user ssh-keys get $k fingerprint] 0 %d] = %q) do={ /user ssh-keys remove $k } } } on-error={}\n", qUser, len(fp), fp)
-		}
-		if fields := strings.Fields(pubKey); len(fields) > 2 {
-			qInfo, err := QuoteROS(strings.Join(fields[2:], " "))
-			if err != nil {
-				return "", err
-			}
-			fmt.Fprintf(&b, "/user ssh-keys remove [find user=%s info=%s]\n", qUser, qInfo)
-		}
-	}
 	// RouterOS /user ssh-keys add rejects info= as an argument and extracts info from the OpenSSH key comment.
-	fmt.Fprintf(&b, "/user ssh-keys add user=%s key=%s\n", qUser, qKey)
+	add := fmt.Sprintf("/user ssh-keys add user=%s key=%s\n", qUser, qKey)
+	if !cleanupExisting {
+		return add, nil
+	}
+
+	// Collect this tool's keys and any copy of the same key, then remove them only after the new key is in
+	// place, so a rejected key never leaves the user without access. Other keys of the user are kept.
+	var b strings.Builder
+	b.WriteString("{\n")
+	fmt.Fprintf(&b, "  :local old [/user ssh-keys find user=%s info~\"^%s\"]\n", qUser, sshKeyLabelPrefix)
+	if fp := sshKeyFingerprint(pubKey); fp != "" {
+		fmt.Fprintf(&b, "  :do { :foreach k in=[/user ssh-keys find user=%s] do={ :if ([:pick [/user ssh-keys get $k fingerprint] 0 %d] = %q && [:typeof [:find $old $k]] = \"nil\") do={ :set old ($old, $k) } } } on-error={}\n", qUser, len(fp), fp)
+	}
+	b.WriteString("  " + add)
+	b.WriteString("  :foreach k in=$old do={ /user ssh-keys remove $k }\n")
+	b.WriteString("}\n")
 	return b.String(), nil
 }
 

@@ -452,7 +452,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			fmt.Sprintf("公钥将绑定给管理员账号 %q，请确认该账号已在路由器上存在。", cfg.AdminUser),
 		}
 		if strings.TrimSpace(cfg.SSHPublicKey) != "" {
-			warnings = append(warnings, "只替换同一把公钥或备注相同的公钥，该账号的其他公钥会保留；更换密钥后如需停用旧公钥，请在路由器上手动删除。")
+			warnings = append(warnings, "本工具只维护一把公钥，备注统一带 ros-setup: 前缀：更换密钥后重跑会自动删除带该前缀的旧公钥；手动添加的公钥，以及旧版本添加的无前缀公钥会保留，如需停用请在路由器上手动删除。")
 		}
 		return &SetupSnippetResult{
 			Module:   ModuleSSH,
