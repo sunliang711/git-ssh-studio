@@ -106,6 +106,22 @@ func TestLanDHCPSnippetResyncsBypassRoutes(t *testing.T) {
 	assertContains(t, strings.Join(res.Warnings, "\n"), "Option 121")
 }
 
+func TestSSHSnippetKeepsOtherKeys(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPoOn/tPTn3r+x28Th+INZk198ML7EY6miJ8RCNBHoRT"
+	const byFingerprint = `[:pick [/user ssh-keys get $k fingerprint] 0 50] = "SHA256:48QtUq91uGygCbgPC/hGmTNRHYgiBpA6GyEleDw6Jxg"`
+
+	script := mustSnippet(t, SetupConfig{SSHPublicKey: key + " key-a"}, ModuleSSH).Script
+	assertContains(t, script, byFingerprint, `/user ssh-keys remove [find user="userxx1" info="key-a"]`)
+	assertNotContains(t, script, `remove [find user="userxx1"]`)
+
+	script = mustSnippet(t, SetupConfig{SSHPublicKey: key + " key-a", SSHKeyComment: "laptop"}, ModuleSSH).Script
+	assertContains(t, script, byFingerprint, `/user ssh-keys remove [find user="userxx1" info="laptop"]`)
+
+	script = mustSnippet(t, SetupConfig{SSHPublicKey: key}, ModuleSSH).Script
+	assertContains(t, script, byFingerprint)
+	assertNotContains(t, script, `info=`)
+}
+
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.
 func TestCFDDNSScriptsRunFromLimitedContext(t *testing.T) {
 	script := mustSnippet(t, SetupConfig{WanMode: WanModePPPoE, CFDDNSDomain: "home.example.com"}, ModuleCFDDNS).Script

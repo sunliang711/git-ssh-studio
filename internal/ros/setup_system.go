@@ -1,6 +1,8 @@
 package ros
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"net/netip"
@@ -187,6 +189,20 @@ func buildSSHParamsBlock(cfg SetupConfig, includeStrongCrypto bool) (string, err
 	return "/ip ssh set " + strings.Join(parts, " ") + "\n", nil
 }
 
+// sshKeyFingerprint returns the OpenSSH style "SHA256:..." fingerprint, or "" when the key is not valid base64.
+func sshKeyFingerprint(pubKey string) string {
+	fields := strings.Fields(pubKey)
+	if len(fields) < 2 {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
 func buildSSHKeyBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 	pubKey := strings.TrimSpace(cfg.SSHPublicKey)
 	if pubKey == "" {
@@ -213,14 +229,16 @@ func buildSSHKeyBlock(cfg SetupConfig, cleanupExisting bool) (string, error) {
 
 	var b strings.Builder
 	if cleanupExisting {
-		if comment != "" {
-			qInfo, err := QuoteROS(comment)
+		// Replace only this key (any label) and keys carrying the same label; keep the user's other keys.
+		if fp := sshKeyFingerprint(pubKey); fp != "" {
+			fmt.Fprintf(&b, ":do { :foreach k in=[/user ssh-keys find user=%s] do={ :if ([:pick [/user ssh-keys get $k fingerprint] 0 %d] = %q) do={ /user ssh-keys remove $k } } } on-error={}\n", qUser, len(fp), fp)
+		}
+		if fields := strings.Fields(pubKey); len(fields) > 2 {
+			qInfo, err := QuoteROS(strings.Join(fields[2:], " "))
 			if err != nil {
 				return "", err
 			}
 			fmt.Fprintf(&b, "/user ssh-keys remove [find user=%s info=%s]\n", qUser, qInfo)
-		} else {
-			fmt.Fprintf(&b, "/user ssh-keys remove [find user=%s]\n", qUser)
 		}
 	}
 	// RouterOS /user ssh-keys add rejects info= as an argument and extracts info from the OpenSSH key comment.

@@ -448,13 +448,17 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		if err != nil {
 			return nil, err
 		}
+		warnings := []string{
+			fmt.Sprintf("公钥将绑定给管理员账号 %q，请确认该账号已在路由器上存在。", cfg.AdminUser),
+		}
+		if strings.TrimSpace(cfg.SSHPublicKey) != "" {
+			warnings = append(warnings, "只替换同一把公钥或备注相同的公钥，该账号的其他公钥会保留；更换密钥后如需停用旧公钥，请在路由器上手动删除。")
+		}
 		return &SetupSnippetResult{
-			Module: ModuleSSH,
-			Title:  "SSH 公钥与 SSH 参数",
-			Script: strings.TrimSpace(script) + "\n",
-			Warnings: []string{
-				fmt.Sprintf("公钥将绑定给管理员账号 %q，请确认该账号已在路由器上存在。", cfg.AdminUser),
-			},
+			Module:   ModuleSSH,
+			Title:    "SSH 公钥与 SSH 参数",
+			Script:   strings.TrimSpace(script) + "\n",
+			Warnings: warnings,
 		}, nil
 
 	case ModuleUPnP:
