@@ -13,6 +13,7 @@ import {
   previewIPv4Network,
   trimConfigField,
 } from './setupTypes';
+import { DEFAULT_ADMIN_USER } from './setupValidation';
 import { SubnetVisualizer } from './SubnetVisualizer';
 import { getTimeZoneOptions } from './timezones';
 
@@ -476,8 +477,9 @@ export const TimeNTPFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMod
   );
 };
 
-export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange, errors = {} }) => {
+export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange, snippetMode, errors = {} }) => {
   const [showPwd, setShowPwd] = useState(false);
+  const updatesDefaultAdmin = Boolean(snippetMode) && cfg.admin_user.trim() === DEFAULT_ADMIN_USER;
   const strength = useMemo(
     () => evaluatePasswordStrength(cfg.admin_user, cfg.admin_user_password),
     [cfg.admin_user, cfg.admin_user_password],
@@ -499,7 +501,20 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange, errors = {} 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <SetupField name="admin_user" label="新建管理员用户名">
+        <SetupField
+          name="admin_user"
+          label={snippetMode ? '管理员用户名' : '新建管理员用户名'}
+          error={errors.admin_user}
+          hint={
+            updatesDefaultAdmin ? (
+              <span className="text-amber-300/90">
+                将修改现有 admin 的密码，不会禁用它（已禁用的会重新启用）；建议改用其他用户名。
+              </span>
+            ) : snippetMode ? (
+              '账号不存在时新建，已存在时更新密码。'
+            ) : undefined
+          }
+        >
           {(control) => (
             <input
               {...control}
@@ -580,10 +595,15 @@ export const AdminFields: React.FC<FieldsProps> = ({ cfg, onChange, errors = {} 
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
+      <label
+        className={`flex items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs ${
+          updatesDefaultAdmin ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+        }`}
+      >
         <input
           type="checkbox"
-          checked={cfg.disable_default_admin !== false}
+          disabled={updatesDefaultAdmin}
+          checked={!updatesDefaultAdmin && cfg.disable_default_admin !== false}
           onChange={(e) => onChange({ disable_default_admin: e.target.checked })}
           className="mt-0.5 h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 accent-sky-500"
         />

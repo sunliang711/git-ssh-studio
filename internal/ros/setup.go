@@ -393,6 +393,11 @@ func GenerateSetupWithOptions(cfg SetupConfig, opts SetupOptions) (*SetupResult,
 	if err := validateWanMode(cfg.WanMode); err != nil {
 		return nil, err
 	}
+	if cfg.AdminUser == defaultAdminUser {
+		// The full setup creates the account; "/user add" on the built-in one aborts setup.rsc after WAN is
+		// already up, leaving admin without a password.
+		return nil, fmt.Errorf("初始化向导需要新建管理员账号，用户名不能是系统自带的 admin")
+	}
 	if cfg.AdminUserPassword == "" {
 		return nil, fmt.Errorf("缺少必填项: adminUserPassword")
 	}

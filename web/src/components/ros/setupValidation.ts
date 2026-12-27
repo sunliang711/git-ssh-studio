@@ -3,6 +3,9 @@ import { previewIPv4Network, validateScriptFilenameInput } from './setupTypes';
 
 export const SETUP_STEP = { lan: 0, wan: 1, admin: 2, advanced: 3, summary: 4 } as const;
 
+/** RouterOS 自带账号；用户名区分大小写。 */
+export const DEFAULT_ADMIN_USER = 'admin';
+
 export interface SetupIssue {
   step: number;
   /** 出错的字段名或高级模块名，用于定位和就地提示。 */
@@ -34,6 +37,9 @@ export function collectSetupIssues(cfg: ROSSetupConfig): SetupIssue[] {
     if (!cfg.pppoe_password) add(SETUP_STEP.wan, 'pppoe_password', '请填写宽带密码');
   }
 
+  if (cfg.admin_user.trim() === DEFAULT_ADMIN_USER) {
+    add(SETUP_STEP.admin, 'admin_user', 'admin 是系统自带账号，无法新建，请换一个用户名');
+  }
   if (!cfg.admin_user_password) {
     add(SETUP_STEP.admin, 'admin_user_password', '请填写管理员密码');
   }

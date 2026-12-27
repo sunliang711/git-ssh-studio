@@ -127,6 +127,28 @@ func TestSSHSnippetReplacesOnlyManagedKeys(t *testing.T) {
 	}
 }
 
+// The full setup creates its administrator, which RouterOS rejects for the built-in admin account.
+func TestFullSetupRejectsBuiltinAdmin(t *testing.T) {
+	cfg := SetupConfig{WanMode: WanModeDHCP, AdminUser: " admin ", AdminUserPassword: "secret"}
+	if _, err := GenerateSetup(cfg); err == nil || !strings.Contains(err.Error(), "admin") {
+		t.Fatalf("expected the built-in admin to be rejected, got: %v", err)
+	}
+	cfg.AdminUser = "Admin"
+	if _, err := GenerateSetup(cfg); err != nil {
+		t.Fatalf("RouterOS user names are case-sensitive, Admin must be accepted: %v", err)
+	}
+}
+
+// Snippets run on live routers, where admin may be the account in use: update it and never disable it.
+func TestAdminSnippetUpdatesBuiltinAdmin(t *testing.T) {
+	for _, disable := range []bool{true, false} {
+		res := mustSnippet(t, SetupConfig{AdminUser: "admin", AdminUserPassword: "secret", DisableDefaultAdmin: BoolPtr(disable)}, ModuleAdmin)
+		assertContains(t, res.Script, `/user set ($u->0) password="secret" group=full disabled=no`)
+		assertNotContains(t, res.Script, `/user disable`)
+		assertContains(t, strings.Join(res.Warnings, "\n"), "修改现有 admin 的密码")
+	}
+}
+
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.
 func TestCFDDNSScriptsRunFromLimitedContext(t *testing.T) {
 	script := mustSnippet(t, SetupConfig{WanMode: WanModePPPoE, CFDDNSDomain: "home.example.com"}, ModuleCFDDNS).Script

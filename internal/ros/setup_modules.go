@@ -165,8 +165,8 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			"已支持幂等执行：账号不存在时自动创建，已存在时直接更新密码与 full 权限。",
 			"粘贴后请新开一个 SSH/Winbox 会话验证新账号能正常登录，再关闭当前会话。",
 		}
-		if strings.TrimSpace(cfg.AdminUser) == "admin" && BoolOr(cfg.DisableDefaultAdmin, true) {
-			warnings = append(warnings, "当前管理员用户名为默认 admin，已自动跳过「禁用 admin」步骤以免锁门。")
+		if cfg.AdminUser == defaultAdminUser {
+			warnings = append(warnings, "当前管理员用户名为默认 admin：会修改现有 admin 的密码，不会禁用它（已禁用的会重新启用）；admin 最容易被暴力破解，建议改用其他用户名。")
 		}
 		if w := checkLeadingTrailingWhitespaceWarning("管理员密码", cfg.AdminUserPassword); w != "" {
 			warnings = append(warnings, w)
@@ -1691,6 +1691,9 @@ func buildIPv6Block(cfg SetupConfig, includeFastTrack6, idempotent bool) (string
 	return b.String(), nil
 }
 
+// defaultAdminUser is the account RouterOS ships with; names are case-sensitive, so "Admin" is a different user.
+const defaultAdminUser = "admin"
+
 func buildAdminBlock(cfg SetupConfig, idempotent bool) (string, error) {
 	qAdminUser, err := QuoteROS(cfg.AdminUser)
 	if err != nil {
@@ -1712,7 +1715,7 @@ func buildAdminBlock(cfg SetupConfig, idempotent bool) (string, error) {
   }
 }
 `, qAdminUser, qAdminUser, qAdminPass, qAdminPass)
-		if BoolOr(cfg.DisableDefaultAdmin, true) && strings.TrimSpace(cfg.AdminUser) != "admin" {
+		if BoolOr(cfg.DisableDefaultAdmin, true) && cfg.AdminUser != defaultAdminUser {
 			b.WriteString(`/user disable [find name="admin"]` + "\n")
 		}
 		return b.String(), nil

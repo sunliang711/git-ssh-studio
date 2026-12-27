@@ -386,7 +386,7 @@ export const SNIPPET_MODULES: SnippetModuleMeta[] = [
   { id: 'lan_dhcp', group: 'basic', title: '内网 LAN 与 DHCP', subtitle: '内网地址、地址池范围与 DHCP 服务器' },
   { id: 'wan', group: 'basic', title: '外网接入 (WAN)', subtitle: 'PPPoE 拨号或 DHCP 客户端 + NAT' },
   { id: 'time_ntp', group: 'basic', title: '时区与 NTP 对时', subtitle: '可搜索全部 IANA 时区与 NTP 服务器' },
-  { id: 'admin', group: 'basic', title: '管理员账号', subtitle: '新建管理员与禁用默认 admin' },
+  { id: 'admin', group: 'basic', title: '管理员账号', subtitle: '新建或更新管理员，并禁用默认 admin' },
   { id: 'firewall', group: 'advanced', title: '服务、防火墙与加速', subtitle: '先清旧规则，再整块重建服务端口、白名单/防爆破、IPv4 防火墙、FastTrack 与 UPnP' },
   { id: 'ipv6', group: 'advanced', title: 'IPv6 (PD + 防火墙)', subtitle: 'DHCPv6 前缀委派、SLAAC 与防火墙' },
   { id: 'ssh', group: 'advanced', title: 'SSH 公钥与参数', subtitle: '导入 SSH 公钥、主机算法与校验策略' },
