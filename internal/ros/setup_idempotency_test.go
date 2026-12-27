@@ -68,6 +68,21 @@ func TestFirewallSnippetDisabledRemovesManagedRules(t *testing.T) {
 }
 
 // Rules re-added by standalone modules must land where the full setup puts them, not after the tail drop.
+func TestStandaloneRulesKeepSetupOrder(t *testing.T) {
+	assertContains(t, mustSnippet(t, SetupConfig{}, ModuleServices).Script,
+		`:local inFirst [/ip firewall filter find chain=input comment="drop other traffic"]`,
+		`comment="allow ssh port" dst-port=20000 in-interface-list="WAN" protocol=tcp src-address-list=!blacklist place-before=($inFirst->0)`,
+	)
+	ft, err := GenerateSetupSnippet(SetupConfig{}, SetupSnippetOptions{Module: ModuleFastTrack, IncludeIPv6FT: true})
+	if err != nil {
+		t.Fatalf("fasttrack snippet failed: %v", err)
+	}
+	assertContains(t, ft.Script,
+		`:local ftFirst [/ip firewall filter find chain=forward comment~"^defconf: drop "]`,
+		`:local ft6First [/ipv6 firewall filter find chain=forward comment="defconf: accept established,related,untracked"]`,
+	)
+}
+
 // Option 121 embeds the gateway, so a LAN change must refresh bypass routes already present on the router.
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.
 func TestCFDDNSScriptsRunFromLimitedContext(t *testing.T) {

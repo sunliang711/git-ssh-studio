@@ -184,7 +184,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n\n")
 
-		fwRules, err := buildServicesFirewallRules(cfg, opts.PlaceBeforeZero)
+		fwRules, err := buildServicesFirewallRules(cfg, snippetPlacement(opts.PlaceBeforeZero))
 		if err != nil {
 			return nil, err
 		}
@@ -302,10 +302,10 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 	case ModuleFastTrack:
 		var b strings.Builder
 		b.WriteString("# IPv4 FastTrack 加速\n")
-		b.WriteString(buildIPv4FastTrackBlock(opts.PlaceBeforeZero, true))
+		b.WriteString(buildIPv4FastTrackBlock(snippetPlacement(opts.PlaceBeforeZero), true))
 		if opts.IncludeIPv6FT {
 			b.WriteString("\n# IPv6 FastTrack 加速 (RouterOS 7.18+)\n")
-			b.WriteString(buildIPv6FastTrackBlock(opts.PlaceBeforeZero, true))
+			b.WriteString(buildIPv6FastTrackBlock(snippetPlacement(opts.PlaceBeforeZero), true))
 		}
 		warnings := []string{
 			"FastTrack 流量会绕过部分 mangle / simple queue / IPsec 策略，如使用了复杂分流队列请按需排除标记连接。",
@@ -1108,8 +1108,28 @@ func buildBruteForceStageLines(cfg SetupConfig, guardPorts []string, extraArg st
 	return lines, nil
 }
 
-func appendWrappedInputRules(b *strings.Builder, placeBeforeZero bool, buildLines func(extra string) ([]string, error)) error {
+// rulePlacement selects where standalone snippets insert firewall rules.
+type rulePlacement int
+
+const (
+	placeAppend     rulePlacement = iota // end of chain, for whole-block rebuilds
+	placeFirst                           // before every other static rule
+	placeBeforeTail                      // before this tool's own trailing rules, else end of chain
+)
+
+func snippetPlacement(placeBeforeZero bool) rulePlacement {
 	if placeBeforeZero {
+		return placeFirst
+	}
+	return placeBeforeTail
+}
+
+func appendWrappedInputRules(b *strings.Builder, placement rulePlacement, buildLines func(extra string) ([]string, error)) error {
+	if placement != placeAppend {
+		anchor := "dynamic=no"
+		if placement == placeBeforeTail {
+			anchor = `comment="drop other traffic"`
+		}
 		placed, err := buildLines(" place-before=($inFirst->0)")
 		if err != nil {
 			return err
@@ -1119,7 +1139,7 @@ func appendWrappedInputRules(b *strings.Builder, placeBeforeZero bool, buildLine
 			return err
 		}
 		b.WriteString("{\n")
-		b.WriteString("  :local inFirst [/ip firewall filter find chain=input dynamic=no]\n")
+		fmt.Fprintf(b, "  :local inFirst [/ip firewall filter find chain=input %s]\n", anchor)
 		b.WriteString("  :if ([:len $inFirst] > 0) do={\n")
 		for _, ln := range placed {
 			b.WriteString("    " + ln + "\n")
@@ -1142,7 +1162,7 @@ func appendWrappedInputRules(b *strings.Builder, placeBeforeZero bool, buildLine
 	return nil
 }
 
-func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, error) {
+func buildServicesFirewallRules(cfg SetupConfig, placement rulePlacement) (string, error) {
 	publicRules, guardPorts, wl, err := collectServiceRulesAndGuard(cfg)
 	if err != nil {
 		return "", err
@@ -1168,7 +1188,7 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 		}
 
 		guardEnabled := len(guardPorts) > 0
-		err := appendWrappedInputRules(&b, placeBeforeZero, func(extra string) ([]string, error) {
+		err := appendWrappedInputRules(&b, placement, func(extra string) ([]string, error) {
 			var lines []string
 			if wl.hasV4() {
 				for _, r := range publicRules {
@@ -1212,7 +1232,7 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 			return fmt.Sprintf(`/ip firewall filter add action=accept chain=input comment="allow %s port" dst-port=%s in-interface-list="WAN" protocol=tcp src-address-list=mgmt_whitelist%s`,
 				svcName, port, extra)
 		}
-		if err := appendWrappedInputRules(&b, placeBeforeZero, func(extra string) ([]string, error) {
+		if err := appendWrappedInputRules(&b, placement, func(extra string) ([]string, error) {
 			lines := make([]string, 0, len(publicRules))
 			for _, r := range publicRules {
 				lines = append(lines, ruleLine(r.name, r.port, extra))
@@ -1234,7 +1254,7 @@ func buildServicesFirewallRules(cfg SetupConfig, placeBeforeZero bool) (string, 
 			svcName, port, blacklistGuard, extra)
 	}
 
-	if err := appendWrappedInputRules(&b, placeBeforeZero, func(extra string) ([]string, error) {
+	if err := appendWrappedInputRules(&b, placement, func(extra string) ([]string, error) {
 		lines, err := buildBruteForceStageLines(cfg, guardPorts, extra)
 		if err != nil {
 			return nil, err
@@ -1354,7 +1374,7 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 		b.WriteString(`/ip firewall filter add action=accept chain=input comment="allow icmp" limit=5,10:packet protocol=icmp` + "\n")
 
 		if enableSvcs {
-			svcRules, err := buildServicesFirewallRules(cfg, false)
+			svcRules, err := buildServicesFirewallRules(cfg, placeAppend)
 			if err != nil {
 				return "", err
 			}
@@ -1365,7 +1385,7 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 
 	// 4. IPv4 forward chain: FastTrack precedes forward drop guards.
 	if enableFT {
-		b.WriteString(buildIPv4FastTrackBlock(false, false))
+		b.WriteString(buildIPv4FastTrackBlock(placeAppend, false))
 	}
 	if enableFW {
 		fwdGuard, err := buildIPv4ForwardGuardBlock(cfg, false)
@@ -1430,14 +1450,18 @@ func buildIPv4ForwardGuardBlock(cfg SetupConfig, cleanupExisting bool) (string, 
 	return b.String(), nil
 }
 
-func buildIPv4FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
+func buildIPv4FastTrackBlock(placement rulePlacement, cleanupExisting bool) string {
 	var b strings.Builder
 	if cleanupExisting {
 		b.WriteString(`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked)\$"]` + "\n")
 	}
-	if placeBeforeZero {
+	if placement != placeAppend {
+		anchor := "dynamic=no"
+		if placement == placeBeforeTail {
+			anchor = `comment~"^defconf: drop "`
+		}
 		b.WriteString("{\n")
-		b.WriteString("  :local ftFirst [/ip firewall filter find chain=forward dynamic=no]\n")
+		fmt.Fprintf(&b, "  :local ftFirst [/ip firewall filter find chain=forward %s]\n", anchor)
 		b.WriteString("  :if ([:len $ftFirst] > 0) do={\n")
 		b.WriteString(`    /ip firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack" connection-state=established,related place-before=($ftFirst->0)` + "\n")
 		b.WriteString(`    /ip firewall filter add action=accept chain=forward comment="defconf: accept established,related,untracked" connection-state=established,related,untracked place-before=($ftFirst->0)` + "\n")
@@ -1454,14 +1478,18 @@ func buildIPv4FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
 	return b.String()
 }
 
-func buildIPv6FastTrackBlock(placeBeforeZero, cleanupExisting bool) string {
+func buildIPv6FastTrackBlock(placement rulePlacement, cleanupExisting bool) string {
 	var b strings.Builder
 	if cleanupExisting {
 		b.WriteString(`/ipv6 firewall filter remove [find chain=forward comment="defconf: fasttrack6"]` + "\n")
 	}
-	if placeBeforeZero {
+	if placement != placeAppend {
+		anchor := "dynamic=no"
+		if placement == placeBeforeTail {
+			anchor = `comment="defconf: accept established,related,untracked"`
+		}
 		b.WriteString("{\n")
-		b.WriteString("  :local ft6First [/ipv6 firewall filter find chain=forward dynamic=no]\n")
+		fmt.Fprintf(&b, "  :local ft6First [/ipv6 firewall filter find chain=forward %s]\n", anchor)
 		b.WriteString("  :if ([:len $ft6First] > 0) do={\n")
 		b.WriteString(`    /ipv6 firewall filter add action=fasttrack-connection chain=forward comment="defconf: fasttrack6" connection-state=established,related place-before=($ft6First->0)` + "\n")
 		b.WriteString("  } else={\n")
