@@ -51,6 +51,22 @@ func TestWANSnippetSkipsUnchangedInterface(t *testing.T) {
 }
 
 // Switching the firewall off must drop the whole managed chain, never leave "drop other traffic" without its accepts.
+func TestFirewallSnippetDisabledRemovesManagedRules(t *testing.T) {
+	res := mustSnippet(t, SetupConfig{EnableFirewall: BoolPtr(false), EnableFastTrack: BoolPtr(false)}, ModuleFirewall)
+	assertContains(t, res.Script,
+		`|drop other traffic)"]`,
+		`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]`,
+	)
+	assertNotContains(t, res.Script, `/ip firewall filter add`)
+	assertContains(t, strings.Join(res.Warnings, "\n"), "IPv4 防火墙已关闭")
+
+	full, err := GenerateSetup(SetupConfig{WanMode: WanModeDHCP, AdminUserPassword: "secret", EnableFirewall: BoolPtr(false)})
+	if err != nil {
+		t.Fatalf("GenerateSetup failed: %v", err)
+	}
+	assertNotContains(t, full.Script, `drop other traffic`)
+}
+
 // Rules re-added by standalone modules must land where the full setup puts them, not after the tail drop.
 // Option 121 embeds the gateway, so a LAN change must refresh bypass routes already present on the router.
 // PPP on-up runs with limited permissions since RouterOS 7.25 and must not read /system script environment.

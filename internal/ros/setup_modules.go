@@ -255,6 +255,7 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			includeUPnP:        true,
 			includeIPv6Sync:    true,
 			includeL2Hardening: true,
+			cleanupDisabled:    true,
 		})
 		if err != nil {
 			return nil, err
@@ -269,7 +270,9 @@ func GenerateSetupSnippet(cfg SetupConfig, opts SetupSnippetOptions) (*SetupSnip
 			"已按「清理旧规则 → UPnP/白名单 → IPv4 input/forward 与 FastTrack → /ip service 端口」与全量脚本完全一致的顺序整块生成。",
 			"清理仅匹配本工具规则的 comment 与地址列表（mgmt_whitelist/upnplist），不会删除您手工添加的其它防火墙规则；若有手工规则请确保排在 drop other traffic 之前。",
 		}
-		if cfg.EnableMgmtModeSwitch {
+		if !BoolOr(cfg.EnableFirewall, true) {
+			warnings = append(warnings, "IPv4 防火墙已关闭：会移除本工具生成的全部 input/forward 防护规则，路由器的管理端口与 DNS 将直接暴露在公网，请确认已有其他防护。")
+		} else if cfg.EnableMgmtModeSwitch {
 			if _, guardPorts, _, gErr := collectServiceRulesAndGuard(cfg); gErr == nil && len(guardPorts) > 0 {
 				warnings = append(warnings, fmt.Sprintf("已预埋「白名单」与「防爆破」双套规则（默认模式 %s），并生成 RouterOS 热切换脚本 mgmt-mode（通过全局变量 :global mgmtMode 切换）。", effectiveMgmtDefaultMode(cfg)))
 			}
@@ -1293,6 +1296,8 @@ type securityFirewallOpts struct {
 	includeUPnP        bool
 	includeIPv6Sync    bool
 	includeL2Hardening bool
+	// cleanupDisabled removes rules left by an earlier run when the firewall or FastTrack is now switched off.
+	cleanupDisabled bool
 }
 
 func buildCloudDDNSBlock() string {
@@ -1308,7 +1313,7 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 
 	// 1. Always clean existing managed firewall rules & address lists first so full setup
 	// and standalone snippet share one idempotent whole-block path.
-	if enableFW {
+	if enableFW || opts.cleanupDisabled {
 		b.WriteString(`/ip firewall address-list remove [find list=mgmt_whitelist dynamic=no]` + "\n")
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(established related|drop invalid|drop blacklist|reject upnp|allow lan traffic|allow icmp|mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port|drop other traffic)"]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n")
@@ -1317,7 +1322,7 @@ func buildSecurityAndFirewallBlock(cfg SetupConfig, opts securityFirewallOpts) (
 		b.WriteString(`/ip firewall filter remove [find chain=input comment~"^(mgmt bruteforce|allow (ssh|www|winbox|telnet|ftp|api|api-ssl|reverse-proxy) port)"]` + "\n")
 		b.WriteString(`/system script remove [find name="mgmt-mode"]` + "\n")
 	}
-	if enableFW || enableFT {
+	if enableFW || enableFT || opts.cleanupDisabled {
 		b.WriteString(`/ip firewall filter remove [find chain=forward comment~"^defconf: (fasttrack|accept established,related,untracked|drop invalid|drop all from WAN not DSTNATed)"]` + "\n")
 	}
 
