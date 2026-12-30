@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+      - '!*-*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate tag format
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag '${TAG}' does not match va.b.c (e.g. v0.1.0)" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build Web UI
+        run: cd web && npm ci && npm run build
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Build release binaries
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          out_dir="bin/release"
+          rm -rf "${out_dir}"
+          mkdir -p "${out_dir}"
+          ver_no_v="${VERSION#v}"
+          ldflags="-s -w -X main.version=${VERSION}"
+
+          for target in darwin/arm64 linux/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            stage="${out_dir}/stage-${os}-${arch}"
+            mkdir -p "${stage}"
+            CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" go build \
+              -trimpath \
+              -ldflags "${ldflags}" \
+              -o "${stage}/gsctl" \
+              ./cmd/gsctl
+            tar -C "${stage}" -czf "${out_dir}/gsctl_${ver_no_v}_${os}_${arch}.tar.gz" gsctl
+            rm -rf "${stage}"
+          done
+
+          (cd "${out_dir}" && sha256sum gsctl_*.tar.gz > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            bin/release/gsctl_*.tar.gz
+            bin/release/SHA256SUMS
+          generate_release_notes: true

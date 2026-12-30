@@ -22,7 +22,7 @@ import (
 	"git-ssh-studio/internal/server"
 )
 
-const version = "v0.1.0"
+var version = "v0.1.0"
 
 func main() {
 	if len(os.Args) > 1 {
