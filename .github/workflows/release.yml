@@ -3,8 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v[0-9]*.[0-9]*.[0-9]*'
-      - '!*-*'
+      - 'v*.*.*'
 
 permissions:
   contents: write
@@ -14,23 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate tag format
+        id: tag
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Tag '${TAG}' does not match va.b.c (e.g. v0.1.0)" >&2
-            exit 1
+          if [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "valid=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Skipping release: tag '${TAG}' does not match va.b.c (e.g. v0.1.0)"
+            echo "valid=false" >> "${GITHUB_OUTPUT}"
           fi
 
       - name: Checkout
+        if: steps.tag.outputs.valid == 'true'
         uses: actions/checkout@v4
 
       - name: Setup Go
+        if: steps.tag.outputs.valid == 'true'
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
 
       - name: Setup Node.js
+        if: steps.tag.outputs.valid == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -38,12 +43,15 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Build Web UI
+        if: steps.tag.outputs.valid == 'true'
         run: cd web && npm ci && npm run build
 
       - name: Run tests
+        if: steps.tag.outputs.valid == 'true'
         run: go test ./...
 
       - name: Build release binaries
+        if: steps.tag.outputs.valid == 'true'
         env:
           VERSION: ${{ github.ref_name }}
         run: |
@@ -71,6 +79,7 @@ jobs:
           (cd "${out_dir}" && sha256sum gsctl_*.tar.gz > SHA256SUMS)
 
       - name: Publish GitHub Release
+        if: steps.tag.outputs.valid == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
