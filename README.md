@@ -1,0 +1,58 @@
+# git-ssh-studio (`gsctl`)
+
+本地 Git、SSH、隧道与 RouterOS 配置管理台（前后端一体单二进制，含 Web UI 与 CLI 诊断）。
+
+## 快速安装
+
+预编译 Release 目前提供 **macOS arm64** 与 **Linux amd64** 两个平台的二进制包，安装脚本默认将其安装到 `/usr/local/bin/gsctl` 并校验 SHA-256。
+
+### 使用 `curl` 安装（默认最新版）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | sudo bash
+```
+
+> 若当前终端需要交互式输入 `sudo` 密码（管道会占用标准输入），可先下载脚本再执行，或使用进程替换：
+>
+> ```bash
+> curl -fsSL -o install.sh https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh
+> sudo bash install.sh
+> ```
+
+### 指定版本安装
+
+通过 `--version`（或位置参数）指定 Release 标签（例如 `v0.1.1`）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | sudo bash -s -- --version v0.1.1
+```
+
+### 安装到自定义目录（无需 `sudo`）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | bash -s -- --install-dir "$HOME/.local/bin"
+```
+
+### 仅预览安装信息（不写入文件）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | bash -s -- --dry-run
+```
+
+## 常用命令
+
+```bash
+gsctl [serve] [--host 127.0.0.1] [--port 17890] [--listen ADDR] [--no-open]   # 启动服务（默认 127.0.0.1:17890）
+gsctl doctor                                                                  # 执行环境体检
+gsctl version                                                                 # 查看版本
+```
+
+## 从源码构建
+
+需要 Go（见 `go.mod`）与 Node.js：
+
+```bash
+make build
+```
+
+构建产物输出至 `bin/gsctl`。
