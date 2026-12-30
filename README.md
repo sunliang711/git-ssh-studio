@@ -9,13 +9,13 @@
 ### 使用 `curl` 安装（默认最新版）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/refs/heads/main/scripts/install.sh | sudo bash
 ```
 
 > 若当前终端需要交互式输入 `sudo` 密码（管道会占用标准输入），可先下载脚本再执行，或使用进程替换：
 >
 > ```bash
-> curl -fsSL -o install.sh https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh
+> curl -fsSL -o install.sh https://raw.githubusercontent.com/sunliang711/git-ssh-studio/refs/heads/main/scripts/install.sh
 > sudo bash install.sh
 > ```
 
@@ -24,19 +24,19 @@ curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scr
 通过 `--version`（或位置参数）指定 Release 标签（例如 `v0.1.1`）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | sudo bash -s -- --version v0.1.1
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/refs/heads/main/scripts/install.sh | sudo bash -s -- --version v0.1.1
 ```
 
 ### 安装到自定义目录（无需 `sudo`）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | bash -s -- --install-dir "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/refs/heads/main/scripts/install.sh | bash -s -- --install-dir "$HOME/.local/bin"
 ```
 
 ### 仅预览安装信息（不写入文件）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/main/scripts/install.sh | bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/sunliang711/git-ssh-studio/refs/heads/main/scripts/install.sh | bash -s -- --dry-run
 ```
 
 ## 常用命令
