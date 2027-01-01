@@ -228,6 +228,8 @@ func (m *DropManager) closeLocked(reason string) {
 	next.URLs = nil
 	if reason == "fetched" {
 		next.FetchedAt = nowStr
+	} else {
+		next.ResetCmd = ""
 	}
 	m.last = next
 

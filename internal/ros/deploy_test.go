@@ -74,6 +74,12 @@ func TestOneTimeDropLifecycle(t *testing.T) {
 	if cur.Active || cur.Status != "fetched" {
 		t.Fatalf("expected fetched inactive status, got %+v", cur)
 	}
+	if len(cur.URLs) != 0 {
+		t.Fatalf("expected fetched URLs cleared, got %+v", cur.URLs)
+	}
+	if cur.FetchedAt == "" || !strings.Contains(cur.ResetCmd, "run-after-reset=setup.rsc") {
+		t.Fatalf("expected fetched_at and reset_cmd preserved after fetch, got %+v", cur)
+	}
 
 	// Second GET must fail (listener closed or 410).
 	if resp2, err := client.Get(validURL); err == nil {
@@ -83,13 +89,26 @@ func TestOneTimeDropLifecycle(t *testing.T) {
 		}
 	}
 
-	// Revoke lifecycle.
+	// Revoke lifecycle clears URLs and ResetCmd.
 	if _, err := dm.Start(StartOneTimeDropRequest{Script: sampleScript, TTLSeconds: 60}); err != nil {
 		t.Fatalf("second Start failed: %v", err)
 	}
 	rev := dm.Revoke()
-	if rev.Active || rev.Status != "revoked" {
-		t.Fatalf("expected revoked status, got %+v", rev)
+	if rev.Active || rev.Status != "revoked" || len(rev.URLs) != 0 || rev.ResetCmd != "" {
+		t.Fatalf("expected revoked status with cleared URLs and ResetCmd, got %+v", rev)
+	}
+
+	// Expire lifecycle clears URLs and ResetCmd.
+	if _, err := dm.Start(StartOneTimeDropRequest{Script: sampleScript, TTLSeconds: 60}); err != nil {
+		t.Fatalf("third Start failed: %v", err)
+	}
+	dm.mu.Lock()
+	expTarget := dm.current
+	dm.mu.Unlock()
+	dm.markExpired(expTarget)
+	exp := dm.Status()
+	if exp.Active || exp.Status != "expired" || len(exp.URLs) != 0 || exp.ResetCmd != "" {
+		t.Fatalf("expected expired status with cleared URLs and ResetCmd, got %+v", exp)
 	}
 }
 

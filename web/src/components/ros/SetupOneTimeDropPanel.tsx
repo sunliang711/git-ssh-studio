@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Link2, ShieldCheck, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, ChevronDown, ChevronRight, Link2, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ROSOneTimeDropStatus } from '../../types/api';
 import { Select } from '../Select';
@@ -14,6 +14,8 @@ interface SetupOneTimeDropPanelProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
+const IDLE_DROP_STATUS: ROSOneTimeDropStatus = { active: false, status: 'idle' };
+
 export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   script,
   filename,
@@ -21,43 +23,76 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
   onNotify,
 }) => {
   const targetFilename = (filename || '').trim() || 'setup.rsc';
-  const [status, setStatus] = useState<ROSOneTimeDropStatus>({ active: false, status: 'idle' });
-  const [selectedIP, setSelectedIP] = useState('');
+  const [status, setStatus] = useSessionState<ROSOneTimeDropStatus>('ros.drop.status', IDLE_DROP_STATUS);
+  const [selectedIP, setSelectedIP] = useSessionState('ros.drop.selectedIP', '');
   const [busy, setBusy] = useState(false);
   const [showEmptyTip, setShowEmptyTip] = useState(false);
   const [showDeviceModeTip, setShowDeviceModeTip] = useState(false);
-  // Script served by the active link; regenerating the script does not update an existing link.
+  // Script served by the active/last link; regenerating the script invalidates an older drop.
   const [servedScript, setServedScript] = useSessionState('ros.drop.script', '');
-  const linkOutdated = status.active && servedScript !== '' && servedScript !== script;
+  const mutationSeqRef = useRef(0);
 
-  // Pick up a link that is still active after this panel was unmounted.
+  const scriptChanged = servedScript !== '' && servedScript !== script;
+  const linkOutdated = status.active && scriptChanged;
+  const fetchedOutdated = status.status === 'fetched' && scriptChanged;
+
+  // Sync with backend on mount (preserving active or recently fetched state across tab switches).
   useEffect(() => {
+    let cancelled = false;
+    const seq = mutationSeqRef.current;
+    const wasActive = status.active;
+    const matchesServed = servedScript !== '' && servedScript === script;
+
     api
       .getROSDrop()
       .then((current) => {
-        if (current.active) setStatus(current);
+        if (cancelled || seq !== mutationSeqRef.current) return;
+        if (current.active || wasActive || (current.status === 'fetched' && matchesServed)) {
+          setStatus(current);
+          if (wasActive && !current.active && current.status === 'fetched') {
+            onNotify(
+              'ok',
+              `${current.filename || targetFilename} 已被路由器拉取，一次性临时链接已自动销毁（下方重置命令已保留）`,
+            );
+          }
+        }
       })
       .catch(() => {
         // Non-blocking on initial render
       });
+
+    return () => {
+      cancelled = true;
+    };
+    // Run only when mounting the panel; polling handles live transitions while active.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Poll drop status lightly while active so the UI flips to "fetched" automatically.
   useEffect(() => {
     if (!status.active) return;
+    let cancelled = false;
+    const seq = mutationSeqRef.current;
     const timer = window.setInterval(async () => {
       try {
         const next = await api.getROSDrop();
+        if (cancelled || seq !== mutationSeqRef.current) return;
         setStatus(next);
         if (!next.active && next.status === 'fetched') {
-          onNotify('ok', `${next.filename || targetFilename} 已被路由器拉取，一次性临时链接已自动销毁`);
+          onNotify(
+            'ok',
+            `${next.filename || targetFilename} 已被路由器拉取，一次性临时链接已自动销毁（下方重置命令已保留）`,
+          );
         }
       } catch {
         // Ignore transient poll errors
       }
     }, 2000);
-    return () => window.clearInterval(timer);
-  }, [status.active, onNotify, targetFilename]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [status.active, onNotify, setStatus, targetFilename]);
 
   const handleStart = async () => {
     setBusy(true);
@@ -67,6 +102,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
         filename: targetFilename,
         ttl_seconds: 600,
       });
+      mutationSeqRef.current += 1;
       setStatus(next);
       setServedScript(script);
       setSelectedIP(next.urls?.[0]?.ip || '');
@@ -82,6 +118,7 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
     setBusy(true);
     try {
       const next = await api.revokeROSDrop();
+      mutationSeqRef.current += 1;
       setStatus(next);
       onNotify('ok', '已立即销毁一次性临时下载口');
     } catch (err) {
@@ -93,6 +130,9 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
 
   const activeURL =
     status.urls?.find((u) => u.ip === selectedIP) || status.urls?.[0];
+  const showActiveBox = status.active && Boolean(activeURL);
+  const showFetchedResetBox =
+    !status.active && status.status === 'fetched' && !fetchedOutdated && Boolean(status.reset_cmd);
 
   const badge = () => {
     if (status.status === 'active') return <StatusBadge tone="info">等待拉取</StatusBadge>;
@@ -144,38 +184,62 @@ export const SetupOneTimeDropPanel: React.FC<SetupOneTimeDropPanelProps> = ({
         </p>
       )}
 
-      {status.active && activeURL && (
+      {fetchedOutdated && (
+        <p role="status" className="text-xs text-amber-300">
+          刚才拉取的是旧版脚本，请点「生成一次性下发命令」重新下发新版后再重置。
+        </p>
+      )}
+
+      {(showActiveBox || showFetchedResetBox) && (
         <div className="space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
-          {status.urls && status.urls.length > 1 && (
-            <div className="max-w-xs">
-              <label className="text-[11px] text-slate-400">选择本机局域网网卡</label>
-              <div className="mt-1">
-                <Select
-                  size="sm"
-                  mono
-                  value={activeURL.ip}
-                  onChange={setSelectedIP}
-                  options={status.urls.map((u) => ({
-                    value: u.ip,
-                    label: `${u.ip} (${u.interface})`,
-                  }))}
-                />
-              </div>
+          {showActiveBox && activeURL && (
+            <>
+              {status.urls && status.urls.length > 1 && (
+                <div className="max-w-xs">
+                  <label className="text-[11px] text-slate-400">选择本机局域网网卡</label>
+                  <div className="mt-1">
+                    <Select
+                      size="sm"
+                      mono
+                      value={activeURL.ip}
+                      onChange={setSelectedIP}
+                      options={status.urls.map((u) => ({
+                        value: u.ip,
+                        label: `${u.ip} (${u.interface})`,
+                      }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <CommandBlock
+                label={`1. 在路由器 Terminal 执行拉取（过期时间：${
+                  status.expires_at ? new Date(status.expires_at).toLocaleTimeString() : '10 分钟后'
+                }）`}
+                command={activeURL.fetch_cmd}
+                copyLabel="fetch 命令"
+                onCopy={onCopy}
+              />
+            </>
+          )}
+
+          {showFetchedResetBox && (
+            <div className="flex items-center gap-1.5 rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                1. {status.filename || targetFilename} 已拉取成功，一次性临时下载口已自动销毁
+                {status.fetched_at ? `（${new Date(status.fetched_at).toLocaleTimeString()}）` : ''}
+              </span>
             </div>
           )}
 
-          <CommandBlock
-            label={`1. 在路由器 Terminal 执行拉取（过期时间：${
-              status.expires_at ? new Date(status.expires_at).toLocaleTimeString() : '10 分钟后'
-            }）`}
-            command={activeURL.fetch_cmd}
-            copyLabel="fetch 命令"
-            onCopy={onCopy}
-          />
-
           {status.reset_cmd && (
             <CommandBlock
-              label="2. 确认文件拉取成功后，重置并自动执行（会清空路由器现有配置）"
+              label={
+                showFetchedResetBox
+                  ? '2. 下一步：在路由器 Terminal 执行重置并自动应用（会清空路由器现有配置）'
+                  : '2. 确认文件拉取成功后，重置并自动执行（会清空路由器现有配置）'
+              }
               command={status.reset_cmd}
               copyLabel="reset-configuration 命令"
               onCopy={onCopy}
