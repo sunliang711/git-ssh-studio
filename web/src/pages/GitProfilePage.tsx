@@ -226,94 +226,90 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
           </Card>
         )}
 
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
-          <LayerList state={state} sshHosts={sshHosts} selected={machine} busy={busy} onSelect={select} run={run} />
+        <LayerList state={state} sshHosts={sshHosts} selected={machine} busy={busy} onSelect={select} run={run} />
 
-          <div className="min-w-0 space-y-4">
-            <Card className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-[15px] font-medium text-[var(--gs-text)]">{layerLabel(machine)}</h2>
-                <PillTabs
-                  ariaLabel="查看方式"
-                  value={shown}
-                  onChange={setView}
-                  options={[
-                    { id: 'settings', label: '设置' },
-                    { id: 'files', label: '附属文件', count: layer.files.length },
-                    { id: 'source', label: '文件内容' },
-                    ...(machine ? [{ id: 'result' as const, label: '合并结果与导出' }] : []),
-                  ]}
-                />
-              </div>
-              {machine ? (
-                <MachineTargetBar
-                  key={`${machine}:${layer.target?.alias}`}
-                  state={state}
-                  layer={layer}
-                  sshHosts={sshHosts}
-                  busy={busy}
-                  applying={shown === 'apply'}
-                  onApply={() => setView('apply')}
-                  run={run}
-                />
-              ) : (
-                <p className="text-[13px] text-[var(--gs-text-2)]">
-                  {state.machines.length > 0
-                    ? `正在使用的机器：${state.machines.map((m) => m.machine).join('、')}。改完保存，再应用到标着「待应用」的机器。`
-                    : '还没有机器在用。新建一台机器，不加单独设置，就完全使用这里的设置。'}
-                </p>
-              )}
-              {layer.problem && (
-                <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
-                  {layer.problem}。请在「文件内容」里修正。
-                </p>
-              )}
-              {shown === 'files' && (
-                <LayerFiles
-                  key={machine}
-                  layer={layer}
-                  common={machine ? state.common : undefined}
-                  busy={busy}
-                  run={run}
-                />
-              )}
-              {shown === 'source' && <LayerSource key={version} layer={layer} busy={busy} run={run} />}
-              {shown === 'result' && <ExportPanel key={version} machine={machine} onNotify={onNotify} />}
-              {dirty && shown !== 'settings' && (
-                <p className="text-[13px] text-[var(--gs-warn-text)]">
-                  「设置」里还有未保存的改动，这里用的是已保存的内容。
-                </p>
-              )}
-            </Card>
-
-            {shown === 'settings' && (
-              <ProfileSettings
-                key={machine}
-                state={state}
-                machine={machine}
-                localGit={git}
-                controller={drafts}
-                onOpenFiles={openFiles}
-                onSaved={reload}
-                onRequestDiff={onRequestDiff}
-              />
-            )}
-            {shown === 'apply' && layer.target && (
-              <ApplyCard
-                key={version}
-                machine={machine}
-                targetName={targetLabel(layer.target)}
-                onRequestDiff={onRequestDiff}
-                onApplied={() => {
-                  setView('settings');
-                  void reload();
-                }}
-                onUpToDate={() => void reload()}
-                onClose={() => setView('settings')}
-              />
-            )}
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[15px] font-medium text-[var(--gs-text)]">{layerLabel(machine)}</h2>
+            <PillTabs
+              ariaLabel="查看方式"
+              value={shown}
+              onChange={setView}
+              options={[
+                { id: 'settings', label: '设置' },
+                { id: 'files', label: '附属文件', count: layer.files.length },
+                { id: 'source', label: '文件内容' },
+                ...(machine ? [{ id: 'result' as const, label: '合并结果与导出' }] : []),
+              ]}
+            />
           </div>
-        </div>
+          {machine ? (
+            <MachineTargetBar
+              key={`${machine}:${layer.target?.alias}`}
+              state={state}
+              layer={layer}
+              sshHosts={sshHosts}
+              busy={busy}
+              applying={shown === 'apply'}
+              onApply={() => setView('apply')}
+              run={run}
+            />
+          ) : (
+            <p className="text-[13px] text-[var(--gs-text-2)]">
+              {state.machines.length > 0
+                ? `正在使用的机器：${state.machines.map((m) => m.machine).join('、')}。改完保存，再应用到上方标着「待应用」的机器。`
+                : '还没有机器在用。新建一台机器，不加单独设置，就完全使用这里的设置。'}
+            </p>
+          )}
+          {layer.problem && (
+            <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
+              {layer.problem}。请在「文件内容」里修正。
+            </p>
+          )}
+          {shown === 'files' && (
+            <LayerFiles
+              key={machine}
+              layer={layer}
+              common={machine ? state.common : undefined}
+              busy={busy}
+              run={run}
+            />
+          )}
+          {shown === 'source' && <LayerSource key={version} layer={layer} busy={busy} run={run} />}
+          {shown === 'result' && <ExportPanel key={version} machine={machine} onNotify={onNotify} />}
+          {dirty && shown !== 'settings' && (
+            <p className="text-[13px] text-[var(--gs-warn-text)]">
+              「设置」里还有未保存的改动，这里用的是已保存的内容。
+            </p>
+          )}
+        </Card>
+
+        {shown === 'settings' && (
+          <ProfileSettings
+            key={machine}
+            state={state}
+            machine={machine}
+            localGit={git}
+            controller={drafts}
+            onOpenFiles={openFiles}
+            onSaved={reload}
+            onRequestDiff={onRequestDiff}
+          />
+        )}
+        {shown === 'apply' && layer.target && (
+          <ApplyCard
+            key={version}
+            machine={machine}
+            targetName={targetLabel(layer.target)}
+            onRequestDiff={onRequestDiff}
+            onApplied={() => {
+              setView('settings');
+              void reload();
+            }}
+            onUpToDate={() => void reload()}
+            onClose={() => setView('settings')}
+          />
+        )}
       </div>
 
       {importing && (
