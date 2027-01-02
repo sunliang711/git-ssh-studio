@@ -208,7 +208,7 @@ func probeFor(e gitcfg.ConfigEntry) string {
 	isPath := strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~/")
 	id := entryID(e)
 	switch {
-	case strings.HasPrefix(value, fileRefPrefix), value == "", strings.ContainsAny(value, "\r\n"):
+	case strings.HasPrefix(value, "~/"+managedFiles+"/"), value == "", strings.ContainsAny(value, "\r\n"):
 		return ""
 	case id == "core.editor", id == "core.pager":
 		word := strings.Fields(value)[0]

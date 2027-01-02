@@ -23,7 +23,7 @@ interface IdentityPanelProps {
   ruleFileChoices: FileChoice[];
   defaultSourceFile: string;
   stackTargets: GitTarget[];
-  /** 身份文件固定放在这个目录，跟着档案走。 */
+  /** 档案引用附属文件时用的前缀；身份文件都是附属文件。 */
   fileDir: string;
 }
 

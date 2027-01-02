@@ -28,7 +28,7 @@ export interface UnifiedCardContext {
 }
 
 export interface ProfileCardOptions {
-  /** 附属文件在每台机器上的固定目录，以 / 结尾。 */
+  /** 档案引用附属文件时用的前缀，以 / 结尾。 */
   fileDir: string;
   onOpenFiles: () => void;
 }

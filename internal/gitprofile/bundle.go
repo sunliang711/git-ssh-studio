@@ -84,23 +84,24 @@ func (s *Service) buildBundle(store, machine string) (*bundle, error) {
 		write(tail)
 	}
 
-	b := &bundle{Machine: machine, Config: sb.String(), Files: make(map[string]string)}
-	if b.Entries, err = parseConfig(b.Config); err != nil {
+	b := &bundle{Machine: machine, Config: expandFileRefs(sb.String()), Files: make(map[string]string)}
+	if b.Entries, err = parseConfig(sb.String()); err != nil {
 		return nil, err
 	}
 	lookup := func(name string) (string, bool) {
 		content, ok := files[name]
 		return content, ok
 	}
-	for _, e := range b.Entries {
+	for i, e := range b.Entries {
 		found, missing := referencedFiles(e.Value, lookup)
+		b.Entries[i].Value = expandFileRefs(e.Value)
 		for _, name := range found {
-			b.Files[name] = files[name]
+			b.Files[name] = expandFileRefs(files[name])
 		}
 		b.Missing = append(b.Missing, missing...)
 		if isSection(e.Section, "includeIf") {
 			for _, name := range found {
-				if entries, err := parseConfig(files[name]); err == nil {
+				if entries, err := parseConfig(b.Files[name]); err == nil {
 					b.Identity = append(b.Identity, entries...)
 				}
 			}

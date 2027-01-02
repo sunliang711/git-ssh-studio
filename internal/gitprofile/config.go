@@ -193,11 +193,12 @@ func editConfig(content string, ops []gitcfg.ConfigOp) (string, error) {
 }
 
 var (
-	urlPassword  = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@"]+:[^/\s@"]+@`)
-	knownToken   = regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})`)
-	authHeader   = regexp.MustCompile(`(?i)authorization:\s*\S`)
-	secretKey    = regexp.MustCompile(`(?i)(password|passwd|smtppass|token|secret)$`)
-	fileRefRegex = regexp.MustCompile(regexp.QuoteMeta(fileRefPrefix) + `([A-Za-z0-9._-]+)`)
+	urlPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@"]+:[^/\s@"]+@`)
+	knownToken  = regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})`)
+	authHeader  = regexp.MustCompile(`(?i)authorization:\s*\S`)
+	secretKey   = regexp.MustCompile(`(?i)(password|passwd|smtppass|token|secret)$`)
+	// A name right before the @ makes it part of an address, such as ssh://git@files/repo.
+	fileRefRegex = regexp.MustCompile(`(^|[^A-Za-z0-9._%+/-])` + fileRefPrefix + `([A-Za-z0-9._-]+)`)
 )
 
 // secretInText explains why text must not be stored in a synced folder; empty means it is fine.
@@ -260,7 +261,7 @@ func referencedFiles(text string, lookup func(name string) (string, bool)) (foun
 		cur := queue[0]
 		queue = queue[1:]
 		for _, m := range fileRefRegex.FindAllStringSubmatch(cur, -1) {
-			name := m[1]
+			name := m[2]
 			if seen[name] {
 				continue
 			}
@@ -275,6 +276,11 @@ func referencedFiles(text string, lookup func(name string) (string, bool)) (foun
 		}
 	}
 	return found, missing
+}
+
+// expandFileRefs replaces references to attached files with the place where they get installed.
+func expandFileRefs(text string) string {
+	return fileRefRegex.ReplaceAllString(text, "${1}~/"+managedFiles+"/${2}")
 }
 
 func withFinalNewline(s string) string {

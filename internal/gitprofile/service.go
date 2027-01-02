@@ -20,9 +20,9 @@ const (
 	managedFiles   = managedDirRel + "/files"
 	backupDirRel   = ".local/state/opsctl/backups"
 
-	// fileRefPrefix is how settings inside a profile point at an attached file. The same path is
-	// valid on every computer, so profile files stay plain Git config that also works without opsctl.
-	fileRefPrefix = "~/" + managedFiles + "/"
+	// fileRefPrefix is how the stored layers point at an attached file. Git does not know it: it becomes
+	// the real location when a profile is put together, so the layers do not depend on that location.
+	fileRefPrefix = "@files/"
 
 	maxFileBytes = 256 << 10
 )

@@ -118,6 +118,8 @@ export const profileTargets = (git: GitOverview, drafts: GitDrafts, machine: str
   buildTargets(git, drafts).map((t) => {
     if (t.path === COMMON_PATH) return { ...t, layerLabel: '公共层', displayPath: '所有机器都会用到' };
     if (t.path === MACHINE_PATH) return { ...t, title: machine, layerLabel: machine, displayPath: '只用于这台机器' };
+    const file = fileName(t.path);
+    if (file) return { ...t, displayPath: `${FILE_REF_PREFIX}${file}` };
     return t;
   });
 

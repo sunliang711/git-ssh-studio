@@ -130,13 +130,22 @@ func (c *collector) portableValue(e gitcfg.ConfigEntry, baseDir, owner string) s
 		name, err := c.attach(filepath.Clean(file), owner, isInclude)
 		if err != nil {
 			c.warnings = append(c.warnings, fmt.Sprintf("%s 指向的文件没有带上：%v", id, err))
-			return c.svc.Paths.CollapseHome(file)
+			return c.installedRefs(c.svc.Paths.CollapseHome(file))
 		}
 		return fileRefPrefix + name
 	case isPathSetting(id) && filepath.IsAbs(e.Value):
-		return c.svc.Paths.CollapseHome(e.Value)
+		return c.installedRefs(c.svc.Paths.CollapseHome(e.Value))
 	}
-	return e.Value
+	return c.installedRefs(e.Value)
+}
+
+// installedRefs turns paths of installed attachments back into references. The files themselves are in
+// the store already.
+func (c *collector) installedRefs(value string) string {
+	for _, home := range []string{"~", c.svc.Paths.HomeDir} {
+		value = strings.ReplaceAll(value, home+"/"+managedFiles+"/", fileRefPrefix)
+	}
+	return value
 }
 
 func isPathSetting(id string) bool {

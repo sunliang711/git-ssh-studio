@@ -1,8 +1,8 @@
 import type { GitProfileLayer, GitProfileState, GitProfileTarget } from '../../types/api';
 import { findField } from '../git/catalog';
 
-/** 档案里的设置用这个路径引用附属文件，在每台机器上都相同。 */
-export const FILE_REF_PREFIX = '~/.config/opsctl/git/files/';
+/** 档案里的设置这样引用附属文件，应用时换成目标机器上的实际路径。 */
+export const FILE_REF_PREFIX = '@files/';
 
 export const layerLabel = (machine: string) => machine || '公共层';
 

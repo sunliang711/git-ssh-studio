@@ -368,7 +368,7 @@ func TestMachinePlainSettingDoesNotDefeatSharedIdentity(t *testing.T) {
 	s := newService(t)
 	home := s.Paths.HomeDir
 	store := must(s.storeDir())(t)
-	write(t, filepath.Join(store, "common", layerFileName), "[includeIf \"gitdir:~/work/\"]\n\tpath = ~/.config/opsctl/git/files/work.gitconfig\n")
+	write(t, filepath.Join(store, "common", layerFileName), "[includeIf \"gitdir:~/work/\"]\n\tpath = @files/work.gitconfig\n")
 	write(t, filepath.Join(store, "common", "files", "work.gitconfig"), "[user]\n\temail = me@work.test\n")
 	write(t, filepath.Join(store, "machines", "mac", layerFileName), "[user]\n\temail = me@home.test\n")
 	applyTo(t, s, "mac", "")
@@ -487,5 +487,68 @@ func TestPortabilityWarnings(t *testing.T) {
 	}
 	if strings.Contains(all, "alias.y") {
 		t.Errorf("~/home is not a foreign home directory:\n%s", all)
+	}
+}
+
+func TestFileReferencesAreReplacedWhenInstalled(t *testing.T) {
+	s := newService(t)
+	home, store := s.Paths.HomeDir, must(s.storeDir())(t)
+	write(t, filepath.Join(store, "common", layerFileName), `[core]
+	excludesFile = "@files/ignore"
+	sshCommand = ssh -F @files/ssh.conf -i ~/.ssh/id
+[url "ssh://git@files/team/"]
+	insteadOf = team:
+[includeIf "gitdir:~/work/"]
+	path = @files/work.gitconfig
+`)
+	files := filepath.Join(store, "common", "files")
+	write(t, filepath.Join(files, "ignore"), "node_modules/@files/pkg\n")
+	write(t, filepath.Join(files, "ssh.conf"), "Host *\n")
+	write(t, filepath.Join(files, "work.gitconfig"), "[commit]\n\ttemplate = @files/message\n")
+	write(t, filepath.Join(files, "message"), "why:\n")
+	must(s.CreateMachine(CreateMachineRequest{Name: "mac"}))(t)
+	if res := applyTo(t, s, "mac", ""); len(res.Warnings) != 0 {
+		t.Errorf("unexpected warnings: %v", res.Warnings)
+	}
+
+	dir := "~/" + managedFiles
+	repo := initRepo(t, filepath.Join(home, "work", "repo"))
+	for key, want := range map[string]string{
+		"core.excludesfile": dir + "/ignore",
+		"core.sshcommand":   "ssh -F " + dir + "/ssh.conf -i ~/.ssh/id",
+		"commit.template":   dir + "/message",
+		// An address is not a reference.
+		"url.ssh://git@files/team/.insteadof": "team:",
+	} {
+		if got := effective(t, home, repo, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if got := read(t, filepath.Join(home, managedFiles, "ignore")); got != "node_modules/@files/pkg\n" {
+		t.Errorf("unrelated text changed: %q", got)
+	}
+	if got := read(t, filepath.Join(home, managedFiles, "message")); got != "why:\n" {
+		t.Errorf("a file used by another attached file must be installed: %q", got)
+	}
+}
+
+func TestImportTurnsInstalledPathsIntoReferences(t *testing.T) {
+	s := imported(t)
+	home := s.Paths.HomeDir
+	applyTo(t, s, "mac", "")
+	// Someone copied settings of the installed profile into ~/.gitconfig.
+	write(t, s.Paths.GitConfig,
+		"[core]\n\texcludesFile = "+home+"/"+managedFiles+"/gitignore_global\n\tsshCommand = ssh -F ~/"+managedFiles+"/ssh.conf\n"+
+			"\tattributesFile = ~/"+managedFiles+"/gone\n")
+	got := make(map[string]ImportItem)
+	for _, it := range must(s.PreviewImport("mac"))(t).Items {
+		got[it.ID] = it
+	}
+	for id, want := range map[string]string{
+		"core.excludesfile": "@files/gitignore_global", "core.sshcommand": "ssh -F @files/ssh.conf", "core.attributesfile": "@files/gone",
+	} {
+		if last := got[id].Values[len(got[id].Values)-1]; last != want {
+			t.Errorf("%s = %q, want %q", id, last, want)
+		}
 	}
 }

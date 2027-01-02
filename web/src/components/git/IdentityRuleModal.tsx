@@ -74,7 +74,7 @@ interface IdentityRuleModalProps {
   fileChoices: FileChoice[];
   defaultSourceFile: string;
   existingConditionFiles: { title: string; path: string; displayPath: string }[];
-  /** 身份文件跟着档案走，固定放在这个目录；界面上只填文件名。 */
+  /** 档案引用附属文件时用的前缀；身份文件都是附属文件，界面上只填文件名。 */
   fileDir: string;
   onCancel: () => void;
   onSubmit: (result: RuleFormResult) => void;
