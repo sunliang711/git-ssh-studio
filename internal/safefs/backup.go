@@ -278,7 +278,7 @@ func atomicWriteFile(path string, data []byte, mode fs.FileMode) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".gsctl-tmp-*")
+	tmp, err := os.CreateTemp(dir, ".opsctl-tmp-*")
 	if err != nil {
 		return err
 	}

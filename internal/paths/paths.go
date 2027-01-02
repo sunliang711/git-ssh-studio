@@ -22,7 +22,7 @@ type SSHIncludeEntry struct {
 	Order    int    `json:"order"`
 }
 
-// Paths holds all resolved configuration and state paths for gsctl.
+// Paths holds all resolved configuration and state paths for opsctl.
 type Paths struct {
 	HomeDir               string `json:"home_dir"`
 	GitConfig             string `json:"git_config"`
@@ -61,7 +61,7 @@ func Discover(homeOverride string) (*Paths, error) {
 	home = filepath.Clean(home)
 
 	sshDir := filepath.Join(home, ".ssh")
-	stateDir := filepath.Join(home, ".local", "state", "gsctl")
+	stateDir := filepath.Join(home, ".local", "state", "opsctl")
 	p := &Paths{
 		HomeDir:               home,
 		GitConfig:             filepath.Join(home, ".gitconfig"),

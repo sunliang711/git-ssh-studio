@@ -30,7 +30,7 @@ func TestGitProfileEndpoints(t *testing.T) {
 		{"POST", "/layer", `{"machine":"mac","revision":"old","content":""}`, 409, "变化"},
 		{"POST", "/settings", `{"layers":[{"machine":"","revision":"old"}]}`, 409, "变化"},
 		{"POST", "/layer", `{"machine":"nope","revision":""}`, 404, "nope"},
-		{"GET", "/export?machine=mac", "", 200, `"filename":"gsctl-git-mac.zip"`},
+		{"GET", "/export?machine=mac", "", 200, `"filename":"opsctl-git-mac.zip"`},
 		{"POST", "/target", `{"machine":"mac","alias":"-oProxyCommand=id"}`, 400, "别名"},
 		{"POST", "/target", `{"machine":"mac","alias":""}`, 200, `"target":{"alias":"","status":"never"}`},
 		{"POST", "/apply", `{"machine":"","dry_run":true}`, 400, "机器名称"},

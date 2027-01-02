@@ -64,7 +64,7 @@ type collector struct {
 // read lists entries of a config file with plain includes resolved by git itself.
 func (c *collector) read(file string) ([]originEntry, error) {
 	// An empty directory outside any repository keeps gitdir: and onbranch: conditions from matching.
-	tmp, err := os.MkdirTemp("", "gsctl-git-import-*")
+	tmp, err := os.MkdirTemp("", "opsctl-git-import-*")
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,7 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 
 	backupBefore := BoolOr(req.BackupBeforePush, true) && !req.ValidateOnly
 	stamp := time.Now().Format("20060102-150405")
-	remoteFile := fmt.Sprintf("gsctl-push-%s.rsc", stamp)
+	remoteFile := fmt.Sprintf("opsctl-push-%s.rsc", stamp)
 
 	res := &SSHPushResult{Alias: alias}
 	var logBuf strings.Builder
@@ -58,7 +58,7 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 	defer cancel()
 
 	// 1. Write snippet to a restrictive local temp file.
-	tmpFile, err := os.CreateTemp("", "gsctl-ros-push-*.rsc")
+	tmpFile, err := os.CreateTemp("", "opsctl-ros-push-*.rsc")
 	if err != nil {
 		return nil, fmt.Errorf("创建本地临时文件失败: %w", err)
 	}
@@ -84,7 +84,7 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 
 	// 2. Optional backup on the router before modifying anything.
 	if backupBefore {
-		backupName := fmt.Sprintf("gsctl-pre-%s", stamp)
+		backupName := fmt.Sprintf("opsctl-pre-%s", stamp)
 		backupCmd := fmt.Sprintf(`/system backup save dont-encrypt=yes name="%s"; /export file="%s"`, backupName, backupName)
 		out, bErr := runSSH(backupCmd)
 		logBuf.WriteString("=== 1. 执行前备份 ===\n")

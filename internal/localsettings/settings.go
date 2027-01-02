@@ -1,4 +1,4 @@
-// Package localsettings stores per-machine gsctl preferences that must never travel with synced folders.
+// Package localsettings stores per-machine opsctl preferences that must never travel with synced folders.
 package localsettings
 
 import (

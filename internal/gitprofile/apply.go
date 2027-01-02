@@ -144,14 +144,14 @@ put() {
   dest=$1
   if [ -L "$dest" ]; then dest=$(readlink -f "$dest") || return 1; fi
   mkdir -p "$(dirname "$dest")" || return 1
-  rm -f "$dest.gsctl-tmp"
-  if [ -e "$dest" ]; then cp -p "$dest" "$dest.gsctl-tmp" || return 1; fi
-  cat "$2" > "$dest.gsctl-tmp" && mv -f "$dest.gsctl-tmp" "$dest"
+  rm -f "$dest.opsctl-tmp"
+  if [ -e "$dest" ]; then cp -p "$dest" "$dest.opsctl-tmp" || return 1; fi
+  cat "$2" > "$dest.opsctl-tmp" && mv -f "$dest.opsctl-tmp" "$dest"
 }
 `
 
 // applyScript writes the changes on a remote computer. It validates staged copies first, keeps
-// originals in a backup folder that a gsctl installed there can also restore, and puts everything
+// originals in a backup folder that a opsctl installed there can also restore, and puts everything
 // back when any step fails.
 func applyScript(nonce, home, summary string, changes []safefs.FileChange) (script, backupID string, err error) {
 	now := time.Now()
@@ -184,7 +184,7 @@ cd / || fail "无法访问目标目录"
 `)
 	fmt.Fprintf(&sb, "B=%s\n", shellQuote(backupDir))
 	sb.WriteString(`mkdir -p "$B" || fail "无法创建备份目录"
-T=$(mktemp -d "${TMPDIR:-/tmp}/gsctl.XXXXXX") || fail "无法创建临时目录"
+T=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXX") || fail "无法创建临时目录"
 trap 'rm -rf "$T"' EXIT
 `)
 	// Stage and validate everything before touching a real file.

@@ -100,10 +100,10 @@ func newNonce() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return "gsctl" + hex.EncodeToString(b), nil
+	return "opsctl" + hex.EncodeToString(b), nil
 }
 
-// scriptPrelude defines helpers. Lines meant for gsctl start with a random mark, so greetings printed
+// scriptPrelude defines helpers. Lines meant for opsctl start with a random mark, so greetings printed
 // by the target's shell startup files cannot be mistaken for results.
 const scriptPrelude = `M=%s
 PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"

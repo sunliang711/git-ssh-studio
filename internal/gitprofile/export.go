@@ -41,14 +41,14 @@ const exportReadme = `安装这份 Git 配置（在目标机器上执行，支�
 
 1. 复制文件：
 
-   mkdir -p ~/.config/gsctl/git/files
-   cp profile.gitconfig ~/.config/gsctl/git/
-   [ -d files ] && cp files/* ~/.config/gsctl/git/files/
+   mkdir -p ~/.config/opsctl/git/files
+   cp profile.gitconfig ~/.config/opsctl/git/
+   [ -d files ] && cp files/* ~/.config/opsctl/git/files/
 
 2. 在 ~/.gitconfig 的最前面加上两行（文件不存在就新建）：
 
    [include]
-       path = ~/.config/gsctl/git/profile.gitconfig
+       path = ~/.config/opsctl/git/profile.gitconfig
 
 3. 想改用这份配置里的值，把 ~/.gitconfig 里的同名设置删掉。
 `
@@ -91,7 +91,7 @@ func installScript(b *bundle) string {
 	).Replace(installTemplate)
 }
 
-// Export renders a profile for installation without gsctl.
+// Export renders a profile for installation without opsctl.
 func (s *Service) Export(machine string) (*Export, error) {
 	b, err := s.bundleFor(machine)
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *Service) Export(machine string) (*Export, error) {
 	if len(b.Missing) > 0 {
 		return nil, errors.New("缺少附属文件: " + strings.Join(b.Missing, "、"))
 	}
-	root := "gsctl-git-" + b.Machine
+	root := "opsctl-git-" + b.Machine
 	res := &Export{Filename: root + ".zip", Config: b.Config, Files: []ExportFile{}}
 
 	var buf bytes.Buffer

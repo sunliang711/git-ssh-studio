@@ -235,12 +235,12 @@ func TestProfileLegacyUnencryptedCompatibility(t *testing.T) {
 func TestProfileWorkDirAndMigration(t *testing.T) {
 	svc := newTestROSService(t)
 
-	// 1. Default state points to ~/.local/state/gsctl.
+	// 1. Default state points to ~/.local/state/opsctl.
 	initial, err := svc.ProfileState()
 	if err != nil {
 		t.Fatalf("ProfileState failed: %v", err)
 	}
-	if initial.IsCustomWorkDir || initial.DisplayWorkDir != "~/.local/state/gsctl" {
+	if initial.IsCustomWorkDir || initial.DisplayWorkDir != "~/.local/state/opsctl" {
 		t.Fatalf("unexpected default work dir state: %+v", initial)
 	}
 

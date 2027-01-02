@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	profileMarker = "# gsctl-profile:"
-	bundleHeader  = "# 由 gsctl Git 档案生成，请勿手改：再次应用时会被覆盖。\n"
+	profileMarker = "# opsctl-profile:"
+	bundleHeader  = "# 由 opsctl Git 档案生成，请勿手改：再次应用时会被覆盖。\n"
 )
 
 // bundle is the finished result for one computer: the merged config and the files it points at.

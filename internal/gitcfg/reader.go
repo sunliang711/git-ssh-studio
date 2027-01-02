@@ -110,7 +110,7 @@ func (r *Reader) Simulate(input string) (*SimulateResult, error) {
 	}
 
 	// Treat as remote URL: run git config inside a temporary repo with origin pointing to input.
-	tmpDir, err := os.MkdirTemp("", "gsctl-git-sim-*")
+	tmpDir, err := os.MkdirTemp("", "opsctl-git-sim-*")
 	if err != nil {
 		return nil, err
 	}

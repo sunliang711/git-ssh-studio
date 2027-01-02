@@ -238,7 +238,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--gs-ok-text)]" />
             <div>
               <div>写入前自动备份，写入后校验配置语法。</div>
-              <div className="font-mono text-[11px] text-[var(--gs-text-3)]">~/.local/state/gsctl/backups</div>
+              <div className="font-mono text-[11px] text-[var(--gs-text-3)]">~/.local/state/opsctl/backups</div>
             </div>
           </div>
           <div className="flex items-center gap-2">

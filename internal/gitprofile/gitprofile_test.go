@@ -248,7 +248,7 @@ func TestApplyToSSHHostKeepsExistingSettings(t *testing.T) {
 			if got := effective(t, home, home, "alias.tree"); got != `log --graph --pretty="%h %s"` {
 				t.Errorf("profile value missing: %q", got)
 			}
-			if got := effective(t, home, home, "core.excludesfile"); got != "~/.config/gsctl/git/files/gitignore_global" {
+			if got := effective(t, home, home, "core.excludesfile"); got != "~/.config/opsctl/git/files/gitignore_global" {
 				t.Errorf("unexpected excludesfile: %q", got)
 			}
 			if text := read(t, main); !strings.Contains(text, "# mine") || strings.Contains(text, "rebase") || !strings.HasPrefix(text, "[include]") {
@@ -368,7 +368,7 @@ func TestMachinePlainSettingDoesNotDefeatSharedIdentity(t *testing.T) {
 	s := newService(t)
 	home := s.Paths.HomeDir
 	store := must(s.storeDir())(t)
-	write(t, filepath.Join(store, "common", layerFileName), "[includeIf \"gitdir:~/work/\"]\n\tpath = ~/.config/gsctl/git/files/work.gitconfig\n")
+	write(t, filepath.Join(store, "common", layerFileName), "[includeIf \"gitdir:~/work/\"]\n\tpath = ~/.config/opsctl/git/files/work.gitconfig\n")
 	write(t, filepath.Join(store, "common", "files", "work.gitconfig"), "[user]\n\temail = me@work.test\n")
 	write(t, filepath.Join(store, "machines", "mac", layerFileName), "[user]\n\temail = me@home.test\n")
 	applyTo(t, s, "mac", "")

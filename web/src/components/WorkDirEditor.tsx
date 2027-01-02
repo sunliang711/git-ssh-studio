@@ -74,7 +74,7 @@ export const WorkDirEditor: React.FC<WorkDirEditorProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-medium text-slate-200">档案工作目录</div>
         <span className="text-[11px] text-slate-500">
-          默认：<code className="text-slate-400">{info?.default_work_dir || '~/.local/state/gsctl'}</code>
+          默认：<code className="text-slate-400">{info?.default_work_dir || '~/.local/state/opsctl'}</code>
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">

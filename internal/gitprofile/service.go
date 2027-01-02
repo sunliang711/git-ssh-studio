@@ -15,13 +15,13 @@ import (
 // Install locations on every target computer, relative to its home directory.
 const (
 	mainConfigRel  = ".gitconfig"
-	managedDirRel  = ".config/gsctl/git"
+	managedDirRel  = ".config/opsctl/git"
 	managedFileRel = managedDirRel + "/profile.gitconfig"
 	managedFiles   = managedDirRel + "/files"
-	backupDirRel   = ".local/state/gsctl/backups"
+	backupDirRel   = ".local/state/opsctl/backups"
 
 	// fileRefPrefix is how settings inside a profile point at an attached file. The same path is
-	// valid on every computer, so profile files stay plain Git config that also works without gsctl.
+	// valid on every computer, so profile files stay plain Git config that also works without opsctl.
 	fileRefPrefix = "~/" + managedFiles + "/"
 
 	maxFileBytes = 256 << 10

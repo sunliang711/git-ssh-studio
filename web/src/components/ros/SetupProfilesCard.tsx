@@ -48,7 +48,7 @@ interface SetupProfilesCardProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
-const DEFAULT_PROFILES_FILE = '~/.local/state/gsctl/ros-profiles.json';
+const DEFAULT_PROFILES_FILE = '~/.local/state/opsctl/ros-profiles.json';
 
 const secondaryBtnCls =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40';

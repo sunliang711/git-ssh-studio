@@ -27,7 +27,7 @@ func unpackExport(t *testing.T, s *Service, machine string) string {
 			t.Fatal(err)
 		}
 	}
-	return filepath.Join(dir, "gsctl-git-"+machine)
+	return filepath.Join(dir, "opsctl-git-"+machine)
 }
 
 func runInstall(t *testing.T, shell, dir, home string, args ...string) (string, error) {
@@ -81,11 +81,11 @@ func TestInstallScriptOnCleanComputer(t *testing.T) {
 			t.Errorf("default identity = %q\n%s", got, out)
 		}
 
-		// gsctl itself finds nothing left to do afterwards.
+		// opsctl itself finds nothing left to do afterwards.
 		remoteTo(s, shell, home)
 		must(s.SetTarget(SetTargetRequest{Machine: "mac", Alias: "box"}))(t)
 		if res := must(s.Apply(t.Context(), ApplyRequest{Machine: "mac", DryRun: true}))(t); res.HasDiff {
-			t.Errorf("the script and gsctl disagree: %+v", res.Changes)
+			t.Errorf("the script and opsctl disagree: %+v", res.Changes)
 		}
 		if out, err = runInstall(t, shell, dir, home); err != nil || !strings.Contains(out, "已经是最新的") {
 			t.Errorf("a second run must change nothing: %v\n%s", err, out)
@@ -130,7 +130,7 @@ func TestInstallScriptKeepsOrReplacesExistingSettings(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, managedFiles, "old.txt")); !os.IsNotExist(err) {
 			t.Error("files the profile no longer uses must go")
 		}
-		backups := must(filepath.Glob(filepath.Join(home, ".config/gsctl/git-backups/*")))(t)
+		backups := must(filepath.Glob(filepath.Join(home, ".config/opsctl/git-backups/*")))(t)
 		if len(backups) != 1 || read(t, filepath.Join(backups[0], "gitconfig")) != original ||
 			read(t, filepath.Join(backups[0], "git/files/old.txt")) != "stale\n" {
 			t.Errorf("backup incomplete: %v", backups)
