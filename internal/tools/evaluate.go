@@ -276,9 +276,10 @@ func (t *Tool) verifyRow(a *Action, e Expect, now Env) Result {
 	for _, key := range slices.Sorted(maps.Keys(want)) {
 		parts = append(parts, t.resolve(now, want[key]))
 	}
-	r := Result{Label: table.Label, Want: "包含 " + strings.Join(parts, " "), Got: "读不到"}
+	row := strings.Join(parts, " ")
+	r := Result{Label: table.Label, Want: "包含 " + row, Got: "读不到"}
 	if e.Lacks != nil {
-		r.Want = "不包含 " + strings.Join(parts, " ")
+		r.Want = "不包含 " + row
 	}
 	if !now.Read || (table.Root && !now.Elevated) {
 		return r
@@ -297,11 +298,11 @@ func (t *Tool) verifyRow(a *Action, e Expect, now Env) Result {
 	})
 	switch {
 	case found:
-		r.Got = "包含"
+		r.Got = "包含 " + row
 	case now.Truncated[e.Table]:
 		return r
 	default:
-		r.Got = "不包含"
+		r.Got = "不包含 " + row
 	}
 	r.Passed = found == (e.Has != nil)
 	return r
