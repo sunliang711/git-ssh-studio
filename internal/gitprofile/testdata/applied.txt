@@ -1,0 +1,106 @@
+==> .config/gsctl/git/files/allowed_signers (600)
+me@github.test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f
+==> .config/gsctl/git/files/gitconfig-github.gitconfig (600)
+[user]
+	email = me@github.test
+	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f
+==> .config/gsctl/git/files/gitconfig-work.gitconfig (600)
+[user]
+	email = me@work.test
+==> .config/gsctl/git/files/gitignore_global (600)
+.DS_Store
+==> .config/gsctl/git/profile.gitconfig (600)
+# 由 gsctl Git 档案生成，请勿手改：再次应用时会被覆盖。
+# gsctl-profile: mac
+
+[user]
+	name = Demo
+
+[core]
+	editor = vi
+	excludesfile = ~/.config/gsctl/git/files/gitignore_global
+
+[alias]
+	tree = "log --graph --pretty=\"%h %s\""
+
+[pull]
+	rebase = true
+
+[push]
+	default = simple
+
+# 只用于 mac 的 Git 设置，会覆盖公共层的同名项
+
+[user]
+	email = me@home.test
+
+[gpg]
+	format = ssh
+
+[gpg "ssh"]
+	allowedsignersfile = ~/.config/gsctl/git/files/allowed_signers
+
+[commit]
+	gpgsign = true
+
+[includeif "hasconfig:remote.*.url:git@github.com:demo/**"]
+	path = ~/.config/gsctl/git/files/gitconfig-github.gitconfig
+
+[includeif "gitdir:~/work/"]
+	path = ~/.config/gsctl/git/files/gitconfig-work.gitconfig
+==> .gitconfig (600)
+[include]
+	path = ~/.config/gsctl/git/profile.gitconfig
+
+[color]
+	ui = never
+==> .local/state/gsctl/backups/<backup>/file-5.bak (600)
+[user]
+	email = root@server.test
+[color]
+	ui = never
+==> .local/state/gsctl/backups/<backup>/manifest.json (600)
+{
+  "id": "<backup>",
+  "summary": "应用 Git 档案: mac",
+  "created_at": "<time>",
+  "files": [
+    {
+      "path": "$HOME/.config/gsctl/git/files/allowed_signers",
+      "display_path": "~/.config/gsctl/git/files/allowed_signers",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "path": "$HOME/.config/gsctl/git/files/gitconfig-github.gitconfig",
+      "display_path": "~/.config/gsctl/git/files/gitconfig-github.gitconfig",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "path": "$HOME/.config/gsctl/git/files/gitconfig-work.gitconfig",
+      "display_path": "~/.config/gsctl/git/files/gitconfig-work.gitconfig",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "path": "$HOME/.config/gsctl/git/files/gitignore_global",
+      "display_path": "~/.config/gsctl/git/files/gitignore_global",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "path": "$HOME/.config/gsctl/git/profile.gitconfig",
+      "display_path": "~/.config/gsctl/git/profile.gitconfig",
+      "existed": false,
+      "mode": 384
+    },
+    {
+      "path": "$HOME/.gitconfig",
+      "display_path": "~/.gitconfig",
+      "existed": true,
+      "mode": 384,
+      "snapshot_name": "file-5.bak"
+    }
+  ]
+}
