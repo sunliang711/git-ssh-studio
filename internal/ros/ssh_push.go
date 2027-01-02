@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
-)
 
-var validSSHAlias = regexp.MustCompile(`^[A-Za-z0-9._@-]+$`)
+	"git-ssh-studio/internal/sshcfg"
+)
 
 // SSHPushRequest pushes a standalone RouterOS snippet to an existing router via SSH config alias.
 type SSHPushRequest struct {
@@ -34,14 +33,7 @@ type SSHPushResult struct {
 
 // ValidateSSHAlias ensures the target SSH alias cannot inject CLI flags.
 func ValidateSSHAlias(alias string) (string, error) {
-	a := strings.TrimSpace(alias)
-	if a == "" {
-		return "", fmt.Errorf("请选择或填写目标 SSH 主机别名")
-	}
-	if strings.HasPrefix(a, "-") || !validSSHAlias.MatchString(a) {
-		return "", fmt.Errorf("无效的 SSH 主机别名: %q", alias)
-	}
-	return a, nil
+	return sshcfg.ValidateAlias(alias)
 }
 
 // PushSnippetViaSSH optionally backs up the target RouterOS, uploads the snippet via scp,

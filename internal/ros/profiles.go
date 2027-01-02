@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"git-ssh-studio/internal/localsettings"
 )
 
 const (
@@ -41,10 +43,6 @@ var ErrProfileDecryptFailed = errors.New("密码错误或档案已损坏")
 
 type profileFilePayload struct {
 	Profiles []SetupProfile `json:"profiles"`
-}
-
-type localSettingsPayload struct {
-	ROSWorkDir string `json:"ros_work_dir,omitempty"`
 }
 
 func normalizeProfileName(raw string) (string, error) {
@@ -196,26 +194,6 @@ func decryptProfilePayload(entry SetupProfile, password string) (SetupConfig, Po
 	return cfg, PortMappingConfig{}, nil
 }
 
-func (s *Service) settingsFilePath() string {
-	return filepath.Join(s.Paths.StateDir, "settings.json")
-}
-
-func (s *Service) readLocalSettings() (localSettingsPayload, error) {
-	p := s.settingsFilePath()
-	raw, err := os.ReadFile(p)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return localSettingsPayload{}, nil
-		}
-		return localSettingsPayload{}, fmt.Errorf("读取本机设置 %s 失败: %w", p, err)
-	}
-	var payload localSettingsPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return localSettingsPayload{}, fmt.Errorf("解析本机设置 %s 失败: %w", p, err)
-	}
-	return payload, nil
-}
-
 func writeFileAtomic0600(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
@@ -231,29 +209,14 @@ func writeFileAtomic0600(path string, data []byte) error {
 	return nil
 }
 
-func (s *Service) writeLocalSettings(payload localSettingsPayload) error {
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		return fmt.Errorf("序列化本机设置失败: %w", err)
-	}
-	return writeFileAtomic0600(s.settingsFilePath(), append(data, '\n'))
-}
-
 func (s *Service) resolveWorkDir() (activeDir string, configured string, isCustom bool, err error) {
-	defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
-	settings, err := s.readLocalSettings()
+	settings, err := localsettings.Load(s.Paths)
 	if err != nil {
 		return "", "", false, err
 	}
 	configured = strings.TrimSpace(settings.ROSWorkDir)
-	if configured == "" {
-		return defaultDir, "", false, nil
-	}
-	expanded := filepath.Clean(s.Paths.ExpandHome(configured))
-	if !filepath.IsAbs(expanded) {
-		return "", "", false, fmt.Errorf("无效的工作目录配置 %q: 必须是绝对路径或以 ~/ 开头", configured)
-	}
-	return expanded, configured, true, nil
+	activeDir, isCustom, err = localsettings.ResolveWorkDir(s.Paths, configured, filepath.Dir(s.Paths.ROSProfilesFile))
+	return activeDir, configured, isCustom, err
 }
 
 func (s *Service) profilesFilePath() string {
@@ -303,51 +266,26 @@ func (s *Service) ProfileState() (*ProfileListResult, error) {
 func (s *Service) SetProfileWorkDir(req SetProfileWorkDirRequest) (*ProfileListResult, error) {
 	oldFile := s.profilesFilePath()
 	raw := strings.TrimSpace(req.WorkDir)
-	if strings.ContainsAny(raw, "\r\n\x00") {
-		return nil, fmt.Errorf("工作目录不能包含换行或空字符")
-	}
-
-	settings, err := s.readLocalSettings()
+	settings, err := localsettings.Load(s.Paths)
 	if err != nil {
 		return nil, err
 	}
 
-	if raw == "" {
-		defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
-		defaultFile := s.Paths.ROSProfilesFile
-		if req.MigrateExisting {
-			if err := migrateProfilesFile(oldFile, defaultFile); err != nil {
-				return nil, err
-			}
-		}
-		_ = defaultDir
-		settings.ROSWorkDir = ""
-		if err := s.writeLocalSettings(settings); err != nil {
+	newFile := s.Paths.ROSProfilesFile
+	if raw != "" {
+		dir, err := localsettings.PrepareWorkDir(s.Paths, raw)
+		if err != nil {
 			return nil, err
 		}
-		return s.ProfileState()
+		newFile = filepath.Join(dir, "ros-profiles.json")
 	}
-
-	expanded := filepath.Clean(s.Paths.ExpandHome(raw))
-	if !filepath.IsAbs(expanded) {
-		return nil, fmt.Errorf("工作目录必须是绝对路径或以 ~/ 开头: %q", raw)
-	}
-	if info, statErr := os.Stat(expanded); statErr == nil && !info.IsDir() {
-		return nil, fmt.Errorf("目标路径不是目录: %s", expanded)
-	}
-	if err := os.MkdirAll(expanded, 0o700); err != nil {
-		return nil, fmt.Errorf("创建工作目录 %s 失败: %w", expanded, err)
-	}
-
-	newFile := filepath.Join(expanded, "ros-profiles.json")
 	if req.MigrateExisting {
 		if err := migrateProfilesFile(oldFile, newFile); err != nil {
 			return nil, err
 		}
 	}
-
 	settings.ROSWorkDir = raw
-	if err := s.writeLocalSettings(settings); err != nil {
+	if err := localsettings.Save(s.Paths, settings); err != nil {
 		return nil, err
 	}
 	return s.ProfileState()

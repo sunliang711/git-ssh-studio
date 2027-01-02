@@ -264,6 +264,11 @@ func restoreFromRecord(rec *BackupRecord, snapDir string) error {
 	return nil
 }
 
+// WriteFileAtomic replaces path in one step so readers never see a half-written file.
+func WriteFileAtomic(path string, data []byte, mode fs.FileMode) error {
+	return atomicWriteFile(path, data, mode)
+}
+
 func atomicWriteFile(path string, data []byte, mode fs.FileMode) error {
 	dir := filepath.Dir(path)
 	dirMode := fs.FileMode(0o755)
