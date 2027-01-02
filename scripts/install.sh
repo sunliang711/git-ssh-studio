@@ -221,9 +221,12 @@ preflight_checks() {
       fi
     fi
   else
-    # Ensure parent directory can create INSTALL_DIR when target dir does not exist yet.
+    # The missing directories are created below the closest one that exists, so that one must be writable.
     local parent_dir
     parent_dir="$(dirname "${INSTALL_DIR}")"
+    while [ ! -e "${parent_dir}" ]; do
+      parent_dir="$(dirname "${parent_dir}")"
+    done
     if [ ! -d "${parent_dir}" ] || [ ! -w "${parent_dir}" ]; then
       if [ "${DRY_RUN}" -eq 1 ]; then
         warn "目标目录 ${INSTALL_DIR} 不存在且当前无权限创建；实际安装时请使用 sudo 或先创建目录"
