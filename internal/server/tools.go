@@ -30,13 +30,12 @@ func (a *App) catalog() (*tools.Catalog, error) {
 		return nil, err
 	}
 	dir, _, err := localsettings.ResolveWorkDir(a.Paths, settings.ToolsDir, a.defaultToolsDir())
-	if err != nil {
-		return nil, err
+	if err == nil && dir == "" {
+		err = errors.New("没有找到 init 仓库，请在设置中指定工具目录")
 	}
-	if dir == "" {
-		return &tools.Catalog{Tools: []*tools.Tool{}, Errors: []tools.LoadError{
-			{Message: "没有找到 init 仓库，请在设置中指定工具目录"},
-		}}, nil
+	if err != nil {
+		// The pages must still open, so that the folder can be put right.
+		return &tools.Catalog{Tools: []*tools.Tool{}, Errors: []tools.LoadError{{Message: err.Error()}}}, nil
 	}
 	return tools.Load(dir), nil
 }

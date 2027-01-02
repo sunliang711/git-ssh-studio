@@ -201,6 +201,16 @@ func TestSettingsKeepWhatIsNotNamed(t *testing.T) {
 			t.Errorf("%s: %d", body, got)
 		}
 	}
+	// A folder that was written by hand and makes no sense must not keep the pages from opening.
+	if err := localsettings.Update(app.Paths, func(s *localsettings.Settings) { s.ToolsDir = "tools" }); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := app.catalog(); err != nil || len(c.Errors) != 1 || c.Tools == nil {
+		t.Errorf("got %+v %v", c, err)
+	}
+	if got := put(`{"tools_dir": "~/tools"}`); got != 200 {
+		t.Errorf("the folder cannot be put right: %d", got)
+	}
 	if err := app.followHiddenHosts([]string{"web"}, "server"); err != nil {
 		t.Fatal(err)
 	}
