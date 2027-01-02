@@ -1,0 +1,219 @@
+package probe
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"ops-studio/internal/paths"
+	"ops-studio/internal/remote"
+	"ops-studio/internal/safefs"
+	"ops-studio/internal/sshcfg"
+)
+
+const maxConcurrent = 6
+
+// Host holds the facts of a computer. Whatever could not be read is left out.
+type Host struct {
+	System          string `json:"system,omitempty"`
+	OS              string `json:"os,omitempty"`
+	Kernel          string `json:"kernel,omitempty"`
+	Arch            string `json:"arch,omitempty"`
+	UptimeSeconds   *int64 `json:"uptime_seconds,omitempty"`
+	CPUs            *int64 `json:"cpus,omitempty"`
+	MemoryTotal     *int64 `json:"memory_total,omitempty"`
+	MemoryAvailable *int64 `json:"memory_available,omitempty"`
+	DiskTotal       *int64 `json:"disk_total,omitempty"`
+	DiskFree        *int64 `json:"disk_free,omitempty"`
+	Container       *bool  `json:"container,omitempty"`
+	User            string `json:"user,omitempty"`
+	// SSHClientIP is this computer as the other side sees it.
+	SSHClientIP string `json:"ssh_client_ip,omitempty"`
+	// MachineID tells when a name starts to lead to another computer. Cloned machines may share it.
+	MachineID string `json:"machine_id,omitempty"`
+}
+
+// Failure is why the latest attempt did not get through.
+type Failure struct {
+	Kind    remote.Failure `json:"kind"`
+	Message string         `json:"message"`
+	At      time.Time      `json:"at"`
+}
+
+// Status is what is known about a computer. After a failure it still holds the last good result.
+type Status struct {
+	Alias     string           `json:"alias"`
+	ProbedAt  *time.Time       `json:"probed_at,omitempty"`
+	Host      *Host            `json:"host,omitempty"`
+	Privilege remote.Privilege `json:"privilege,omitempty"`
+	// Elevated tells whether the values that need root were read as root.
+	Elevated bool     `json:"elevated"`
+	Failure  *Failure `json:"failure,omitempty"`
+	// SudoError answers the password of this request only and is not saved.
+	SudoError string `json:"sudo_error,omitempty"`
+}
+
+// Service probes computers and remembers the results.
+type Service struct {
+	Paths *paths.Paths
+
+	slots chan struct{}
+	// saving serialises changes to the files, which a rename touches as well.
+	saving sync.Mutex
+}
+
+// NewService returns a service that probes a few computers at a time.
+func NewService(p *paths.Paths) *Service {
+	return &Service{Paths: p, slots: make(chan struct{}, maxConcurrent)}
+}
+
+// Probe connects to a host and reads its state. The sudo password is optional and is not kept. A host that
+// cannot be read is not an error: the status says so.
+func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Status, error) {
+	alias, err := sshcfg.ValidateAlias(alias)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	// Once connected, finish and save the result even if the page is closed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runTimeout)
+	defer cancel()
+	conn := remote.Dial(alias, filepath.Join(s.Paths.StateDir, "ssh"))
+	rep, err := runProbes(ctx, conn, []script{{ID: commonID, Content: commonScript, Timeout: 10 * time.Second}}, sudoPassword)
+
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	now := time.Now()
+	status := &Status{Alias: alias}
+	var failure *remote.Error
+	switch {
+	case errors.As(err, &failure):
+		if status, err = s.load(alias); err != nil {
+			return nil, err
+		}
+		status.Failure = &Failure{Kind: failure.Kind, Message: failure.Message, At: now}
+	case err != nil:
+		return nil, err
+	default:
+		status.ProbedAt, status.Privilege, status.Elevated = &now, rep.Privilege, rep.Elevated
+		common := rep.Results[commonID]
+		if common == nil {
+			return nil, errors.New("对方没有返回基本信息")
+		}
+		status.Host = hostFacts(common.Values)
+	}
+	if err := s.save(status); err != nil {
+		return nil, err
+	}
+	if rep != nil {
+		status.SudoError = rep.SudoError
+	}
+	return status, nil
+}
+
+func hostFacts(values map[string]string) *Host {
+	number := func(key string) *int64 {
+		n, err := strconv.ParseInt(values[key], 10, 64)
+		if err != nil || n < 0 {
+			return nil
+		}
+		return &n
+	}
+	h := &Host{
+		System: values["system"], OS: values["os"], Kernel: values["kernel"], Arch: values["arch"],
+		UptimeSeconds: number("uptime"), CPUs: number("cpus"),
+		MemoryTotal: number("memory_total"), MemoryAvailable: number("memory_available"),
+		DiskTotal: number("disk_total"), DiskFree: number("disk_free"),
+		User: values["user"], SSHClientIP: values["ssh_client_ip"], MachineID: values["machine_id"],
+	}
+	if container, err := strconv.ParseBool(values["container"]); err == nil {
+		h.Container = &container
+	}
+	return h
+}
+
+// Cached returns what is known about a host without connecting to it.
+func (s *Service) Cached(alias string) (*Status, error) {
+	alias, err := sshcfg.ValidateAlias(alias)
+	if err != nil {
+		return nil, err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	return s.load(alias)
+}
+
+// FollowRename keeps the saved status of a host whose SSH name changed.
+func (s *Service) FollowRename(from []string, to string) error {
+	to, err := sshcfg.ValidateAlias(to)
+	if err != nil {
+		return err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	for _, old := range from {
+		if old, err = sshcfg.ValidateAlias(old); err != nil || old == to {
+			continue
+		}
+		if _, err := os.Stat(s.file(old)); err != nil {
+			continue
+		}
+		status, err := s.load(old)
+		if err != nil {
+			return err
+		}
+		status.Alias = to
+		if err := s.save(status); err != nil {
+			return err
+		}
+		return os.Remove(s.file(old))
+	}
+	return nil
+}
+
+func (s *Service) file(alias string) string {
+	return filepath.Join(s.Paths.StateDir, "status", alias+".json")
+}
+
+func (s *Service) load(alias string) (*Status, error) {
+	status := &Status{Alias: alias}
+	raw, err := os.ReadFile(s.file(alias))
+	if errors.Is(err, fs.ErrNotExist) {
+		return status, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 的状态失败: %w", alias, err)
+	}
+	// The file only saves a connection, so a damaged one counts as never probed.
+	if json.Unmarshal(raw, status) != nil || status.Alias != alias {
+		return &Status{Alias: alias}, nil
+	}
+	return status, nil
+}
+
+func (s *Service) save(status *Status) error {
+	data, err := json.MarshalIndent(status, "", "  ")
+	if err != nil {
+		return err
+	}
+	file := s.file(status.Alias)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	if err := safefs.WriteFileAtomic(file, append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("保存 %s 的状态失败: %w", status.Alias, err)
+	}
+	return nil
+}

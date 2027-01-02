@@ -1,0 +1,47 @@
+# Functions for probe scripts. A probe only reads, and reports with ok_set and ok_row.
+LC_ALL=C
+export LC_ALL
+PATH="$PATH:/usr/sbin:/sbin"
+TAB=$(printf '\t')
+CR=$(printf '\r')
+NL='
+'
+
+# one_line TEXT: set $line to the text without tabs and line breaks.
+one_line() {
+  line=$1
+  case $line in
+    *"$TAB"* | *"$CR"* | *"$NL"*) line=$(printf '%s' "$line" | tr '\t\r\n' '   ') ;;
+  esac
+}
+
+# ok_set KEY VALUE
+ok_set() {
+  one_line "$2"
+  say "set $1$TAB$line"
+}
+
+# ok_row TABLE VALUE...
+ok_row() {
+  row="row $1"
+  shift
+  for value in "$@"; do
+    one_line "$value"
+    row="$row$TAB$line"
+  done
+  say "$row"
+}
+
+# run_probe ID SECONDS: run one probe on its own. What it prints goes through a file, so that a command it left
+# hanging does not keep the connection open.
+run_probe() {
+  limit=
+  command -v timeout >/dev/null 2>&1 && limit="timeout $2"
+  (cd "$D/$1" && exec $limit sh ../child.sh) </dev/null >"$D/$1.out" 2>"$D/$1.err"
+  code=$?
+  one_line "$(head -n 1 "$D/$1.err" | cut -c 1-200)"
+  say "probe $1"
+  cat "$D/$1.out"
+  echo
+  say "exit $code $line"
+}
