@@ -89,7 +89,8 @@ PY
         log_max_size=$(sed -n 's/.*"max-size"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$daemon_json" | head -n 1)
         log_max_file=$(sed -n 's/.*"max-file"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$daemon_json" | head -n 1)
     fi
-    [ -n "${log_max_size:-}" ] && ok_set log_max_size "$log_max_size"
-    [ -n "${log_max_file:-}" ] && ok_set log_max_file "$log_max_file"
-    [ -n "${mirrors:-}" ] && ok_set registry_mirrors "$mirrors"
+    if [ -n "${log_max_size:-}" ]; then ok_set log_max_size "$log_max_size"; fi
+    if [ -n "${log_max_file:-}" ]; then ok_set log_max_file "$log_max_file"; fi
+    if [ -n "${mirrors:-}" ]; then ok_set registry_mirrors "$mirrors"; fi
 fi
+exit 0

@@ -104,21 +104,7 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 		res.KnownHostOK = r.HasKnownHost(hostKeyTarget, port)
 	}
 
-	if sshErr == nil {
-		res.SSHAuthOK = true
-		res.RemoteOS = parsePOSIXProbeOS(txt)
-		res.Message = "SSH 免密认证与连通性正常"
-		return res, nil
-	}
-	// GitLab/GitHub SSH servers reject shell execution ("Hi ... You've successfully authenticated" or "Welcome to GitLab").
-	if strings.Contains(txt, "successfully authenticated") || strings.Contains(txt, "Welcome to GitLab") {
-		res.SSHAuthOK = true
-		res.Unsupported = true
-		res.RemoteOS = "Git 服务"
-		res.Message = "Git SSH 认证成功（服务端禁用交互 Shell 属正常现象）"
-		return res, nil
-	}
-	if strings.Contains(txt, "bad command name") {
+	if isRouterOSCommandOutput(txt) {
 		res.SSHAuthOK = true
 		res.Unsupported = true
 		res.RemoteOS = "RouterOS"
@@ -133,6 +119,20 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 				res.Message = fmt.Sprintf("检测到 %s，SSH 登录正常，但不支持 Linux 远程工具", parsed.DisplayOS())
 			}
 		}
+		return res, nil
+	}
+	if sshErr == nil {
+		res.SSHAuthOK = true
+		res.RemoteOS = parsePOSIXProbeOS(txt)
+		res.Message = "SSH 免密认证与连通性正常"
+		return res, nil
+	}
+	// GitLab/GitHub SSH servers reject shell execution ("Hi ... You've successfully authenticated" or "Welcome to GitLab").
+	if strings.Contains(txt, "successfully authenticated") || strings.Contains(txt, "Welcome to GitLab") {
+		res.SSHAuthOK = true
+		res.Unsupported = true
+		res.RemoteOS = "Git 服务"
+		res.Message = "Git SSH 认证成功（服务端禁用交互 Shell 属正常现象）"
 		return res, nil
 	}
 	defaultKH := filepath.Join(r.Paths.SSHDir, "known_hosts")
@@ -162,6 +162,12 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	}
 	res.Message = txt
 	return res, nil
+}
+
+func isRouterOSCommandOutput(txt string) bool {
+	return strings.Contains(txt, "bad command name") ||
+		strings.Contains(txt, "syntax error (line 1 column ") ||
+		strings.Contains(txt, "expected end of command (line 1 column ")
 }
 
 func parsePOSIXProbeOS(out string) string {

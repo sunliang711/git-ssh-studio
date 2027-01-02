@@ -233,7 +233,7 @@ case "$last" in
       prev="$arg"
     done
     if [ "$alias" = "shros" ]; then
-      echo "bad command name sh (line 1 column 1)"
+      echo "syntax error (line 1 column 7)"
       exit 1
     fi
     printf 'Linux\nDebian GNU/Linux 12 (bookworm)\n'

@@ -164,10 +164,20 @@ check_running_containers_if_conflicting() {
     fi
 }
 
-install_deb_packages() {
-    local policy_path="/usr/sbin/policy-rc.d"
-    local policy_backup=""
+POLICY_PATH="/usr/sbin/policy-rc.d"
+POLICY_BACKUP=""
+POLICY_ACTIVE=0
 
+restore_policy() {
+    [ "${POLICY_ACTIVE:-0}" -eq 1 ] || return 0
+    POLICY_ACTIVE=0
+    rm -f -- "${POLICY_PATH}"
+    if [ -n "${POLICY_BACKUP:-}" ] && [ -e "${POLICY_BACKUP}" ]; then
+        mv -- "${POLICY_BACKUP}" "${POLICY_PATH}"
+    fi
+}
+
+install_deb_packages() {
     shopt -s nullglob
     local debs=("${PKGS_DIR}"/*.deb)
     shopt -u nullglob
@@ -182,31 +192,26 @@ install_deb_packages() {
         fi
     done
 
-    policy_backup="$(mktemp "${policy_path}.opsctl.XXXXXX")"
-    rm -f -- "${policy_backup}"
-    if [ -e "${policy_path}" ] || [ -L "${policy_path}" ]; then
-        mv -- "${policy_path}" "${policy_backup}"
+    POLICY_BACKUP="$(mktemp "${POLICY_PATH}.opsctl.XXXXXX")"
+    rm -f -- "${POLICY_BACKUP}"
+    if [ -e "${POLICY_PATH}" ] || [ -L "${POLICY_PATH}" ]; then
+        mv -- "${POLICY_PATH}" "${POLICY_BACKUP}"
     else
-        policy_backup=""
+        POLICY_BACKUP=""
     fi
-    restore_policy() {
-        rm -f -- "${policy_path}"
-        if [ -n "${policy_backup}" ]; then
-            mv -- "${policy_backup}" "${policy_path}"
-        fi
-    }
+    POLICY_ACTIVE=1
     trap restore_policy EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
 
-    cat > "${policy_path}" <<'POLICY'
+    cat > "${POLICY_PATH}" <<'POLICY'
 #!/bin/sh
 case "$1" in
   docker|docker.service|docker.socket|containerd|containerd.service) exit 101 ;;
 esac
 exit 0
 POLICY
-    chmod 0755 "${policy_path}"
+    chmod 0755 "${POLICY_PATH}"
 
     apt-mark unhold ${DOCKER_PKGS} >/dev/null 2>&1 || true
     log "刷新 APT 索引以解析基础依赖…"
@@ -214,6 +219,7 @@ POLICY
     log "正在安装已校验的 Docker .deb 安装包…"
     DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades -o Dpkg::Options::=--force-confold "${debs[@]}"
     apt-mark hold ${DOCKER_PKGS} >/dev/null
+    restore_policy
     log "已安装并锁定版本: $(dpkg-query -W -f='${Package}=${Version} ' ${DOCKER_PKGS} 2>/dev/null || true)"
 }
 
@@ -268,9 +274,11 @@ write_daemon_config_and_start() {
     fi
 
     systemctl daemon-reload
-    systemctl enable docker >/dev/null 2>&1 || true
+    systemctl enable docker.socket docker.service >/dev/null 2>&1 || systemctl enable docker >/dev/null 2>&1 || true
     systemctl reset-failed docker.service docker.socket >/dev/null 2>&1 || true
-    systemctl restart docker
+    systemctl start containerd.service >/dev/null 2>&1 || true
+    systemctl restart docker.socket >/dev/null 2>&1 || true
+    systemctl restart docker.service
 
     local i=0
     while [ "$i" -lt 60 ]; do
