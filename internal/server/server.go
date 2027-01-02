@@ -15,6 +15,7 @@ import (
 	"ops-studio/internal/gitcfg"
 	"ops-studio/internal/gitprofile"
 	"ops-studio/internal/paths"
+	"ops-studio/internal/probe"
 	"ops-studio/internal/ros"
 	"ops-studio/internal/safefs"
 	"ops-studio/internal/sshcfg"
@@ -31,6 +32,7 @@ type App struct {
 	SSHReader  *sshcfg.Reader
 	SSHEditor  *sshcfg.Editor
 	Tunnel     *tunnel.Manager
+	Probe      *probe.Service
 	Doctor     *doctor.Runner
 	ROS        *ros.Service
 	ROSDrop    *ros.DropManager
@@ -62,6 +64,7 @@ func NewApp(p *paths.Paths) *App {
 		SSHReader:  sr,
 		SSHEditor:  se,
 		Tunnel:     tm,
+		Probe:      probe.NewService(p),
 		Doctor:     dr,
 		ROS:        rs,
 		ROSDrop:    &ros.DropManager{},
@@ -128,6 +131,10 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 	handle("POST /api/ssh/migrate-legacy-local", a.handleSSHMigrateLegacyLocal)
 	handle("POST /api/ssh/known-hosts/scan", a.handleSSHScanKnownHosts)
 	handle("POST /api/ssh/known-hosts/clean", a.handleSSHCleanKnownHost)
+
+	// State of remote computers
+	handle("GET /api/hosts", a.handleHosts)
+	handle("POST /api/hosts/{alias}/probe", a.handleHostProbe)
 
 	// Tunnels (sshTunnel)
 	handle("GET /api/tunnels", a.handleTunnelList)

@@ -420,6 +420,61 @@ POST /api/ssh/known-hosts/scan: object
 POST /api/ssh/known-hosts/clean: object
   output: string
 
+GET /api/hosts: object
+  hosts: []object
+    alias: string
+    elevated: bool
+    failure?: object
+      at: time
+      kind: string
+      message: string
+    group?: string
+    host?: object
+      arch?: string
+      container?: bool
+      cpus?: number
+      disk_free?: number
+      disk_total?: number
+      kernel?: string
+      machine_id?: string
+      memory_available?: number
+      memory_total?: number
+      os?: string
+      ssh_client_ip?: string
+      system?: string
+      uptime_seconds?: number
+      user?: string
+    host_name?: string
+    privilege?: string
+    probed_at?: time
+    sudo_error?: string
+
+POST /api/hosts/{alias}/probe: object
+  alias: string
+  elevated: bool
+  failure?: object
+    at: time
+    kind: string
+    message: string
+  host?: object
+    arch?: string
+    container?: bool
+    cpus?: number
+    disk_free?: number
+    disk_total?: number
+    kernel?: string
+    machine_id?: string
+    memory_available?: number
+    memory_total?: number
+    os?: string
+    ssh_client_ip?: string
+    system?: string
+    uptime_seconds?: number
+    user?: string
+  privilege?: string
+  probed_at?: time
+  sudo_error?: string
+
 GET /api/tunnels: object
   tunnels: []object
     command_preview: string

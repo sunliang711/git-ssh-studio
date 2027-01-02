@@ -136,9 +136,13 @@ func (a *App) handleSSHUpsertHost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// followHostRename keeps the Git profile of a renamed host linked to it, and describes what it did.
+// followHostRename keeps the Git profile and the saved status of a renamed host, and describes the former.
 // The SSH config is already saved by then, so a failure is only reported.
 func (a *App) followHostRename(r *sshcfg.HostRename, dryRun bool) string {
+	if !dryRun {
+		// The saved status is only a cache: when it cannot follow, the host is probed again.
+		_ = a.Probe.FollowRename(r.From, r.To)
+	}
 	machine, err := a.GitProfile.FollowRename(r.From, r.To, dryRun)
 	switch {
 	case err != nil:

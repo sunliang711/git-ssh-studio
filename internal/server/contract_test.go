@@ -19,6 +19,7 @@ import (
 	"ops-studio/internal/gitprofile"
 	"ops-studio/internal/golden"
 	"ops-studio/internal/paths"
+	"ops-studio/internal/probe"
 	"ops-studio/internal/ros"
 	"ops-studio/internal/safefs"
 	"ops-studio/internal/sshcfg"
@@ -221,6 +222,10 @@ func TestAPIContract(t *testing.T) {
 	c.call("GET", "/api/ssh", "", new(sshcfg.Overview))
 	c.call("GET", "/api/ssh/resolve/box", "", new(sshcfg.ResolveResult))
 	c.call("POST", "/api/ssh/probe/box", "", new(sshcfg.ProbeResult))
+	c.call("POST", "/api/hosts/box/probe", `{}`, new(probe.Status))
+	c.call("GET", "/api/hosts", "", new(struct {
+		Hosts []hostStatus `json:"hosts"`
+	}))
 	c.call("POST", "/api/ssh/known-hosts/scan", "", new(sshcfg.KnownHostScanResult))
 	c.call("POST", "/api/ssh/known-hosts/clean", `{"host":"old.test"}`, new(struct {
 		Output string `json:"output"`
