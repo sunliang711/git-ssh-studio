@@ -4,7 +4,7 @@ import type { HostStatus, Job, RemoteSettings, ToolCatalog } from '../../types/r
 import { isActive } from './format';
 
 /** 全部刷新时同时读取的主机数。 */
-const PARALLEL = 4;
+const PARALLEL = 6;
 const POLL_MS = 2000;
 
 export type Remote = ReturnType<typeof useRemote>;

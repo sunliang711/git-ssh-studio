@@ -98,6 +98,7 @@ export interface HostInfo {
   uptime_seconds?: number;
   container?: boolean;
   ssh_client_ip?: string;
+  machine_id?: string;
 }
 
 export interface HostStatus {

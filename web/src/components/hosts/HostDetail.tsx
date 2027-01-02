@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { HostStatus, Tool, ToolCatalog } from '../../types/remote';
 import { formatTime } from '../formatTime';
@@ -10,6 +10,17 @@ import { formatBytes, formatSeconds, hostState, privilegeLabel } from './format'
 import { Notice, PasswordForm } from './parts';
 import { ToolCard } from './ToolCard';
 import type { Remote } from './useRemote';
+
+/** 打开详情时，比这更早的内容会自动重新读取。 */
+const FRESH_MS = 5 * 60_000;
+
+/** 刚读过的不再自动读取，除非工具目录里多了没读过的工具。用密码读到的内容也保留，否则要再输入一次密码。 */
+function isStale(h: HostStatus, tools: Tool[]): boolean {
+  if (h.privilege === 'password' && h.elevated) return false;
+  if (!h.failure && tools.some((t) => !h.tools[t.id])) return true;
+  const at = Math.max(...[h.probed_at, h.failure?.at].map((t) => (t ? new Date(t).getTime() : 0)));
+  return Date.now() - at > FRESH_MS;
+}
 
 function facts(h: HostStatus): [string, string][] {
   const i = h.host ?? {};
@@ -53,6 +64,16 @@ export const HostDetail: React.FC<{
   const probing = remote.probing.has(host.alias);
   const busy = remote.activeJobs.some((j) => j.host === host.alias);
   const state = hostState(host);
+  const machine = host.host?.machine_id;
+  const twins = machine ? (remote.hosts ?? []).filter((h) => h.alias !== host.alias && h.host?.machine_id === machine) : [];
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (!probing && isStale(host, catalog.tools)) void remote.probe(host.alias);
+  }, [catalog.tools, host, probing, remote]);
+
   const reloadAfterJob = () => {
     void remote.reloadJobs().catch(() => undefined);
     void remote.reloadHosts().catch(() => undefined);
@@ -96,7 +117,9 @@ export const HostDetail: React.FC<{
           </div>
         )}
         {!host.host && !host.failure && (
-          <p className="mt-3 text-[13px] text-[var(--gs-text-3)]">还没有读取过这台主机。读取时只查看，不会修改任何内容。</p>
+          <p className="mt-3 text-[13px] text-[var(--gs-text-3)]">
+            {probing ? '正在读取…' : '还没有读取过这台主机。'}读取时只查看，不会修改任何内容。
+          </p>
         )}
         {host.host && (
           <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -107,6 +130,11 @@ export const HostDetail: React.FC<{
               </div>
             ))}
           </dl>
+        )}
+        {twins.length > 0 && (
+          <p className="mt-3 text-[12px] text-[var(--gs-text-3)]">
+            和 {twins.map((h) => h.alias).join('、')} 的机器标识相同，可能是同一台机器或克隆，不能同时执行任务。
+          </p>
         )}
         {host.privilege === 'password' && !host.elevated && !host.failure && (
           <div className="mt-4 space-y-2 border-t border-[var(--gs-divider)] pt-4">
