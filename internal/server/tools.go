@@ -172,9 +172,11 @@ func (a *App) handleSettings(w http.ResponseWriter, _ *http.Request) {
 	if hidden == nil {
 		hidden = []string{}
 	}
-	writeJSON(w, http.StatusOK, remoteSettings{
-		ToolsDir: s.ToolsDir, DefaultToolsDir: a.Paths.CollapseHome(a.defaultToolsDir()), HiddenHosts: hidden,
-	})
+	dir := a.defaultToolsDir()
+	if dir != "" {
+		dir = a.Paths.CollapseHome(dir)
+	}
+	writeJSON(w, http.StatusOK, remoteSettings{ToolsDir: s.ToolsDir, DefaultToolsDir: dir, HiddenHosts: hidden})
 }
 
 // handleSaveSettings changes the settings that the request names and keeps the others.
