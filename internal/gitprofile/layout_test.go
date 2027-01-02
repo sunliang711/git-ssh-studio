@@ -123,6 +123,33 @@ func TestChangingInstallDirReplacesOldInclude(t *testing.T) {
 	})
 }
 
+// Git uses the last include, so that is the profile to report.
+func TestInstalledProfileIsTheLastIncluded(t *testing.T) {
+	s := imported(t)
+	home := s.Paths.HomeDir
+	write(t, filepath.Join(home, s.layout().config()), profileMarker+" new\n")
+	write(t, filepath.Join(home, "old/profile.gitconfig"), profileMarker+" old\n")
+	include := func(paths ...string) installed {
+		t.Helper()
+		write(t, s.Paths.GitConfig, "[include]\n\tpath = "+strings.Join(paths, "\n\tpath = ")+"\n")
+		p, ok := s.installedProfile()
+		if !ok {
+			t.Fatal("no profile found")
+		}
+		return p
+	}
+	current := "~/" + s.layout().config()
+	if p := include(current, "~/old/profile.gitconfig"); p.machine != "old" || !p.linked || !p.moved {
+		t.Errorf("got %+v", p)
+	}
+	if p := include("~/old/profile.gitconfig", current, "~/gone"); p.machine != "new" || !p.linked || p.moved {
+		t.Errorf("got %+v", p)
+	}
+	if p := include("~/gone"); p.machine != "new" || p.linked {
+		t.Errorf("got %+v", p)
+	}
+}
+
 func TestStatusAfterChangingInstallDir(t *testing.T) {
 	s := imported(t)
 	must(s.CreateMachine(CreateMachineRequest{Name: "plain"}))(t)

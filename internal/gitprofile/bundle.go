@@ -3,7 +3,9 @@ package gitprofile
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -172,20 +174,20 @@ func (s *Service) installedProfile() (installed, bool) {
 	if main, err := os.ReadFile(s.Paths.GitConfig); err == nil {
 		entries, _ = parseConfig(string(main))
 	}
-	p, ok := readProfile(s.Paths.ExpandHome("~/" + at.config()))
-	if linked, _ := at.linked(entries, s.Paths.HomeDir); linked {
-		p.linked = true
-		return p, ok
-	}
-	for _, e := range entries {
+	current := path.Join(s.Paths.HomeDir, at.config())
+	// Git lets the last include win.
+	for _, e := range slices.Backward(entries) {
 		if entryID(e) != "include.path" {
 			continue
 		}
-		if old, found := readProfile(includedFile(s.Paths.HomeDir, e.Value)); found {
-			old.linked, old.moved = true, true
-			return old, true
+		file := includedFile(s.Paths.HomeDir, e.Value)
+		if used, found := readProfile(file); found {
+			used.linked, used.moved = true, file != current
+			return used, true
 		}
 	}
+	p, ok := readProfile(current)
+	p.linked, _ = at.linked(entries, s.Paths.HomeDir)
 	return p, ok
 }
 
