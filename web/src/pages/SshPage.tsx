@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Copy,
   FileCog,
   Fingerprint,
+  MonitorCog,
   MoreHorizontal,
   Pencil,
   Play,
@@ -23,6 +24,7 @@ import { HostDetails } from '../components/ssh/HostDetails';
 import { HostEditor } from '../components/ssh/HostEditor';
 import { copyHostForm, editHostForm, newHostForm, type HostForm } from '../components/ssh/hostForm';
 import {
+  findHost,
   hostAddress,
   hostKey,
   isConcrete,
@@ -60,6 +62,10 @@ interface SshPageProps {
     applyCommit: () => Promise<EditPreviewResponse>,
   ) => Promise<void>;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
+  /** 从主机状态页过来时要编辑的主机。 */
+  editing: string;
+  onEdited: () => void;
+  onShowStatus: (alias: string) => void;
 }
 
 export const SshPage: React.FC<SshPageProps> = ({ ssh, ...props }) =>
@@ -71,6 +77,9 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
   onSelectGroup,
   onRequestDiff,
   onNotify,
+  editing,
+  onEdited,
+  onShowStatus,
 }) => {
   const [query, setQuery] = useSessionState('ssh.query', '', { persist: true });
   const [layer, setLayer] = useSessionState<LayerFilter>('ssh.layer', 'all', { persist: true });
@@ -79,6 +88,15 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
   const [showCleanModal, setShowCleanModal] = useState(false);
   const [form, setForm] = useState<HostForm | null>(null);
   const checks = useHostChecks(onNotify);
+
+  useEffect(() => {
+    if (!editing) return;
+    const host = findHost(ssh.hosts, editing);
+    if (host && !host.read_only) setForm(editHostForm(host));
+    else onNotify('error', host ? `${editing} 由其他程序管理，不能在这里修改` : `没有找到主机 ${editing}`);
+    // 地址栏恢复为本页，刷新时不再打开表单。
+    onEdited();
+  }, [editing]);
 
   const targets = useMemo(() => writableTargets(ssh), [ssh]);
   const groups = useMemo(
@@ -366,6 +384,16 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                                 className="popover-enter absolute right-0 top-8 z-30 w-44 rounded-[16px] border border-[var(--gs-border)] bg-[var(--gs-card)] p-1.5 shadow-[var(--gs-shadow-pop)]"
                                 onMouseLeave={() => setMenuKey(null)}
                               >
+                                {testableHost && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onShowStatus(h.primary_alias)}
+                                    className="flex h-8 w-full items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] text-[var(--gs-text)] hover:bg-[var(--gs-input)]"
+                                  >
+                                    <MonitorCog className="h-3.5 w-3.5" />
+                                    查看状态
+                                  </button>
+                                )}
                                 {!h.read_only && (
                                   <button
                                     type="button"

@@ -8,11 +8,15 @@ import {
   GitFork,
   History,
   LayoutGrid,
+  ListChecks,
+  Loader2,
   Menu,
+  MonitorCog,
   PanelLeft,
   Router,
   Search,
   Server,
+  Settings,
   X,
   XCircle,
 } from 'lucide-react';
@@ -36,7 +40,16 @@ function getInitialTheme(): Theme {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
-export type NavTab = 'doctor' | 'git_profiles' | 'ssh' | 'tunnels' | 'ros' | 'history';
+export type NavTab =
+  | 'doctor'
+  | 'git_profiles'
+  | 'ssh'
+  | 'tunnels'
+  | 'hosts'
+  | 'ros'
+  | 'history'
+  | 'jobs'
+  | 'settings';
 
 export interface Banner {
   id: number;
@@ -53,6 +66,10 @@ interface LayoutProps {
   onClearBanner: () => void;
   headerActions?: React.ReactNode;
   hostCount?: number;
+  /** 正在执行的任务数。 */
+  runningJobs?: number;
+  /** 当前页面里打开的对象，显示在面包屑末尾。 */
+  detail?: string;
   tunnelCount?: number;
   hostGroups?: { name: string; count: number }[];
   selectedHostGroup?: string;
@@ -69,19 +86,36 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-export const navItems: {
+interface NavItem {
   id: NavTab;
   label: string;
-  desc: string;
   icon: React.FC<{ className?: string }>;
-}[] = [
-  { id: 'doctor', label: '体检总览', desc: '本机配置体检与待处理项', icon: LayoutGrid },
-  { id: 'git_profiles', label: 'Git 档案', desc: '多台机器共用一套 Git 配置', icon: GitBranch },
-  { id: 'ssh', label: 'SSH 主机', desc: '服务器地址、密钥和跳板', icon: Server },
-  { id: 'tunnels', label: 'SSH 隧道', desc: '把远端端口转到本机，或反过来', icon: ArrowLeftRight },
-  { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Router },
-  { id: 'history', label: '修改记录', desc: '自动备份历史与差异恢复', icon: History },
+}
+
+/** 侧栏分组；没有标题的分组只有一项，不需要说明。 */
+export const navGroups: { title: string; items: NavItem[] }[] = [
+  { title: '', items: [{ id: 'doctor', label: '体检总览', icon: LayoutGrid }] },
+  {
+    title: '本机配置',
+    items: [
+      { id: 'git_profiles', label: 'Git 档案', icon: GitBranch },
+      { id: 'ssh', label: 'SSH 主机', icon: Server },
+      { id: 'tunnels', label: 'SSH 隧道', icon: ArrowLeftRight },
+    ],
+  },
+  { title: '远程主机', items: [{ id: 'hosts', label: '主机状态', icon: MonitorCog }] },
+  { title: '网络设备', items: [{ id: 'ros', label: 'RouterOS 脚本', icon: Router }] },
+  {
+    title: '记录',
+    items: [
+      { id: 'history', label: '修改记录', icon: History },
+      { id: 'jobs', label: '执行记录', icon: ListChecks },
+    ],
+  },
+  { title: '', items: [{ id: 'settings', label: '设置', icon: Settings }] },
 ];
+
+export const navItems = navGroups.flatMap((g) => g.items);
 
 const OK_TOAST_MS = 4500;
 
@@ -124,6 +158,8 @@ export const Layout: React.FC<LayoutProps> = ({
   onClearBanner,
   headerActions,
   hostCount = 0,
+  runningJobs = 0,
+  detail = '',
   tunnelCount = 0,
   hostGroups = [],
   selectedHostGroup = '',
@@ -269,8 +305,12 @@ export const Layout: React.FC<LayoutProps> = ({
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-2" aria-label="主导航">
-        <div className="space-y-0.5">
-          {navItems.map((item) => {
+        {navGroups.map((group, groupIndex) => (
+          <div key={group.items[0].id} className={groupIndex > 0 ? 'mt-3 space-y-0.5' : 'space-y-0.5'}>
+            {!isCollapsed && group.title && (
+              <div className="px-2.5 pb-1 text-[12px] text-[var(--gs-text-3)]">{group.title}</div>
+            )}
+            {group.items.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id && !(item.id === 'ssh' && selectedHostGroup);
             const count =
@@ -301,8 +341,9 @@ export const Layout: React.FC<LayoutProps> = ({
                 )}
               </button>
             );
-          })}
-        </div>
+            })}
+          </div>
+        ))}
 
         {!isCollapsed && hostGroups.length > 0 && (
           <div className="mt-6">
@@ -403,10 +444,26 @@ export const Layout: React.FC<LayoutProps> = ({
                   <span className="truncate text-[var(--gs-text-2)]">{selectedHostGroup}</span>
                 </>
               )}
+              {detail && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gs-text-3)]" />
+                  <span className="truncate text-[var(--gs-text-2)]">{detail}</span>
+                </>
+              )}
             </nav>
 
             {/* 右侧操作与通知 */}
             <div className="flex shrink-0 items-center gap-2">
+              {runningJobs > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectNav('jobs')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--gs-input)] px-3 text-[13px] text-[var(--gs-text)] hover:bg-[var(--gs-status)]"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {runningJobs} 个任务执行中
+                </button>
+              )}
               <div id={HEADER_ACTIONS_ID} className="hidden items-center gap-2 sm:flex">
                 {headerActions}
               </div>

@@ -32,11 +32,30 @@ import type {
   TunnelInfo,
   TunnelPayload,
 } from '../types/api';
+import type {
+  HostStatus,
+  Job,
+  JobLogPart,
+  Plan,
+  PlanRequest,
+  RemoteSettings,
+  ToolCatalog,
+} from '../types/remote';
 
 /** 会话失效时在 window 上触发，detail 是原因。 */
 export const SESSION_LOST = 'opsctl:session-lost';
 
 export class SessionLostError extends Error {}
+
+/** 带 code 的拒绝，页面据此决定下一步，例如要求输入密码。 */
+export class RefusedError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -49,6 +68,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     window.dispatchEvent(new CustomEvent(SESSION_LOST, { detail: data.error }));
     throw new SessionLostError(data.error);
   }
+  if (!res.ok && data.code) throw new RefusedError(data.error, data.code);
   if (!res.ok) {
     throw new Error(data.error || `请求失败 (${res.status})`);
   }
@@ -93,6 +113,25 @@ export const gitProfileApi = {
     request<GitProfileExport>(`/api/git/profiles/export${machineQuery(machine)}`),
   apply: (payload: GitProfileApplyPayload) =>
     post<GitProfileApplyResult>('/api/git/profiles/apply', payload),
+};
+
+/** 远程主机、工具和任务。 */
+export const remoteApi = {
+  listHosts: () => request<{ hosts: HostStatus[] }>('/api/hosts'),
+  probe: (alias: string, sudo_password = '') =>
+    post<HostStatus>(`/api/hosts/${encodeURIComponent(alias)}/probe`, { sudo_password }),
+  listTools: () => request<ToolCatalog>('/api/tools'),
+  createPlan: (payload: PlanRequest) => post<Plan>('/api/plans', payload),
+  startJob: (payload: { plan_id: string; confirm: string; sudo_password: string }) => post<Job>('/api/jobs', payload),
+  listJobs: () => request<{ jobs: Job[] }>('/api/jobs'),
+  getJob: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`),
+  getJobLog: (id: string, offset: number) =>
+    request<JobLogPart>(`/api/jobs/${encodeURIComponent(id)}/log?offset=${offset}`),
+  deleteJob: (id: string) => request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getSettings: () => request<RemoteSettings>('/api/settings'),
+  /** 只修改给出的项。 */
+  saveSettings: (payload: { tools_dir?: string; hidden_hosts?: string[] }) =>
+    request<RemoteSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 };
 
 export const api = {

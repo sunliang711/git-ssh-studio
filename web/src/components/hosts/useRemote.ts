@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { remoteApi } from '../../api/client';
+import type { HostStatus, Job, RemoteSettings, ToolCatalog } from '../../types/remote';
+import { isActive } from './format';
+
+/** 全部刷新时同时读取的主机数。 */
+const PARALLEL = 4;
+const POLL_MS = 2000;
+
+export type Remote = ReturnType<typeof useRemote>;
+
+/** 远程主机各页面共用的数据。放在 App 里，切换页面后读取和任务仍在继续。 */
+export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void) {
+  const [hosts, setHosts] = useState<HostStatus[] | null>(null);
+  const [catalog, setCatalog] = useState<ToolCatalog | null>(null);
+  const [settings, setSettings] = useState<RemoteSettings | null>(null);
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [probing, setProbing] = useState<ReadonlySet<string>>(new Set());
+
+  const reload = useCallback(async () => {
+    try {
+      const [h, t, s, j] = await Promise.all([
+        remoteApi.listHosts(),
+        remoteApi.listTools(),
+        remoteApi.getSettings(),
+        remoteApi.listJobs(),
+      ]);
+      setHosts(h.hosts);
+      setCatalog(t);
+      setSettings(s);
+      setJobs(j.jobs);
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    }
+  }, [onNotify]);
+
+  const reloadHosts = useCallback(async () => setHosts((await remoteApi.listHosts()).hosts), []);
+  const reloadJobs = useCallback(async () => setJobs((await remoteApi.listJobs()).jobs), []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const probe = useCallback(
+    async (alias: string, password = ''): Promise<HostStatus | null> => {
+      setProbing((prev) => new Set(prev).add(alias));
+      try {
+        const status = await remoteApi.probe(alias, password);
+        // 探测接口不返回来自 SSH 配置和设置的内容，保留列表里的。
+        setHosts(
+          (prev) =>
+            prev?.map((h) =>
+              h.alias === alias ? { ...status, group: h.group, host_name: h.host_name, hidden: h.hidden } : h,
+            ) ?? null,
+        );
+        return status;
+      } catch (err) {
+        onNotify('error', `${alias}: ${(err as Error).message}`);
+        return null;
+      } finally {
+        setProbing((prev) => {
+          const next = new Set(prev);
+          next.delete(alias);
+          return next;
+        });
+      }
+    },
+    [onNotify],
+  );
+
+  const probeAll = useCallback(
+    async (aliases: string[]) => {
+      const queue = [...aliases];
+      const worker = async () => {
+        for (let alias = queue.shift(); alias !== undefined; alias = queue.shift()) await probe(alias);
+      };
+      await Promise.all(Array.from({ length: PARALLEL }, worker));
+    },
+    [probe],
+  );
+
+  const activeJobs = useMemo(() => (jobs ?? []).filter((j) => isActive(j.state)), [jobs]);
+
+  // 有任务时定时刷新。任务结束后主机状态也变了，一起取回。
+  const activeCount = activeJobs.length;
+  const before = useRef(0);
+  useEffect(() => {
+    if (activeCount < before.current) void reloadHosts().catch(() => undefined);
+    before.current = activeCount;
+    if (activeCount === 0) return;
+    const timer = window.setInterval(() => void reloadJobs().catch(() => undefined), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [activeCount, reloadHosts, reloadJobs]);
+
+  const saveSettings = useCallback(
+    async (change: { tools_dir?: string; hidden_hosts?: string[] }) => {
+      try {
+        await remoteApi.saveSettings(change);
+        await reload();
+        return true;
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+        return false;
+      }
+    },
+    [onNotify, reload],
+  );
+
+  const setHidden = useCallback(
+    (alias: string, hidden: boolean) => {
+      const others = (settings?.hidden_hosts ?? []).filter((h) => h !== alias);
+      return saveSettings({ hidden_hosts: hidden ? [...others, alias] : others });
+    },
+    [saveSettings, settings],
+  );
+
+  return {
+    hosts,
+    catalog,
+    settings,
+    jobs,
+    activeJobs,
+    probing,
+    probe,
+    probeAll,
+    reload,
+    reloadHosts,
+    reloadJobs,
+    saveSettings,
+    setHidden,
+  };
+}

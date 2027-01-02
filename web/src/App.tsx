@@ -4,12 +4,16 @@ import { DiffModal } from './components/DiffModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useGitProfiles } from './components/gitprofile/useGitProfiles';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
+import { useRemote } from './components/hosts/useRemote';
 import { isConcrete } from './components/ssh/hostModel';
 import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitProfilePage } from './pages/GitProfilePage';
 import { HistoryPage } from './pages/HistoryPage';
+import { HostsPage } from './pages/HostsPage';
+import { JobsPage } from './pages/JobsPage';
 import { RosPage } from './pages/RosPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { SshPage } from './pages/SshPage';
 import { TunnelPage } from './pages/TunnelPage';
 import type {
@@ -27,13 +31,27 @@ interface PendingDiff {
   commitFn: () => Promise<EditPreviewResponse>;
 }
 
-const tabFromHash = (): NavTab => {
-  const id = window.location.hash.replace(/^#\/?/, '');
-  return navItems.some((item) => item.id === id) ? (id as NavTab) : 'doctor';
+/** 当前页面和页面里打开的对象，例如 #hosts/web 是主机 web 的详情。 */
+interface Route {
+  tab: NavTab;
+  detail: string;
+}
+
+const routeFromHash = (): Route => {
+  const [id, ...rest] = window.location.hash.replace(/^#\/?/, '').split('/');
+  if (!navItems.some((item) => item.id === id)) return { tab: 'doctor', detail: '' };
+  try {
+    return { tab: id as NavTab, detail: decodeURIComponent(rest.join('/')) };
+  } catch {
+    return { tab: id as NavTab, detail: '' };
+  }
 };
 
+const hashOf = ({ tab, detail }: Route) => `#${tab}${detail ? `/${encodeURIComponent(detail)}` : ''}`;
+
 export const App: React.FC = () => {
-  const [tab, setTabState] = useState<NavTab>(tabFromHash);
+  const [route, setRoute] = useState<Route>(routeFromHash);
+  const { tab, detail } = route;
   const [refreshing, setRefreshing] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string>('');
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -44,15 +62,16 @@ export const App: React.FC = () => {
   const [quickLog, setQuickLog] = useState<{ name: string; content: string } | null>(null);
 
   // 当前页面记在地址栏 hash 里：刷新后停留在原页面，浏览器前进/后退也能切换。
-  const setTab = useCallback((next: NavTab) => {
-    setTabState(next);
-    if (tabFromHash() !== next) window.history.pushState(null, '', `#${next}`);
+  const setTab = useCallback((next: NavTab, detail = '') => {
+    const to = { tab: next, detail };
+    setRoute(to);
+    if (hashOf(routeFromHash()) !== hashOf(to)) window.history.pushState(null, '', hashOf(to));
     window.scrollTo({ top: 0 });
   }, []);
 
   useEffect(() => {
     const handlePop = () => {
-      setTabState(tabFromHash());
+      setRoute(routeFromHash());
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('popstate', handlePop);
@@ -75,7 +94,9 @@ export const App: React.FC = () => {
   }, []);
 
   const clearBanner = useCallback(() => setBanner(null), []);
+  const remote = useRemote(notify);
 
+  const reloadRemoteHosts = remote.reloadHosts;
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -91,6 +112,8 @@ export const App: React.FC = () => {
       setGit(gitRes);
       setSsh(sshRes);
       setTunnels(tunRes.tunnels || []);
+      // SSH 主机可能增减或改名。
+      await reloadRemoteHosts();
       const now = new Date();
       setCheckedAt(
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
@@ -100,7 +123,7 @@ export const App: React.FC = () => {
     } finally {
       setRefreshing(false);
     }
-  }, [notify]);
+  }, [notify, reloadRemoteHosts]);
 
   useEffect(() => {
     void refreshAll();
@@ -186,12 +209,14 @@ export const App: React.FC = () => {
   return (
     <Layout
       activeTab={tab}
-      onSelectTab={setTab}
+      onSelectTab={(next) => setTab(next)}
       onRefresh={() => void refreshAll()}
       refreshing={refreshing}
       banner={banner}
       onClearBanner={clearBanner}
       hostCount={hostCount}
+      runningJobs={remote.activeJobs.length}
+      detail={tab === 'hosts' ? detail : ''}
       tunnelCount={tunnels.length}
       hostGroups={hostGroups}
       selectedHostGroup={selectedHostGroup}
@@ -221,7 +246,7 @@ export const App: React.FC = () => {
             onViewTunnelLog={(name) => void quickViewTunnelLog(name)}
             onSelectBackup={setSelectedBackupId}
             onNotify={notify}
-            onNavigate={setTab}
+            onNavigate={(next) => setTab(next)}
           />
         )}
         {tab === 'git_profiles' && (
@@ -240,6 +265,13 @@ export const App: React.FC = () => {
             onSelectGroup={setSelectedHostGroup}
             onRequestDiff={handleRequestDiff}
             onNotify={notify}
+            editing={detail}
+            onEdited={() => {
+              // 换掉这条历史记录，后退时不再打开表单。
+              window.history.replaceState(null, '', hashOf({ tab: 'ssh', detail: '' }));
+              setRoute({ tab: 'ssh', detail: '' });
+            }}
+            onShowStatus={(alias) => setTab('hosts', alias)}
           />
         )}
         {tab === 'tunnels' && (
@@ -249,6 +281,18 @@ export const App: React.FC = () => {
             onReload={reloadTunnels}
             onRefreshAll={refreshAll}
             onNotify={notify}
+          />
+        )}
+        {tab === 'hosts' && (
+          <HostsPage
+            remote={remote}
+            selected={detail}
+            onSelect={(alias) => setTab('hosts', alias)}
+            onEditSsh={(alias) => {
+              setSelectedHostGroup('');
+              setTab('ssh', alias);
+            }}
+            onOpenSettings={() => setTab('settings')}
           />
         )}
         {tab === 'ros' && <RosPage onNotify={notify} />}
@@ -264,6 +308,10 @@ export const App: React.FC = () => {
             onNotify={notify}
           />
         )}
+        {tab === 'jobs' && (
+          <JobsPage remote={remote} selected={detail} onSelect={(id) => setTab('jobs', id)} onNotify={notify} />
+        )}
+        {tab === 'settings' && <SettingsPage remote={remote} onNotify={notify} />}
       </ErrorBoundary>
 
       <DiffModal

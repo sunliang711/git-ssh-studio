@@ -6,11 +6,14 @@ import {
   GitBranch,
   History,
   LayoutGrid,
+  ListChecks,
+  MonitorCog,
   Moon,
   RefreshCw,
   Router,
   Search,
   Server,
+  Settings,
   Sun,
 } from 'lucide-react';
 import type { HostEntry, TunnelInfo } from '../types/api';
@@ -73,8 +76,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { id: 'tab-git-profiles', section: '页面', label: 'Git 档案', icon: <GitBranch className="h-4 w-4" />, run: () => onSelectTab('git_profiles') },
       { id: 'tab-ssh', section: '页面', label: 'SSH 主机', icon: <Server className="h-4 w-4" />, run: () => onSelectTab('ssh') },
       { id: 'tab-tunnels', section: '页面', label: 'SSH 隧道', icon: <ArrowLeftRight className="h-4 w-4" />, run: () => onSelectTab('tunnels') },
+      { id: 'tab-hosts', section: '页面', label: '主机状态', icon: <MonitorCog className="h-4 w-4" />, run: () => onSelectTab('hosts') },
       { id: 'tab-ros', section: '页面', label: 'RouterOS 脚本', icon: <Router className="h-4 w-4" />, run: () => onSelectTab('ros') },
       { id: 'tab-history', section: '页面', label: '修改记录', icon: <History className="h-4 w-4" />, run: () => onSelectTab('history') },
+      { id: 'tab-jobs', section: '页面', label: '执行记录', icon: <ListChecks className="h-4 w-4" />, run: () => onSelectTab('jobs') },
+      { id: 'tab-settings', section: '页面', label: '设置', icon: <Settings className="h-4 w-4" />, run: () => onSelectTab('settings') },
     ];
 
     const groups: CommandItem[] = hostGroups.map((g) => ({
