@@ -41,26 +41,19 @@ func setupIdentityRepo(t *testing.T, home, workConfig string) (repo string) {
 }
 
 func TestNewDefaultsDoNotOverrideIdentities(t *testing.T) {
-	p, r, ed := setupTestGitEnv(t)
+	p, r := setupTestGitEnv(t)
 	repo := setupIdentityRepo(t, p.HomeDir,
 		"[commit]\n\tgpgsign = false\n[core]\n\tpager = work-pager\n[http]\n\tproxy = http://work:1\n")
 
-	_, err := ed.ApplyBatch(BatchRequest{
-		IncludeIfs: []IncludeIfRequest{{Condition: "gitdir:~/OSS/", RawPath: "~/.gitconfig-oss"}},
-		Configs: []UpdateConfigRequest{{Ops: []ConfigOp{
-			// [core] only exists below the identity, [http] and [alias] do not exist at all.
-			{Action: "set", Section: "core", Key: "pager", Value: "default-pager"},
-			{Action: "replace_all", Section: "http", Key: "proxy", Values: []string{"http://default:1"}},
-			{Action: "set", Section: "alias", Key: "st", Value: "status"},
-			{Action: "set", Section: "core", Key: "editor", Value: "nano"},
-		}}},
-		Signing: []SwitchSigningRequest{{Mode: "1password", SigningKey: batchTestKey}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := readFile(t, p.GitConfig)
+	got := editFile(t, p.GitConfig,
+		// [core] only exists below the identity, [http], [alias] and [commit] do not exist at all.
+		ConfigOp{Action: "set", Section: "core", Key: "pager", Value: "default-pager"},
+		ConfigOp{Action: "replace_all", Section: "http", Key: "proxy", Values: []string{"http://default:1"}},
+		ConfigOp{Action: "set", Section: "alias", Key: "st", Value: "status"},
+		ConfigOp{Action: "set", Section: "core", Key: "editor", Value: "nano"},
+		ConfigOp{Action: "set", Section: "commit", Key: "gpgsign", Value: "true"},
+		ConfigOp{Action: "set", Section: "includeIf", Subsection: "gitdir:~/OSS/", Key: "path", Value: "~/.gitconfig-oss"},
+	)
 	for key, want := range map[string]string{
 		"commit.gpgsign": "false",
 		"core.pager":     "work-pager",

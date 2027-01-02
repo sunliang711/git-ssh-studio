@@ -62,21 +62,6 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		}
 	}
 
-	// 3b. Dry-run generic POST /api/git/config.
-	gitCfgPayload, _ := json.Marshal(map[string]any{
-		"ops": []map[string]any{
-			{"action": "set", "section": "init", "key": "defaultBranch", "value": "main"},
-		},
-		"dry_run": true,
-	})
-	reqGitCfg := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:17890/api/git/config", bytes.NewReader(gitCfgPayload))
-	reqGitCfg.Header.Set("Origin", "http://127.0.0.1:17890")
-	recGitCfg := httptest.NewRecorder()
-	h.ServeHTTP(recGitCfg, reqGitCfg)
-	if recGitCfg.Code != http.StatusOK {
-		t.Fatalf("POST /api/git/config dry_run failed: %d %s", recGitCfg.Code, recGitCfg.Body.String())
-	}
-
 	// 4. Dry-run SSH host creation defaults to ~/.ssh/config.local.
 	sshPayload, _ := json.Marshal(map[string]any{
 		"target_file": p.DefaultLocalSSHConfig,

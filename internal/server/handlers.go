@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"git-ssh-studio/internal/gitcfg"
 	"git-ssh-studio/internal/ros"
 	"git-ssh-studio/internal/sshcfg"
 	"git-ssh-studio/internal/tunnel"
@@ -74,44 +73,6 @@ func (a *App) handleGitOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ov)
 }
 
-func (a *App) handleGitInspectFile(w http.ResponseWriter, r *http.Request) {
-	rawPath := r.URL.Query().Get("path")
-	snap, err := a.GitReader.InspectConfigFile(rawPath)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, snap)
-}
-
-func (a *App) handleGitUpdateConfig(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.UpdateConfigRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.UpdateConfig(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitBatch(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.BatchRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.ApplyBatch(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
 func (a *App) handleGitSimulate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Input string `json:"input"`
@@ -121,93 +82,6 @@ func (a *App) handleGitSimulate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := a.GitReader.Simulate(req.Input)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitGlobal(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.GlobalUpdateRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.UpdateGlobal(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitSigning(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.SwitchSigningRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.SwitchSigning(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitUpsertIncludeIf(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.IncludeIfRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.UpsertIncludeIf(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitDeleteIncludeIf(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Condition string `json:"condition"`
-		DryRun    bool   `json:"dry_run"`
-	}
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.DeleteIncludeIf(req.Condition, req.DryRun)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitAllowedSigners(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.AllowedSignersRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.UpdateAllowedSigners(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleGitCredentialHelpers(w http.ResponseWriter, r *http.Request) {
-	var req gitcfg.CredentialHelpersRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	res, err := a.GitEditor.SetCredentialHelpers(req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

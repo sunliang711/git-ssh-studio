@@ -5,6 +5,16 @@ import (
 	"strings"
 )
 
+// SwitchSigningRequest picks how commits and tags are signed: 1Password, a local SSH key, GPG, or not at all.
+type SwitchSigningRequest struct {
+	Mode               string `json:"mode"` // "1password", "local", "gpg", "disabled"
+	SigningKey         string `json:"signing_key"`
+	SSHProgram         string `json:"ssh_program,omitempty"`
+	GPGProgram         string `json:"gpg_program,omitempty"`
+	TagGpgSign         *bool  `json:"tag_gpg_sign,omitempty"`
+	AllowedSignersFile string `json:"allowed_signers_file,omitempty"`
+}
+
 // SigningOps lists the settings that make up a signing mode. An empty signing key is left alone, because
 // another config file may provide it.
 func SigningOps(req SwitchSigningRequest, onePasswordProgram string) ([]ConfigOp, error) {

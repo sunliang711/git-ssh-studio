@@ -28,7 +28,6 @@ type App struct {
 	Paths      *paths.Paths
 	SafeFS     *safefs.Manager
 	GitReader  *gitcfg.Reader
-	GitEditor  *gitcfg.Editor
 	GitProfile *gitprofile.Service
 	SSHReader  *sshcfg.Reader
 	SSHEditor  *sshcfg.Editor
@@ -47,7 +46,6 @@ func NewApp(p *paths.Paths) *App {
 		IsSensitivePath: p.IsSensitivePath,
 	}
 	gr := &gitcfg.Reader{Paths: p}
-	ge := &gitcfg.Editor{Paths: p, SafeFS: sfs, Reader: gr}
 	sr := &sshcfg.Reader{Paths: p}
 	se := &sshcfg.Editor{Paths: p, SafeFS: sfs, Reader: sr}
 	tm := &tunnel.Manager{Paths: p}
@@ -58,7 +56,6 @@ func NewApp(p *paths.Paths) *App {
 		Paths:      p,
 		SafeFS:     sfs,
 		GitReader:  gr,
-		GitEditor:  ge,
 		GitProfile: &gitprofile.Service{Paths: p, SafeFS: sfs},
 		SSHReader:  sr,
 		SSHEditor:  se,
@@ -85,16 +82,7 @@ func (a *App) Handler() http.Handler {
 
 	// Git
 	mux.HandleFunc("GET /api/git", a.handleGitOverview)
-	mux.HandleFunc("GET /api/git/file", a.handleGitInspectFile)
-	mux.HandleFunc("POST /api/git/config", a.handleGitUpdateConfig)
-	mux.HandleFunc("POST /api/git/batch", a.handleGitBatch)
 	mux.HandleFunc("POST /api/git/simulate", a.handleGitSimulate)
-	mux.HandleFunc("POST /api/git/global", a.handleGitGlobal)
-	mux.HandleFunc("POST /api/git/signing", a.handleGitSigning)
-	mux.HandleFunc("POST /api/git/includeif", a.handleGitUpsertIncludeIf)
-	mux.HandleFunc("DELETE /api/git/includeif", a.handleGitDeleteIncludeIf)
-	mux.HandleFunc("POST /api/git/allowed-signers", a.handleGitAllowedSigners)
-	mux.HandleFunc("POST /api/git/credential-helpers", a.handleGitCredentialHelpers)
 
 	// Git profiles shared between machines
 	mux.HandleFunc("GET /api/git/profiles", a.handleGitProfileState)
