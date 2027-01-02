@@ -107,7 +107,8 @@ func TestInstallScriptKeepsOrReplacesExistingSettings(t *testing.T) {
 		original := "# mine\n[user]\n\temail = root@server.test\n[color]\n\tui = never\n[include]\n\tpath = ~/extra\n"
 		write(t, real, original)
 		write(t, filepath.Join(home, "extra"), "[pull]\n\trebase = false\n")
-		write(t, filepath.Join(home, managedFiles, "old.txt"), "stale\n")
+		write(t, filepath.Join(home, s.layout().files(), "old.txt"), "stale\n")
+		write(t, filepath.Join(home, s.layout().config()), profileMarker+" mac\n")
 		if err := os.Chmod(real, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +128,7 @@ func TestInstallScriptKeepsOrReplacesExistingSettings(t *testing.T) {
 		if got := effective(t, home, home, "user.email"); got != "root@server.test" {
 			t.Errorf("existing value must win, got %q", got)
 		}
-		if _, err := os.Stat(filepath.Join(home, managedFiles, "old.txt")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(home, s.layout().files(), "old.txt")); !os.IsNotExist(err) {
 			t.Error("files the profile no longer uses must go")
 		}
 		backups := must(filepath.Glob(filepath.Join(home, ".config/opsctl/git-backups/*")))(t)
@@ -165,7 +166,7 @@ func TestInstallScriptRestoresOnFailure(t *testing.T) {
 		sampleHome(t, s)
 		importAll(t, s, "mac")
 		dir, home := unpackExport(t, s, "mac"), newTarget(t)
-		main, managed := filepath.Join(home, ".gitconfig"), filepath.Join(home, managedFileRel)
+		main, managed := filepath.Join(home, ".gitconfig"), filepath.Join(home, s.layout().config())
 		original := "[user]\n\tname = Keep\n"
 		write(t, managed, "[a]\n\tb = old\n")
 		// The last file to write is a link into a folder that cannot be written.
@@ -189,7 +190,7 @@ func TestInstallScriptRestoresOnFailure(t *testing.T) {
 		if got := read(t, managed); got != "[a]\n\tb = old\n" {
 			t.Errorf("profile = %q", got)
 		}
-		if left := must(filepath.Glob(filepath.Join(home, managedFiles, "*")))(t); len(left) != 0 {
+		if left := must(filepath.Glob(filepath.Join(home, s.layout().files(), "*")))(t); len(left) != 0 {
 			t.Errorf("new files must be removed again: %v", left)
 		}
 	})

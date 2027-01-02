@@ -51,7 +51,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, er
 	ctx, cancel := context.WithTimeout(ctx, targetTimeout)
 	defer cancel()
 	run := s.runnerFor(alias)
-	snap, err := takeSnapshot(ctx, run, probesFor(b))
+	snap, err := takeSnapshot(ctx, run, b.At, probesFor(b))
 	if err != nil {
 		return nil, err
 	}

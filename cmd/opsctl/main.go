@@ -147,7 +147,7 @@ func runServe(args []string) {
 
 	p, err := paths.Discover("")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "discover paths: %v\n", err)
+		fmt.Fprintf(os.Stderr, "启动失败: %v\n", err)
 		os.Exit(1)
 	}
 	app := server.NewApp(p)
@@ -196,7 +196,7 @@ func runServe(args []string) {
 func runDoctor() {
 	p, err := paths.Discover("")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "discover paths: %v\n", err)
+		fmt.Fprintf(os.Stderr, "启动失败: %v\n", err)
 		os.Exit(1)
 	}
 	app := server.NewApp(p)
@@ -240,5 +240,8 @@ func printUsage() {
   opsctl [serve] [--host 127.0.0.1] [--port 17890] [--listen ADDR] [--no-open]   启动前后端一体服务
   opsctl doctor                                                                  在终端执行环境体检
   opsctl version                                                                 查看版本
+
+环境变量:
+  OPSCTL_GIT_DIR   Git 档案在各台机器上的安装目录，默认 ~/.config/opsctl/git。修改后要重新应用档案
 `)
 }

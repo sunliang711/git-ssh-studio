@@ -88,7 +88,7 @@ func (c *collector) collect(file, owner string) ([]gitcfg.ConfigEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	managed := filepath.Join(c.svc.Paths.HomeDir, filepath.FromSlash(managedFileRel))
+	managed := filepath.Join(c.svc.Paths.HomeDir, filepath.FromSlash(c.svc.layout().config()))
 	var out []gitcfg.ConfigEntry
 	for _, e := range raw {
 		// Settings that come from an installed profile are already in the store.
@@ -114,8 +114,13 @@ func (c *collector) collect(file, owner string) ([]gitcfg.ConfigEntry, error) {
 	return out, nil
 }
 
-// portableValue rewrites path settings so they mean the same thing on another computer.
+// portableValue rewrites path settings so they mean the same thing on another computer. The files of an
+// installed profile are in the store already, so their paths become references.
 func (c *collector) portableValue(e gitcfg.ConfigEntry, baseDir, owner string) string {
+	return c.svc.layout().collapseFileRefs(c.portablePath(e, baseDir, owner), c.svc.Paths.HomeDir)
+}
+
+func (c *collector) portablePath(e gitcfg.ConfigEntry, baseDir, owner string) string {
 	id := entryID(e)
 	isInclude := isSection(e.Section, "includeIf") && strings.EqualFold(e.Key, "path")
 	switch {
@@ -130,22 +135,13 @@ func (c *collector) portableValue(e gitcfg.ConfigEntry, baseDir, owner string) s
 		name, err := c.attach(filepath.Clean(file), owner, isInclude)
 		if err != nil {
 			c.warnings = append(c.warnings, fmt.Sprintf("%s 指向的文件没有带上：%v", id, err))
-			return c.installedRefs(c.svc.Paths.CollapseHome(file))
+			return c.svc.Paths.CollapseHome(file)
 		}
 		return fileRefPrefix + name
 	case isPathSetting(id) && filepath.IsAbs(e.Value):
-		return c.installedRefs(c.svc.Paths.CollapseHome(e.Value))
+		return c.svc.Paths.CollapseHome(e.Value)
 	}
-	return c.installedRefs(e.Value)
-}
-
-// installedRefs turns paths of installed attachments back into references. The files themselves are in
-// the store already.
-func (c *collector) installedRefs(value string) string {
-	for _, home := range []string{"~", c.svc.Paths.HomeDir} {
-		value = strings.ReplaceAll(value, home+"/"+managedFiles+"/", fileRefPrefix)
-	}
-	return value
+	return e.Value
 }
 
 func isPathSetting(id string) bool {

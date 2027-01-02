@@ -34,6 +34,7 @@ export interface DoctorResponse {
   paths: {
     home_dir: string;
     git_config: string;
+    git_profile_dir: string;
     git_allowed_signers: string;
     ssh_config: string;
     default_local_ssh_config: string;

@@ -4,9 +4,11 @@ package paths
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -37,6 +39,8 @@ type Paths struct {
 	TunnelDir             string `json:"tunnel_dir"`
 	StateDir              string `json:"state_dir"`
 	BackupDir             string `json:"backup_dir"`
+	// GitProfileDir is where Git profiles are installed. It is at the same place below every home directory.
+	GitProfileDir         string `json:"git_profile_dir"`
 	OnePasswordSock       string `json:"one_password_sock"`
 	OnePasswordSignBin    string `json:"one_password_sign_bin"`
 	DefaultLocalSSHKeyPub string `json:"default_local_ssh_key_pub"`
@@ -48,10 +52,39 @@ type Paths struct {
 	PickDirFunc func(ctx context.Context, startDir, prompt string) (selected string, canceled bool, supported bool, reason string) `json:"-"`
 }
 
-// Discover resolves paths relative to the current user's home directory (or homeOverride in tests).
+// GitProfileDirEnv names the environment variable that moves GitProfileDir.
+const GitProfileDirEnv = "OPSCTL_GIT_DIR"
+
+const defaultGitProfileDir = "~/.config/opsctl/git"
+
+// The folder name ends up unquoted in Git config and shell scripts on other computers.
+var plainRelPath = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+
+func (p *Paths) setGitProfileDir(raw string) error {
+	if raw = strings.TrimSpace(raw); raw == "" {
+		raw = defaultGitProfileDir
+	}
+	dir := filepath.Clean(p.ExpandHome(raw))
+	rel, inside := strings.CutPrefix(dir, p.HomeDir+string(filepath.Separator))
+	switch {
+	case !inside:
+		return fmt.Errorf("%s=%s 无效：必须是主目录里的文件夹，例如 %s", GitProfileDirEnv, raw, defaultGitProfileDir)
+	case !plainRelPath.MatchString(filepath.ToSlash(rel)):
+		return fmt.Errorf("%s=%s 无效：路径只能用字母、数字、点、横线和下划线", GitProfileDirEnv, raw)
+	}
+	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+		return fmt.Errorf("%s=%s 无效：这是一个文件，不是文件夹", GitProfileDirEnv, raw)
+	}
+	p.GitProfileDir = dir
+	return nil
+}
+
+// Discover resolves paths relative to the current user's home directory (or homeOverride in tests, which
+// also ignores the environment).
 func Discover(homeOverride string) (*Paths, error) {
-	home := homeOverride
+	home, gitProfileDir := homeOverride, ""
 	if home == "" {
+		gitProfileDir = os.Getenv(GitProfileDirEnv)
 		var err error
 		home, err = os.UserHomeDir()
 		if err != nil {
@@ -78,6 +111,10 @@ func Discover(homeOverride string) (*Paths, error) {
 		DefaultLocalSSHKeyPub: filepath.Join(sshDir, "id_ed25519.pub"),
 		OrbStackSSHConfig:     filepath.Join(home, ".orbstack", "ssh", "config"),
 		LegacySSHLocal:        filepath.Join(sshDir, "local"),
+	}
+
+	if err := p.setGitProfileDir(gitProfileDir); err != nil {
+		return nil, err
 	}
 
 	// Discover init repo paths from ~/.ssh/config Include directives or fallback default.

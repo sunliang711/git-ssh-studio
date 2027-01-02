@@ -161,7 +161,7 @@ func TestRemoteConditionsKeepTheSettingsAfterThem(t *testing.T) {
 		}
 	}
 	applyTo(t, s, "mac", "")
-	if installed := read(t, filepath.Join(s.Paths.HomeDir, managedFileRel)); !strings.Contains(installed, ssh) {
+	if installed := read(t, filepath.Join(s.Paths.HomeDir, s.layout().config())); !strings.Contains(installed, ssh) {
 		t.Errorf("the installed profile lost a condition:\n%s", installed)
 	}
 }

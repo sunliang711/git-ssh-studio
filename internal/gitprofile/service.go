@@ -4,7 +4,6 @@ package gitprofile
 
 import (
 	"errors"
-	"path"
 	"sync"
 
 	"ops-studio/internal/gitcfg"
@@ -12,20 +11,7 @@ import (
 	"ops-studio/internal/safefs"
 )
 
-// Install locations on every target computer, relative to its home directory.
-const (
-	mainConfigRel  = ".gitconfig"
-	managedDirRel  = ".config/opsctl/git"
-	managedFileRel = managedDirRel + "/profile.gitconfig"
-	managedFiles   = managedDirRel + "/files"
-	backupDirRel   = ".local/state/opsctl/backups"
-
-	// fileRefPrefix is how the stored layers point at an attached file. Git does not know it: it becomes
-	// the real location when a profile is put together, so the layers do not depend on that location.
-	fileRefPrefix = "@files/"
-
-	maxFileBytes = 256 << 10
-)
+const maxFileBytes = 256 << 10
 
 var (
 	// ErrNotFound is returned when a machine layer does not exist.
@@ -105,8 +91,4 @@ type State struct {
 	SuggestedName string      `json:"suggested_name"`
 	SyncConflicts []string    `json:"sync_conflicts"`
 	Local         LocalStatus `json:"local"`
-}
-
-func managedFilePath(name string) string {
-	return path.Join(managedFiles, name)
 }

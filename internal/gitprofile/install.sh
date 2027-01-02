@@ -70,6 +70,9 @@ linked() {
   return 1
 }
 
+# is_profile FILE: was FILE generated from a profile?
+is_profile() { grep -q '^@marker@' "$1" 2>/dev/null; }
+
 # @put@
 
 # same STAGED INSTALLED
@@ -115,7 +118,8 @@ main() {
   [ -n "$HOME" ] && [ -d "$HOME" ] || fail "找不到主目录"
   cd / || fail "无法访问根目录"
   MAIN=$HOME/.gitconfig
-  DEST=$HOME/.config/opsctl/git
+  DIR=@dir@
+  DEST=$HOME/$DIR
   T=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXX") || fail "无法创建临时目录"
   trap 'rm -rf "$T"' EXIT
   trap 'exit 130' INT TERM
@@ -158,7 +162,7 @@ main() {
     esac
   else
     {
-      printf '[include]\n\tpath = ~/.config/opsctl/git/profile.gitconfig\n'
+      printf '[include]\n\tpath = ~/%s/profile.gitconfig\n' "$DIR"
       if [ -s "$T/main" ]; then say ""; cat "$T/main"; fi
     } > "$T/new" && mv "$T/new" "$T/main" || fail "无法准备新的 ~/.gitconfig"
   fi
@@ -166,12 +170,15 @@ main() {
   # What is different from what is installed?
   : > "$T/todo"
   for f in "$SRC"/files/*; do
-    if [ -f "$f" ] && ! same "$f" "$DEST/files/${f##*/}"; then say "  写入 ~/.config/opsctl/git/files/${f##*/}" >> "$T/todo"; fi
+    if [ -f "$f" ] && ! same "$f" "$DEST/files/${f##*/}"; then say "  写入 ~/$DIR/files/${f##*/}" >> "$T/todo"; fi
   done
+  # Only a folder that already holds a profile is known to contain nothing else.
+  OWNED=
+  if is_profile "$DEST/profile.gitconfig"; then OWNED=1; fi
   for f in "$DEST"/files/*; do
-    if [ -f "$f" ] && [ ! -f "$SRC/files/${f##*/}" ]; then say "  删除不再使用的 ~/.config/opsctl/git/files/${f##*/}" >> "$T/todo"; fi
+    if [ -n "$OWNED" ] && [ -f "$f" ] && [ ! -f "$SRC/files/${f##*/}" ]; then say "  删除不再使用的 ~/$DIR/files/${f##*/}" >> "$T/todo"; fi
   done
-  same "$SRC/profile.gitconfig" "$DEST/profile.gitconfig" || say "  写入 ~/.config/opsctl/git/profile.gitconfig" >> "$T/todo"
+  same "$SRC/profile.gitconfig" "$DEST/profile.gitconfig" || say "  写入 ~/$DIR/profile.gitconfig" >> "$T/todo"
   same "$T/main" "$MAIN" || say "  修改 ~/.gitconfig" >> "$T/todo"
   if [ ! -s "$T/todo" ]; then
     say "已经是最新的，没有需要修改的文件。"
@@ -184,7 +191,7 @@ main() {
     exit 0
   fi
 
-  BACKUP=$HOME/.config/opsctl/git-backups/$(date +%Y%m%d-%H%M%S)-$$
+  BACKUP=$DEST-backups/$(date +%Y%m%d-%H%M%S)-$$
   mkdir -p "$BACKUP" || fail "无法创建备份目录，未做任何修改"
   if [ -e "$MAIN" ]; then cp -p "$MAIN" "$BACKUP/gitconfig" || fail "备份失败，未做任何修改"; fi
   if [ -d "$DEST" ]; then
@@ -199,7 +206,7 @@ main() {
   put "$MAIN" "$T/main" || restore "写入 ~/.gitconfig 失败"
   git config --file "$MAIN" --includes --list </dev/null >/dev/null 2>&1 || restore "写入后校验失败"
   for f in "$DEST"/files/*; do
-    if [ -f "$f" ] && [ ! -f "$SRC/files/${f##*/}" ]; then rm -f "$f"; fi
+    if [ -n "$OWNED" ] && [ -f "$f" ] && [ ! -f "$SRC/files/${f##*/}" ]; then rm -f "$f"; fi
   done
   say "安装完成。原来的文件备份在 $BACKUP"
 }

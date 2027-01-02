@@ -67,14 +67,16 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 		p.Files = append(p.Files, plannedFile{Rel: rel, Old: old, Exists: exists, New: content})
 	}
 	for _, name := range b.fileNames() {
-		add(managedFilePath(name), b.Files[name])
+		add(b.At.files()+name, b.Files[name])
 	}
-	add(managedFileRel, b.Config)
+	add(b.At.config(), b.Config)
 
+	// Only a folder that already holds a profile is known to contain nothing else.
+	_, owned := profileOf(snap.Files[b.At.config()])
 	var stale []string
 	for rel := range snap.Files {
-		name, ok := strings.CutPrefix(rel, managedFiles+"/")
-		if _, used := b.Files[name]; ok && !used && validFileName.MatchString(name) {
+		name, ok := strings.CutPrefix(rel, b.At.files())
+		if _, used := b.Files[name]; owned && ok && !used && validFileName.MatchString(name) {
 			stale = append(stale, rel)
 		}
 	}
@@ -89,13 +91,13 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 		return nil, fmt.Errorf("目标的 ~/.gitconfig %w", err)
 	}
 	p.Overlaps = findOverlaps(b, entries)
-	updated, err := planMainConfig(main, entries, snap.Home, p.Overlaps, removeKeys)
+	updated, err := planMainConfig(b.At, main, entries, snap.Home, p.Overlaps, removeKeys)
 	if err != nil {
 		return nil, err
 	}
 	add(mainConfigRel, updated)
 
-	linked, first := includesManaged(entries, snap.Home)
+	linked, first := b.At.linked(entries, snap.Home)
 	if linked && !first {
 		p.Warnings = append(p.Warnings, "对方 ~/.gitconfig 里引入档案的那一行不在最前面，位置没有改动；写在它前面的同名设置会被档案覆盖")
 	}
@@ -104,7 +106,7 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 	return p, nil
 }
 
-func planMainConfig(main string, entries []gitcfg.ConfigEntry, home string, overlaps []Overlap, removeKeys []string) (string, error) {
+func planMainConfig(at layout, main string, entries []gitcfg.ConfigEntry, home string, overlaps []Overlap, removeKeys []string) (string, error) {
 	updated := main
 	if len(removeKeys) > 0 {
 		settings := settingsByID(entries)
@@ -120,9 +122,9 @@ func planMainConfig(main string, entries []gitcfg.ConfigEntry, home string, over
 			return "", err
 		}
 	}
-	if linked, _ := includesManaged(entries, home); !linked {
+	if linked, _ := at.linked(entries, home); !linked {
 		// The include goes first so that whatever this computer already has keeps priority.
-		block := "[include]\n\tpath = ~/" + managedFileRel + "\n"
+		block := "[include]\n\tpath = ~/" + at.config() + "\n"
 		if updated = withFinalNewline(updated); updated != "" {
 			block += "\n"
 		}
@@ -162,7 +164,7 @@ func findOverlaps(b *bundle, entries []gitcfg.ConfigEntry) []Overlap {
 // otherIncludeWarnings points out settings in the target's other included files that beat the profile.
 func otherIncludeWarnings(b *bundle, snap *snapshot) []string {
 	profile := settingsByID(b.Entries)
-	mainPath, managed := path.Join(snap.Home, mainConfigRel), path.Join(snap.Home, managedFileRel)
+	mainPath, managed := path.Join(snap.Home, mainConfigRel), path.Join(snap.Home, b.At.config())
 	byOrigin := make(map[string][]string)
 	var origins []string
 	for _, e := range snap.Effective {
@@ -193,7 +195,7 @@ func otherIncludeWarnings(b *bundle, snap *snapshot) []string {
 func probesFor(b *bundle) []string {
 	var probes []string
 	for _, e := range slices.Concat(b.Entries, b.Identity) {
-		if probe := probeFor(e); probe != "" && !slices.Contains(probes, probe) {
+		if probe := b.probeFor(e); probe != "" && !slices.Contains(probes, probe) {
 			probes = append(probes, probe)
 		}
 	}
@@ -203,12 +205,12 @@ func probesFor(b *bundle) []string {
 	return probes
 }
 
-func probeFor(e gitcfg.ConfigEntry) string {
+func (b *bundle) probeFor(e gitcfg.ConfigEntry) string {
 	value := strings.TrimSpace(e.Value)
 	isPath := strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~/")
 	id := entryID(e)
 	switch {
-	case strings.HasPrefix(value, "~/"+managedFiles+"/"), value == "", strings.ContainsAny(value, "\r\n"):
+	case strings.HasPrefix(value, "~/"+b.At.files()), value == "", strings.ContainsAny(value, "\r\n"):
 		return ""
 	case id == "core.editor", id == "core.pager":
 		word := strings.Fields(value)[0]

@@ -18,6 +18,8 @@ const (
 // bundle is the finished result for one computer: the merged config and the files it points at.
 type bundle struct {
 	Machine string
+	// At is where the profile gets installed.
+	At      layout
 	Config  string
 	Files   map[string]string
 	Missing []string
@@ -84,7 +86,8 @@ func (s *Service) buildBundle(store, machine string) (*bundle, error) {
 		write(tail)
 	}
 
-	b := &bundle{Machine: machine, Config: expandFileRefs(sb.String()), Files: make(map[string]string)}
+	at := s.layout()
+	b := &bundle{Machine: machine, At: at, Config: at.expandFileRefs(sb.String()), Files: make(map[string]string)}
 	if b.Entries, err = parseConfig(sb.String()); err != nil {
 		return nil, err
 	}
@@ -94,9 +97,9 @@ func (s *Service) buildBundle(store, machine string) (*bundle, error) {
 	}
 	for i, e := range b.Entries {
 		found, missing := referencedFiles(e.Value, lookup)
-		b.Entries[i].Value = expandFileRefs(e.Value)
+		b.Entries[i].Value = at.expandFileRefs(e.Value)
 		for _, name := range found {
-			b.Files[name] = expandFileRefs(files[name])
+			b.Files[name] = at.expandFileRefs(files[name])
 		}
 		b.Missing = append(b.Missing, missing...)
 		if isSection(e.Section, "includeIf") {
@@ -145,7 +148,7 @@ func profileOf(config string) (machine string, ok bool) {
 
 // installedProfile reads the profile installed on this computer and the machine it was made for.
 func (s *Service) installedProfile() (config, machine string, ok bool) {
-	raw, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(managedFileRel)))
+	raw, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(s.layout().config())))
 	if err != nil {
 		return "", "", false
 	}
@@ -161,7 +164,7 @@ func (s *Service) localStatus(store string) LocalStatus {
 	st := LocalStatus{Installed: true, Machine: machine}
 	if main, err := os.ReadFile(s.Paths.GitConfig); err == nil {
 		if entries, err := parseConfig(string(main)); err == nil {
-			st.Linked, _ = includesManaged(entries, s.Paths.HomeDir)
+			st.Linked, _ = s.layout().linked(entries, s.Paths.HomeDir)
 		}
 	}
 	b, err := s.buildBundle(store, machine)
@@ -170,7 +173,7 @@ func (s *Service) localStatus(store string) LocalStatus {
 	}
 	st.UpToDate = b.Config == config
 	for name, content := range b.Files {
-		have, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(managedFilePath(name))))
+		have, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(b.At.files()+name)))
 		if err != nil || string(have) != content {
 			st.UpToDate = false
 		}

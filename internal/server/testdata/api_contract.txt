@@ -8,6 +8,7 @@ GET /api/doctor: object
     git_allowed_signers: string
     git_config: string
     git_credentials: string
+    git_profile_dir: string
     home_dir: string
     init_local_ssh_config?: string
     init_repo_root?: string

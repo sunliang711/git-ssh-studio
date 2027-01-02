@@ -30,7 +30,7 @@ func requirements(b *bundle) []requirement {
 	all := slices.Concat(b.Entries, b.Identity)
 	for _, e := range all {
 		id := entryID(e)
-		if probe := probeFor(e); probe != "" {
+		if probe := b.probeFor(e); probe != "" {
 			if name, isCmd := strings.CutPrefix(probe, "cmd:"); isCmd {
 				need(needProbe(probe), "%s 用到的命令 %s 在目标机器上找不到", id, name)
 			} else {

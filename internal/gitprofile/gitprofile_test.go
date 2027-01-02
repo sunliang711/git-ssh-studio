@@ -291,7 +291,7 @@ func TestRemoteApplyRollsBackOnFailure(t *testing.T) {
 	original := "[user]\n\tname = Keep\n"
 	write(t, filepath.Join(home, ".gitconfig"), original)
 	changes := []safefs.FileChange{
-		{Path: filepath.Join(home, managedFileRel), DisplayPath: "managed", NewContent: "[a]\n\tb = 1\n"},
+		{Path: filepath.Join(home, s.layout().config()), DisplayPath: "managed", NewContent: "[a]\n\tb = 1\n"},
 		{Path: filepath.Join(home, ".gitconfig"), DisplayPath: "~/.gitconfig", ExistsBefore: true, NewContent: "[a]\n\tb = 2\n"},
 		// A file where a directory is needed makes the last write fail.
 		{Path: filepath.Join(home, ".gitconfig", "x"), DisplayPath: "x", NewContent: "x\n"},
@@ -304,7 +304,7 @@ func TestRemoteApplyRollsBackOnFailure(t *testing.T) {
 	if got := read(t, filepath.Join(home, ".gitconfig")); got != original {
 		t.Errorf("original not restored: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(home, managedFileRel)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(home, s.layout().config())); !errors.Is(err, os.ErrNotExist) {
 		t.Error("new file must be removed again")
 	}
 }
@@ -340,7 +340,7 @@ func TestApplyLocallyThenStatusAndStaleFiles(t *testing.T) {
 		t.Error("editing the profile must mark this computer as outdated")
 	}
 	applyTo(t, s, "mac", "")
-	if _, err := os.Stat(filepath.Join(s.Paths.HomeDir, managedFilePath("gitignore_global"))); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(s.Paths.HomeDir, s.layout().files()+"gitignore_global")); !errors.Is(err, os.ErrNotExist) {
 		t.Error("a file the profile no longer uses must be removed")
 	}
 	// Settings that came from the installed profile are not offered for import again.
@@ -511,12 +511,12 @@ func TestFileReferencesAreReplacedWhenInstalled(t *testing.T) {
 		t.Errorf("unexpected warnings: %v", res.Warnings)
 	}
 
-	dir := "~/" + managedFiles
+	dir := "~/" + s.layout().files()
 	repo := initRepo(t, filepath.Join(home, "work", "repo"))
 	for key, want := range map[string]string{
-		"core.excludesfile": dir + "/ignore",
-		"core.sshcommand":   "ssh -F " + dir + "/ssh.conf -i ~/.ssh/id",
-		"commit.template":   dir + "/message",
+		"core.excludesfile": dir + "ignore",
+		"core.sshcommand":   "ssh -F " + dir + "ssh.conf -i ~/.ssh/id",
+		"commit.template":   dir + "message",
 		// An address is not a reference.
 		"url.ssh://git@files/team/.insteadof": "team:",
 	} {
@@ -524,10 +524,10 @@ func TestFileReferencesAreReplacedWhenInstalled(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if got := read(t, filepath.Join(home, managedFiles, "ignore")); got != "node_modules/@files/pkg\n" {
+	if got := read(t, filepath.Join(home, s.layout().files(), "ignore")); got != "node_modules/@files/pkg\n" {
 		t.Errorf("unrelated text changed: %q", got)
 	}
-	if got := read(t, filepath.Join(home, managedFiles, "message")); got != "why:\n" {
+	if got := read(t, filepath.Join(home, s.layout().files(), "message")); got != "why:\n" {
 		t.Errorf("a file used by another attached file must be installed: %q", got)
 	}
 }
@@ -538,8 +538,8 @@ func TestImportTurnsInstalledPathsIntoReferences(t *testing.T) {
 	applyTo(t, s, "mac", "")
 	// Someone copied settings of the installed profile into ~/.gitconfig.
 	write(t, s.Paths.GitConfig,
-		"[core]\n\texcludesFile = "+home+"/"+managedFiles+"/gitignore_global\n\tsshCommand = ssh -F ~/"+managedFiles+"/ssh.conf\n"+
-			"\tattributesFile = ~/"+managedFiles+"/gone\n")
+		"[core]\n\texcludesFile = "+home+"/"+s.layout().files()+"gitignore_global\n\tsshCommand = ssh -F ~/"+s.layout().files()+"ssh.conf\n"+
+			"\tattributesFile = ~/"+s.layout().files()+"gone\n")
 	got := make(map[string]ImportItem)
 	for _, it := range must(s.PreviewImport("mac"))(t).Items {
 		got[it.ID] = it

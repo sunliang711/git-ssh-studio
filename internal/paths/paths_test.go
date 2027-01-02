@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -65,6 +66,44 @@ func TestDiscoverAndIncludes(t *testing.T) {
 	}
 	if includes[2].Layer != "shared" || !includes[2].Tracked {
 		t.Fatalf("includes[2] = %+v, want shared & tracked", includes[2])
+	}
+}
+
+func TestGitProfileDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for raw, want := range map[string]string{
+		"":                         ".config/opsctl/git",
+		"~/dotfiles/git/":          "dotfiles/git",
+		filepath.Join(home, "a.b"): "a.b",
+		"~/x/../y":                 "y",
+		"~":                        "",
+		"~/":                       "",
+		"~/../other":               "",
+		"/etc/opsctl":              "",
+		home + "-other/git":        "",
+		"relative/git":             "",
+		"~/with space":             "",
+		"~/$(id)":                  "",
+		"~/\"quoted\"":             "",
+		"~/中文":                     "",
+		"~/file":                   "",
+	} {
+		t.Setenv(GitProfileDirEnv, raw)
+		p, err := Discover("")
+		switch {
+		case want == "":
+			if err == nil || !strings.Contains(err.Error(), GitProfileDirEnv) {
+				t.Errorf("%q must be refused with a reason, got %v", raw, err)
+			}
+		case err != nil:
+			t.Errorf("%q: %v", raw, err)
+		case p.GitProfileDir != filepath.Join(home, want):
+			t.Errorf("%q = %q, want %q", raw, p.GitProfileDir, want)
+		}
 	}
 }
 

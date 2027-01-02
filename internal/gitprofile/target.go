@@ -11,8 +11,6 @@ import (
 	"path"
 	"strings"
 	"time"
-
-	"ops-studio/internal/gitcfg"
 )
 
 const targetTimeout = 60 * time.Second
@@ -115,7 +113,7 @@ fail() { say "error $*"; exit 0; }
 emit() { say "begin $1"; od -An -v -tx1; say "end"; }
 `
 
-func snapshotScript(nonce string, probes []string) string {
+func snapshotScript(nonce string, at layout, probes []string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, scriptPrelude, nonce)
 	// Everything runs from a function called on the last line, so a cut-off transfer executes nothing.
@@ -132,10 +130,10 @@ if [ -e "$main" ]; then
   emit "file ` + mainConfigRel + `" < "$main"
   git config --file "$main" --includes --show-origin --list -z </dev/null 2>/dev/null | emit effective
 fi
-managed="$HOME/` + managedFileRel + `"
-[ -f "$managed" ] && emit "file ` + managedFileRel + `" < "$managed"
-for f in "$HOME/` + managedFiles + `/"*; do
-  [ -f "$f" ] && emit "file ` + managedFiles + `/${f##*/}" < "$f"
+managed="$HOME/` + at.config() + `"
+[ -f "$managed" ] && emit "file ` + at.config() + `" < "$managed"
+for f in "$HOME/` + at.files() + `"*; do
+  [ -f "$f" ] && emit "file ` + at.files() + `${f##*/}" < "$f"
 done
 `)
 	for _, p := range probes {
@@ -185,12 +183,12 @@ func parseScriptOutput(out, nonce string, onLine func(kind, rest string), onBloc
 	return nil
 }
 
-func takeSnapshot(ctx context.Context, run scriptRunner, probes []string) (*snapshot, error) {
+func takeSnapshot(ctx context.Context, run scriptRunner, at layout, probes []string) (*snapshot, error) {
 	nonce, err := newNonce()
 	if err != nil {
 		return nil, err
 	}
-	out, err := run(ctx, snapshotScript(nonce, probes))
+	out, err := run(ctx, snapshotScript(nonce, at, probes))
 	if err != nil {
 		return nil, err
 	}
@@ -217,30 +215,4 @@ func takeSnapshot(ctx context.Context, run scriptRunner, probes []string) (*snap
 		return nil, err
 	}
 	return snap, nil
-}
-
-func expandIn(home, value string) string {
-	if rest, ok := strings.CutPrefix(value, "~/"); ok {
-		return path.Join(home, rest)
-	}
-	return value
-}
-
-// includesManaged reports whether entries of ~/.gitconfig include the managed file, and whether that
-// include comes before every other setting.
-func includesManaged(entries []gitcfg.ConfigEntry, home string) (linked, first bool) {
-	want := path.Join(home, managedFileRel)
-	for i, e := range entries {
-		if entryID(e) != "include.path" {
-			continue
-		}
-		value := expandIn(home, e.Value)
-		if !path.IsAbs(value) {
-			value = path.Join(home, value)
-		}
-		if path.Clean(value) == want {
-			return true, i == 0
-		}
-	}
-	return false, false
 }

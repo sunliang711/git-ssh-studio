@@ -41,14 +41,14 @@ const exportReadme = `安装这份 Git 配置（在目标机器上执行，支�
 
 1. 复制文件：
 
-   mkdir -p ~/.config/opsctl/git/files
-   cp profile.gitconfig ~/.config/opsctl/git/
-   [ -d files ] && cp files/* ~/.config/opsctl/git/files/
+   mkdir -p ~/@dir@/files
+   cp profile.gitconfig ~/@dir@/
+   [ -d files ] && cp files/* ~/@dir@/files/
 
 2. 在 ~/.gitconfig 的最前面加上两行（文件不存在就新建）：
 
    [include]
-       path = ~/.config/opsctl/git/profile.gitconfig
+       path = ~/@dir@/profile.gitconfig
 
 3. 想改用这份配置里的值，把 ~/.gitconfig 里的同名设置删掉。
 `
@@ -85,6 +85,8 @@ func installScript(b *bundle) string {
 		needs.WriteString(r.shell + " || warn " + shellQuote(r.message) + "\n  ")
 	}
 	return strings.NewReplacer(
+		"@dir@", b.At.dir,
+		"@marker@", profileMarker,
 		"# @put@\n", putFunction,
 		"# @settings@", strings.TrimSpace(settings.String()),
 		"# @requirements@", strings.TrimSpace(needs.String()),
@@ -115,7 +117,7 @@ func (s *Service) Export(machine string) (*Export, error) {
 		_, err = w.Write([]byte(content))
 		return err
 	}
-	if err := add("README.txt", exportReadme, 0o644); err != nil {
+	if err := add("README.txt", strings.ReplaceAll(exportReadme, "@dir@", b.At.dir), 0o644); err != nil {
 		return nil, err
 	}
 	if err := add("install.sh", installScript(b), 0o755); err != nil {
