@@ -18,6 +18,15 @@ import (
 type Settings struct {
 	ROSWorkDir string `json:"ros_work_dir,omitempty"`
 	GitWorkDir string `json:"git_work_dir,omitempty"`
+	// GitTargets maps the machines of the Git profiles to the computers they stand for, as seen from here.
+	GitTargets map[string]GitTarget `json:"git_targets,omitempty"`
+}
+
+// GitTarget is the computer behind a machine name. An empty Alias means this computer.
+type GitTarget struct {
+	Alias string `json:"alias"`
+	// Applied fingerprints the profile last installed over SSH, to tell whether it is out of date.
+	Applied string `json:"applied,omitempty"`
 }
 
 func filePath(p *paths.Paths) string {

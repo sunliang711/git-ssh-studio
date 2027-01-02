@@ -695,7 +695,15 @@ export interface GitProfileLayer {
   revision: string;
   entries: GitConfigEntry[];
   files: GitProfileFile[];
+  /** 机器层对应哪台电脑；还没选时没有。每台电脑各记各的，不随档案同步。 */
+  target?: GitProfileTarget;
   problem?: string;
+}
+
+export interface GitProfileTarget {
+  /** SSH 别名，空字符串表示本机。 */
+  alias: string;
+  status: 'never' | 'current' | 'outdated' | 'unlinked';
 }
 
 export interface GitProfileState {
@@ -752,8 +760,6 @@ export interface GitProfileOverlap {
 
 export interface GitProfileApplyPayload {
   machine: string;
-  /** 空字符串表示本机。 */
-  alias: string;
   remove_keys: string[];
   plan_id?: string;
   dry_run: boolean;

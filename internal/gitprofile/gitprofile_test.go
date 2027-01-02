@@ -203,7 +203,8 @@ func TestImportRenamesCollidingFiles(t *testing.T) {
 
 func applyTo(t *testing.T, s *Service, machine, alias string, remove ...string) *ApplyResult {
 	t.Helper()
-	req := ApplyRequest{Machine: machine, Alias: alias, RemoveKeys: remove, DryRun: true}
+	must(s.SetTarget(SetTargetRequest{Machine: machine, Alias: alias}))(t)
+	req := ApplyRequest{Machine: machine, RemoveKeys: remove, DryRun: true}
 	pre := must(s.Apply(context.Background(), req))(t)
 	req.DryRun, req.PlanID = false, pre.PlanID
 	return must(s.Apply(context.Background(), req))(t)
@@ -227,7 +228,8 @@ func TestApplyToSSHHostKeepsExistingSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			pre := must(s.Apply(context.Background(), ApplyRequest{Machine: "mac", Alias: "box", DryRun: true}))(t)
+			must(s.SetTarget(SetTargetRequest{Machine: "mac", Alias: "box"}))(t)
+			pre := must(s.Apply(context.Background(), ApplyRequest{Machine: "mac", DryRun: true}))(t)
 			if read(t, main) != original {
 				t.Fatal("preview must not write")
 			}
@@ -274,7 +276,7 @@ func TestApplyToSSHHostKeepsExistingSettings(t *testing.T) {
 			if got := effective(t, home, home, "user.email"); got != "me@home.test" {
 				t.Errorf("default identity not applied: %q", got)
 			}
-			if again := must(s.Apply(context.Background(), ApplyRequest{Machine: "mac", Alias: "box", DryRun: true}))(t); again.HasDiff {
+			if again := must(s.Apply(context.Background(), ApplyRequest{Machine: "mac", DryRun: true}))(t); again.HasDiff {
 				t.Errorf("second apply should change nothing: %+v", again.Changes)
 			}
 		})
@@ -451,8 +453,10 @@ func TestStateListsAreNeverNull(t *testing.T) {
 	s := newService(t)
 	raw, _ := json.Marshal(must(s.State())(t))
 	pre, _ := json.Marshal(must(s.PreviewImport(""))(t))
-	res, _ := json.Marshal(must(s.Apply(context.Background(), ApplyRequest{DryRun: true}))(t))
-	exp, _ := json.Marshal(must(s.Export(""))(t))
+	local := ""
+	must(s.CreateMachine(CreateMachineRequest{Name: "mac", Alias: &local}))(t)
+	res, _ := json.Marshal(must(s.Apply(context.Background(), ApplyRequest{Machine: "mac", DryRun: true}))(t))
+	exp, _ := json.Marshal(must(s.Export("mac"))(t))
 	for _, body := range [][]byte{raw, pre, res, exp} {
 		if strings.Contains(string(body), "null") {
 			t.Errorf("null list in %s", body)

@@ -108,6 +108,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/git/profiles/import", a.handleGitProfileImportPreview)
 	mux.HandleFunc("POST /api/git/profiles/import", gitProfileHandler(a.GitProfile.Import))
 	mux.HandleFunc("GET /api/git/profiles/export", a.handleGitProfileExport)
+	mux.HandleFunc("POST /api/git/profiles/target", gitProfileHandler(a.GitProfile.SetTarget))
 	mux.HandleFunc("POST /api/git/profiles/apply", a.handleGitProfileApply)
 
 	// SSH

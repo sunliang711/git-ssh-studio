@@ -13,14 +13,11 @@ import (
 	"time"
 
 	"git-ssh-studio/internal/safefs"
-	"git-ssh-studio/internal/sshcfg"
 )
 
-// ApplyRequest previews or installs a profile. An empty Alias means this computer, an empty Machine
-// means the shared layer only.
+// ApplyRequest previews or installs the profile of a machine on the computer that SetTarget chose.
 type ApplyRequest struct {
 	Machine string `json:"machine"`
-	Alias   string `json:"alias"`
 	// RemoveKeys lists overlapping settings to delete from the target's ~/.gitconfig.
 	RemoveKeys []string `json:"remove_keys"`
 	// PlanID must repeat the preview's value when writing.
@@ -41,16 +38,13 @@ type ApplyResult struct {
 	GitVersion string              `json:"git_version"`
 }
 
-// Apply previews or installs a profile on this computer or an SSH host.
+// Apply previews or installs a machine's profile on this computer or its SSH host.
 func (s *Service) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, error) {
-	alias := strings.TrimSpace(req.Alias)
-	if alias != "" {
-		var err error
-		if alias, err = sshcfg.ValidateAlias(alias); err != nil {
-			return nil, err
-		}
-	}
 	b, err := s.bundleFor(req.Machine)
+	if err != nil {
+		return nil, err
+	}
+	alias, err := s.aliasOf(b.Machine)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +71,11 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, er
 		res.Changes = append(res.Changes, f.change(snap.Home))
 	}
 	res.HasDiff = len(res.Changes) > 0
-	if req.DryRun || !res.HasDiff {
+	if !res.HasDiff {
+		s.rememberApplied(b, alias, res)
+		return res, nil
+	}
+	if req.DryRun {
 		return res, nil
 	}
 	if req.PlanID != res.PlanID {
@@ -93,6 +91,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, er
 	if err != nil {
 		return nil, err
 	}
+	s.rememberApplied(b, alias, res)
 	return res, nil
 }
 

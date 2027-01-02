@@ -5,6 +5,7 @@ package gitprofile
 import (
 	"errors"
 	"path"
+	"sync"
 
 	"git-ssh-studio/internal/gitcfg"
 	"git-ssh-studio/internal/paths"
@@ -40,6 +41,9 @@ type Service struct {
 	Paths  *paths.Paths
 	SafeFS *safefs.Manager
 
+	// targetsMu serialises changes to the remembered targets.
+	targetsMu sync.Mutex
+
 	// remote overrides how scripts reach an SSH host in tests.
 	remote func(alias string) scriptRunner
 }
@@ -64,6 +68,8 @@ type Layer struct {
 	Revision    string               `json:"revision"`
 	Entries     []gitcfg.ConfigEntry `json:"entries"`
 	Files       []LayerFile          `json:"files"`
+	// Target is the computer a machine layer belongs to, unset until the user has chosen it here.
+	Target *MachineTarget `json:"target,omitempty"`
 	// Problem is set when the file is not valid Git config, for example after a bad manual edit.
 	Problem string `json:"problem,omitempty"`
 }

@@ -435,5 +435,10 @@ func (s *Service) Import(req ImportRequest) (*State, error) {
 	if err := s.writeLayers(d.store, "从本机导入 Git 档案", edits...); err != nil {
 		return nil, err
 	}
+	if machine != "" {
+		if err := s.adoptLocal(d.store, machine); err != nil {
+			return nil, err
+		}
+	}
 	return s.State()
 }

@@ -3,7 +3,6 @@ import { Copy, Download } from 'lucide-react';
 import { gitProfileApi } from '../../api/client';
 import type { GitProfileExport } from '../../types/api';
 import { SmallButton } from '../controls';
-import { layerLabel } from './profileModel';
 
 interface ExportPanelProps {
   machine: string;
@@ -52,7 +51,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({ machine, onNotify }) =
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[var(--gs-text-2)]">
-          {machine ? `公共层和 ${machine} 合并后的结果` : `只用${layerLabel('')}的结果`}
+          公共层和 {machine} 合并后的结果
           {result.files.length > 0 && `，另有 ${result.files.length} 个附属文件`}。连不上的机器可以下载后手动安装，压缩包里有说明。
         </p>
         <div className="flex gap-2">

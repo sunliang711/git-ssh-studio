@@ -3,6 +3,7 @@ package localsettings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"git-ssh-studio/internal/paths"
@@ -25,11 +26,12 @@ func TestSaveKeepsEveryFeatureAndReadsOldFiles(t *testing.T) {
 		t.Fatalf("old settings not readable: %+v %v", s, err)
 	}
 	s.GitWorkDir = "~/Dropbox/git"
+	s.GitTargets = map[string]GitTarget{"mini": {Alias: "macmini", Applied: "abc"}}
 	if err := Save(p, s); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load(p)
-	if err != nil || got != (Settings{ROSWorkDir: "~/Dropbox/ros", GitWorkDir: "~/Dropbox/git"}) {
+	if err != nil || !reflect.DeepEqual(got, s) || got.ROSWorkDir != "~/Dropbox/ros" {
 		t.Fatalf("settings lost on save: %+v %v", got, err)
 	}
 }

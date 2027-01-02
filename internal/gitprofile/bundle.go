@@ -121,12 +121,12 @@ func (b *bundle) fileNames() []string {
 	return names
 }
 
+// bundleFor merges the layers of a machine. The shared layer alone is never installed: a computer that
+// needs nothing else still gets a machine, with no settings of its own.
 func (s *Service) bundleFor(machine string) (*bundle, error) {
-	if machine != "" {
-		var err error
-		if machine, err = normalizeMachine(machine); err != nil {
-			return nil, err
-		}
+	machine, err := normalizeMachine(machine)
+	if err != nil {
+		return nil, err
 	}
 	store, err := s.storeDir()
 	if err != nil {
@@ -145,13 +145,18 @@ func profileOf(config string) (machine string, ok bool) {
 	return "", false
 }
 
-func (s *Service) localStatus(store string) LocalStatus {
-	managed := filepath.Join(s.Paths.HomeDir, filepath.FromSlash(managedFileRel))
-	raw, err := os.ReadFile(managed)
+// installedProfile reads the profile installed on this computer and the machine it was made for.
+func (s *Service) installedProfile() (config, machine string, ok bool) {
+	raw, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(managedFileRel)))
 	if err != nil {
-		return LocalStatus{}
+		return "", "", false
 	}
-	machine, ok := profileOf(string(raw))
+	machine, ok = profileOf(string(raw))
+	return string(raw), machine, ok
+}
+
+func (s *Service) localStatus(store string) LocalStatus {
+	config, machine, ok := s.installedProfile()
 	if !ok {
 		return LocalStatus{}
 	}
@@ -165,7 +170,7 @@ func (s *Service) localStatus(store string) LocalStatus {
 	if err != nil {
 		return st
 	}
-	st.UpToDate = b.Config == string(raw)
+	st.UpToDate = b.Config == config
 	for name, content := range b.Files {
 		have, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(managedFilePath(name))))
 		if err != nil || string(have) != content {
@@ -215,11 +220,7 @@ func (s *Service) Export(machine string) (*Export, error) {
 	if len(b.Missing) > 0 {
 		return nil, errors.New("缺少附属文件: " + strings.Join(b.Missing, "、"))
 	}
-	label := b.Machine
-	if label == "" {
-		label = "common"
-	}
-	root := "gsctl-git-" + label
+	root := "gsctl-git-" + b.Machine
 	res := &Export{Filename: root + ".zip", Config: b.Config, Files: []ExportFile{}}
 
 	var buf bytes.Buffer

@@ -1,23 +1,25 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Send } from 'lucide-react';
 import { gitProfileApi } from '../../api/client';
-import type { EditPreviewResponse, GitProfileApplyResult, GitProfileOverlap, HostEntry } from '../../types/api';
-import { ComboInput } from '../ComboInput';
+import type { EditPreviewResponse, GitProfileApplyResult, GitProfileOverlap } from '../../types/api';
 import { SmallButton } from '../controls';
-import { hostOptions } from '../ssh/hostModel';
 import { StatusBadge } from '../StatusBadge';
-import { Card, PillTabs, PrimaryButton } from '../ui/primitives';
-import { layerLabel, settingLabel } from './profileModel';
+import { Card, PrimaryButton } from '../ui/primitives';
+import { settingLabel } from './profileModel';
 
 interface ApplyCardProps {
   machine: string;
-  sshHosts: HostEntry[];
+  /** 目标电脑的叫法，例如「本机」或 SSH 别名。 */
+  targetName: string;
   onRequestDiff: (
     title: string,
     buildPreview: () => Promise<EditPreviewResponse>,
     applyCommit: () => Promise<EditPreviewResponse>,
   ) => void;
   onApplied: () => void;
+  /** 检查后发现没有差别。 */
+  onUpToDate: () => void;
+  onClose: () => void;
 }
 
 const KIND_TEXT: Record<GitProfileOverlap['kind'], { label: string; tone: 'info' | 'warn'; hint: string }> = {
@@ -63,36 +65,33 @@ const OverlapRow: React.FC<{ overlap: GitProfileOverlap; checked: boolean; onTog
   );
 };
 
-/** 把档案装到本机或 SSH 主机：先检查，再看差别，最后写入。 */
-export const ApplyCard: React.FC<ApplyCardProps> = ({ machine, sshHosts, onRequestDiff, onApplied }) => {
-  const [where, setWhere] = useState<'local' | 'ssh'>('local');
-  const [host, setHost] = useState('');
+/** 把一台机器的档案装到它对应的电脑：先检查，再看差别，最后写入。 */
+export const ApplyCard: React.FC<ApplyCardProps> = ({
+  machine,
+  targetName,
+  onRequestDiff,
+  onApplied,
+  onUpToDate,
+  onClose,
+}) => {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<GitProfileApplyResult | null>(null);
   const [removeKeys, setRemoveKeys] = useState<Set<string>>(new Set());
   const checkSeq = useRef(0);
 
-  const alias = where === 'ssh' ? host.trim() : '';
-  const targetName = where === 'ssh' ? alias : '本机';
-
-  // 换了目标，上一次检查的结果就不再适用；还在路上的检查也要作废。
-  const reset = () => {
-    checkSeq.current += 1;
-    setChecking(false);
+  const check = async () => {
+    // 重新检查时，还在路上的上一次检查作废。
+    const seq = ++checkSeq.current;
     setResult(null);
     setError('');
-  };
-
-  const check = async () => {
-    reset();
-    const seq = checkSeq.current;
     setChecking(true);
     try {
-      const res = await gitProfileApi.apply({ machine, alias, remove_keys: [], dry_run: true });
+      const res = await gitProfileApi.apply({ machine, remove_keys: [], dry_run: true });
       if (seq !== checkSeq.current) return;
       setResult(res);
       setRemoveKeys(new Set(res.overlaps.filter((o) => o.kind === 'same').map((o) => o.id)));
+      if (!res.has_diff) onUpToDate();
     } catch (err) {
       if (seq === checkSeq.current) setError((err as Error).message);
     } finally {
@@ -100,11 +99,20 @@ export const ApplyCard: React.FC<ApplyCardProps> = ({ machine, sshHosts, onReque
     }
   };
 
+  // 打开就检查一次；离开时作废，免得结果写进已经关掉的卡片。
+  useEffect(() => {
+    void check();
+    return () => {
+      checkSeq.current += 1;
+    };
+    // 换机器或档案变化时，页面会用新的 key 重建这张卡片。
+  }, []);
+
   const preview = () => {
-    const payload = { machine, alias, remove_keys: Array.from(removeKeys) };
+    const payload = { machine, remove_keys: Array.from(removeKeys) };
     let planId = '';
     onRequestDiff(
-      `把 ${layerLabel(machine)} 应用到 ${targetName}`,
+      `把「${machine}」应用到 ${targetName}`,
       async () => {
         const res = await gitProfileApi.apply({ ...payload, dry_run: true });
         planId = res.plan_id;
@@ -112,7 +120,6 @@ export const ApplyCard: React.FC<ApplyCardProps> = ({ machine, sshHosts, onReque
       },
       async () => {
         const res = await gitProfileApi.apply({ ...payload, plan_id: planId, dry_run: false });
-        reset();
         onApplied();
         return res;
       },
@@ -128,57 +135,25 @@ export const ApplyCard: React.FC<ApplyCardProps> = ({ machine, sshHosts, onReque
 
   return (
     <Card className="space-y-4">
-      <div>
-        <h2 className="text-[15px] font-medium text-[var(--gs-text)]">应用「{layerLabel(machine)}」</h2>
-        <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">
-          {machine ? `公共层加上 ${machine} 自己的设置` : '只用公共层'}
-          ，装成一个独立文件，再由目标机器的 ~/.gitconfig 引入。原有设置默认保留。
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-medium text-[var(--gs-text)]">应用到 {targetName}</h2>
+          <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">
+            公共层加上 {machine} 自己的设置，装成一个独立文件，再由那台电脑的 ~/.gitconfig 引入。原有设置默认保留。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {result && (
+            <span className="text-[12px] text-[var(--gs-text-3)]">
+              {result.os === 'Darwin' ? 'macOS' : result.os} · git {result.git_version}
+            </span>
+          )}
+          <SmallButton disabled={checking} onClick={() => void check()}>
+            {checking ? '检查中…' : '重新检查'}
+          </SmallButton>
+          <SmallButton onClick={onClose}>返回设置</SmallButton>
+        </div>
       </div>
-
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void check();
-        }}
-      >
-        <PillTabs
-          ariaLabel="应用到哪里"
-          value={where}
-          onChange={(id) => {
-            setWhere(id);
-            reset();
-          }}
-          options={[
-            { id: 'local', label: '本机' },
-            { id: 'ssh', label: 'SSH 主机' },
-          ]}
-        />
-        {where === 'ssh' && (
-          <div className="w-64">
-            <ComboInput
-              ariaLabel="SSH 主机"
-              value={host}
-              onChange={(v) => {
-                setHost(v);
-                reset();
-              }}
-              options={hostOptions(sshHosts)}
-              placeholder="选择或输入 SSH 别名"
-              showAllOnExactMatch
-            />
-          </div>
-        )}
-        <SmallButton type="submit" disabled={checking || (where === 'ssh' && !alias)}>
-          {checking ? '检查中…' : result ? '重新检查' : '检查目标机器'}
-        </SmallButton>
-        {result && (
-          <span className="text-[12px] text-[var(--gs-text-3)]">
-            {result.os === 'Darwin' ? 'macOS' : result.os} · git {result.git_version}
-          </span>
-        )}
-      </form>
 
       {error && (
         <p role="alert" className="text-[13px] break-words text-[var(--gs-danger-text)]">

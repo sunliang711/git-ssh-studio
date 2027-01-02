@@ -216,6 +216,9 @@ func (s *Service) State() (*State, error) {
 		st.Machines = append(st.Machines, *l)
 	}
 	st.Local = s.localStatus(store)
+	if err := s.fillTargets(store, st); err != nil {
+		return nil, err
+	}
 	return st, nil
 }
 
@@ -483,6 +486,8 @@ func (s *Service) checkNameFree(store, name, except string) error {
 type CreateMachineRequest struct {
 	Name     string `json:"name"`
 	CopyFrom string `json:"copy_from,omitempty"`
+	// Alias is the SSH host behind the machine, empty for this computer and unset to choose later.
+	Alias *string `json:"alias,omitempty"`
 }
 
 // CreateMachine adds a machine layer.
@@ -497,6 +502,11 @@ func (s *Service) CreateMachine(req CreateMachineRequest) (*State, error) {
 	}
 	if err := s.checkNameFree(store, name, ""); err != nil {
 		return nil, err
+	}
+	if req.Alias != nil {
+		if _, err := validTarget(*req.Alias); err != nil {
+			return nil, err
+		}
 	}
 	edit := newLayerEdit(&Layer{Machine: name})
 	if req.CopyFrom != "" {
@@ -514,6 +524,9 @@ func (s *Service) CreateMachine(req CreateMachineRequest) (*State, error) {
 	}
 	if err := s.writeLayers(store, "新建 Git 档案: "+name, edit); err != nil {
 		return nil, err
+	}
+	if req.Alias != nil {
+		return s.SetTarget(SetTargetRequest{Machine: name, Alias: *req.Alias})
 	}
 	return s.State()
 }
@@ -547,6 +560,15 @@ func (s *Service) RenameMachine(req RenameMachineRequest) (*State, error) {
 	if newName != oldName {
 		if err := os.Rename(layerDir(store, oldName), layerDir(store, newName)); err != nil {
 			return nil, fmt.Errorf("改名失败: %w", err)
+		}
+		err := s.updateTargets(func(targets map[string]localsettings.GitTarget) {
+			if t, ok := targets[oldName]; ok {
+				targets[newName] = t
+				delete(targets, oldName)
+			}
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	return s.State()
@@ -586,5 +608,9 @@ func (s *Service) DeleteMachine(name string) (*State, error) {
 	// Only empty folders go away; anything unknown inside is left for the user.
 	_ = os.Remove(filepath.Join(dir, "files"))
 	_ = os.Remove(dir)
+	err = s.updateTargets(func(targets map[string]localsettings.GitTarget) { delete(targets, name) })
+	if err != nil {
+		return nil, err
+	}
 	return s.State()
 }

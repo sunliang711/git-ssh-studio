@@ -63,8 +63,11 @@ export const gitProfileApi = {
     post<GitProfileState>('/api/git/profiles/file', payload),
   saveSettings: (payload: GitProfileSettingsPayload) =>
     post<EditPreviewResponse>('/api/git/profiles/settings', payload),
-  createMachine: (payload: { name: string; copy_from?: string }) =>
+  createMachine: (payload: { name: string; copy_from?: string; alias?: string }) =>
     post<GitProfileState>('/api/git/profiles/machines', payload),
+  /** alias 为空字符串表示本机。 */
+  setTarget: (payload: { machine: string; alias: string }) =>
+    post<GitProfileState>('/api/git/profiles/target', payload),
   renameMachine: (payload: { name: string; new_name: string }) =>
     post<GitProfileState>('/api/git/profiles/machines/rename', payload),
   deleteMachine: (name: string) =>
