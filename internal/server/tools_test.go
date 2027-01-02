@@ -140,7 +140,7 @@ func TestHostOffers(t *testing.T) {
 		}, `[[{"level":"warn","message":"small"}],[{"id":"set"},{"id":"reset","reason":"这个用户没有管理员权限"}],{"rows":[]}]`},
 		"missing": {func(st *probe.Status) {
 			st.Tools["demo"].Missing, st.Tools["demo"].Tables = []string{"x"}, nil
-		}, `[[{"level":"warn","message":"small"}],[{"id":"set","reason":"缺少命令: x"},{"id":"reset","reason":"缺少命令: x"}],{"rows":[]}]`},
+		}, `[[],[{"id":"set","reason":"缺少命令: x"},{"id":"reset","reason":"缺少命令: x"}],{"rows":[]}]`},
 	} {
 		if got := describe(status(tc.change)); got != tc.want {
 			t.Errorf("%s: got  %s\nwant %s", name, got, tc.want)

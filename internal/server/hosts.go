@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
@@ -58,9 +59,10 @@ type offer struct {
 func newToolStatus(t *tools.Tool, st *probe.Status) *toolStatus {
 	result := st.Tools[t.ID]
 	state := st.State(t.ID)
-	out := &toolStatus{Result: result, Alerts: t.Alerts(state), Actions: []offer{}, RowActions: make(map[string][][]offer)}
-	if out.Alerts == nil {
-		out.Alerts = []tools.Issue{}
+	out := &toolStatus{Result: result, Alerts: []tools.Issue{}, Actions: []offer{}, RowActions: make(map[string][][]offer)}
+	// Without a reading, a value that is missing says nothing about the computer.
+	if len(result.Missing) == 0 && result.Error == "" {
+		out.Alerts = append(out.Alerts, t.Alerts(state)...)
 	}
 	offers := func(table string, row map[string]string) []offer {
 		list := []offer{}
@@ -166,6 +168,25 @@ func (a *App) handleHostProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, newHostStatus(st, catalog))
+}
+
+// forgetHost drops what is saved about a deleted host, so that a later one with the same name starts afresh. A name
+// that the SSH config still has elsewhere keeps it.
+func (a *App) forgetHost(name string) error {
+	alias, err := sshcfg.ValidateAlias(name)
+	if err != nil {
+		return nil // such a name never had a status
+	}
+	ov, err := a.SSHReader.Overview()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(ov.Hosts, func(h sshcfg.HostEntry) bool { return h.PrimaryAlias == alias }) {
+		return nil
+	}
+	return errors.Join(a.Probe.Forget(alias), localsettings.Update(a.Paths, func(s *localsettings.Settings) {
+		s.HiddenHosts = slices.DeleteFunc(s.HiddenHosts, func(h string) bool { return h == alias })
+	}))
 }
 
 // followHiddenHosts keeps a host hidden when its SSH name changes.

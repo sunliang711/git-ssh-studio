@@ -169,6 +169,10 @@ func (a *App) handleSSHDeleteHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !req.DryRun {
+		// The host is gone by now. What may be left is only a cache and a setting.
+		_ = a.forgetHost(req.Alias)
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 

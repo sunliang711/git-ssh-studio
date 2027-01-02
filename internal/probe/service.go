@@ -212,6 +212,20 @@ func (s *Service) FollowRename(from []string, to string) error {
 	return nil
 }
 
+// Forget deletes the saved status of a host.
+func (s *Service) Forget(alias string) error {
+	alias, err := sshcfg.ValidateAlias(alias)
+	if err != nil {
+		return err
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	if err := os.Remove(s.file(alias)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func (s *Service) file(alias string) string {
 	return filepath.Join(s.Paths.StateDir, "status", alias+".json")
 }
