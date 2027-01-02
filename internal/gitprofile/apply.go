@@ -34,6 +34,7 @@ type ApplyResult struct {
 	PlanID     string              `json:"plan_id"`
 	Overlaps   []Overlap           `json:"overlaps"`
 	Warnings   []string            `json:"warnings"`
+	Note       string              `json:"note,omitempty"`
 	OS         string              `json:"os"`
 	GitVersion string              `json:"git_version"`
 }
@@ -61,7 +62,7 @@ func (s *Service) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult, er
 	}
 
 	res := &ApplyResult{
-		DryRun: req.DryRun, PlanID: p.id(), Overlaps: p.Overlaps, Warnings: p.Warnings,
+		DryRun: req.DryRun, PlanID: p.id(), Overlaps: p.Overlaps, Warnings: p.Warnings, Note: p.Note,
 		OS: snap.OS, GitVersion: snap.GitVersion, Changes: []safefs.FileChange{},
 	}
 	for _, f := range p.Files {

@@ -87,7 +87,7 @@ func TestChangingInstallDirReplacesOldInclude(t *testing.T) {
 		if got := effective(t, home, home, "user.name"); got != "Demo" {
 			t.Errorf("user.name = %q", got)
 		}
-		if !strings.Contains(out, "/.config/opsctl/git 里的档案") || !strings.Contains(out, "/a+b 里的档案") {
+		if !strings.Contains(out, "/.config/opsctl/git") || !strings.Contains(out, "/a+b") || !strings.Contains(out, "里的旧档案") {
 			t.Errorf("the old folders must be named:\n%s", out)
 		}
 		if strings.Contains(out, "会盖") {
@@ -96,7 +96,7 @@ func TestChangingInstallDirReplacesOldInclude(t *testing.T) {
 		if !exists(filepath.Join(home, oldFile)) {
 			t.Error("the old folder must stay")
 		}
-		if out = install(t); strings.Contains(out, "里的档案") || read(t, main) != want {
+		if out = install(t); strings.Contains(out, "里的旧档案") || read(t, main) != want {
 			t.Errorf("a second run must change nothing:\n%s", out)
 		}
 	}
@@ -106,7 +106,8 @@ func TestChangingInstallDirReplacesOldInclude(t *testing.T) {
 		home := newTarget(t)
 		remoteTo(s, "sh", home)
 		check(t, home, func(t *testing.T) string {
-			return strings.Join(applyTo(t, s, "mac", "box").Warnings, "\n")
+			res := applyTo(t, s, "mac", "box")
+			return strings.Join(append(res.Warnings, res.Note), "\n")
 		})
 	})
 	forEachShell(t, func(t *testing.T, shell string) {

@@ -83,7 +83,7 @@ replace_includes() {
     if [ "$old" = "$DEST/profile.gitconfig" ] || ! is_profile "$old"; then continue; fi
     pattern="^$(printf '%s' "$p" | sed 's/[][\.*^$+?(){}|]/\\&/g')\$"
     say "$pattern" >> "$T/old"
-    say "现在用的是 ${old%/*} 里的档案，会改用新目录。旧目录里的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理。"
+    say "不再使用 ${old%/*} 里的旧档案。旧的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理。"
   done < "$T/includes"
   if [ -s "$T/old" ] && ! linked "$1"; then
     ask_git "$1" --replace-all include.path "~/$DIR/profile.gitconfig" "$(sed -n '$p' "$T/old")" || return 1

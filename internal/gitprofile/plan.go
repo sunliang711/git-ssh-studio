@@ -49,6 +49,8 @@ type plan struct {
 	Files    []plannedFile
 	Overlaps []Overlap
 	Warnings []string
+	// Note tells which old folders are no longer used.
+	Note string
 }
 
 // id fingerprints the exact edit, so that what gets written is what the user saw in the preview.
@@ -98,9 +100,12 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 	}
 	add(mainConfigRel, updated)
 
-	for _, value := range old {
-		dir := path.Dir(displayIn(snap.Home, includedFile(snap.Home, value)))
-		p.Warnings = append(p.Warnings, fmt.Sprintf("对方现在用的是 %s 里的档案，应用后改用 ~/%s；旧目录里的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理", dir, b.At.dir))
+	if len(old) > 0 {
+		var dirs []string
+		for _, value := range old {
+			dirs = append(dirs, path.Dir(displayIn(snap.Home, includedFile(snap.Home, value))))
+		}
+		p.Note = fmt.Sprintf("档案改到 ~/%s，不再使用 %s 里的旧档案。旧的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理", b.At.dir, strings.Join(dirs, "、"))
 	}
 	if entries, err = parseConfig(updated); err != nil {
 		return nil, fmt.Errorf("修改后的 ~/.gitconfig %w", err)

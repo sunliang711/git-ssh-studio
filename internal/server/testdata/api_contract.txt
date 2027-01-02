@@ -288,6 +288,7 @@ POST /api/git/profiles/apply: object
   dry_run: bool
   git_version: string
   has_diff: bool
+  note?: string
   os: string
   overlaps: []object
     id: string
