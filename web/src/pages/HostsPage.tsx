@@ -139,7 +139,7 @@ const Comparison: React.FC<{
                   <tr>
                     <th colSpan={3} />
                     {columns.map(({ tool, fields }) => (
-                      <th key={tool.id} colSpan={fields.length} className="border-b border-[var(--gs-divider)] px-3 pb-1 font-medium">
+                      <th key={tool.id} colSpan={fields.length} className="border-b border-[var(--gs-divider)] px-2 pb-1 font-medium">
                         {tool.title}
                       </th>
                     ))}
@@ -148,11 +148,11 @@ const Comparison: React.FC<{
                 )}
                 <tr>
                   <th className="py-2 pr-3 font-normal">主机</th>
-                  <th className="px-3 py-2 font-normal">状态</th>
-                  <th className="px-3 py-2 font-normal">系统</th>
+                  <th className="px-2 py-2 font-normal">状态</th>
+                  <th className="px-2 py-2 font-normal">系统</th>
                   {columns.flatMap(({ tool, fields }) =>
                     fields.map((f) => (
-                      <th key={`${tool.id}.${f.key}`} className="px-3 py-2 font-normal whitespace-nowrap">
+                      <th key={`${tool.id}.${f.key}`} className="px-2 py-2 font-normal whitespace-nowrap">
                         {f.label}
                       </th>
                     )),
@@ -199,6 +199,7 @@ const HostRow: React.FC<{
 }> = ({ host, columns, probing, onSelect, onProbe, onHide }) => {
   const state = hostState(host);
   const alerts = Object.values(host.tools).flatMap((t) => t.alerts.map((a) => a.message));
+  const system = host.host?.os || host.host?.system || '—';
   const hint = host.failure?.message ?? alerts.join('\n');
   return (
     <tr onClick={onSelect} className="cursor-pointer border-t border-[var(--gs-divider)] hover:bg-[var(--gs-workspace)]">
@@ -209,21 +210,23 @@ const HostRow: React.FC<{
             e.stopPropagation();
             onSelect();
           }}
-          className="text-left font-medium text-[var(--gs-text)] hover:underline"
+          className="text-left font-medium whitespace-nowrap text-[var(--gs-text)] hover:underline"
         >
           {host.alias}
         </button>
-        <div className="text-[12px] text-[var(--gs-text-3)]">
+        <div className="text-[12px] whitespace-nowrap text-[var(--gs-text-3)]">
           {[host.group, host.probed_at && formatTime(host.probed_at)].filter(Boolean).join(' · ')}
         </div>
       </td>
-      <td className="px-3 py-2.5 whitespace-nowrap" title={hint || undefined}>
+      <td className="px-2 py-2.5 whitespace-nowrap" title={hint || undefined}>
         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
         {host.failure && alertCount(host) > 0 && (
           <div className="mt-1 text-[12px] text-[var(--gs-text-3)]">上次有 {alertCount(host)} 条提醒</div>
         )}
       </td>
-      <td className="px-3 py-2.5 text-[var(--gs-text-2)]">{host.host?.os || host.host?.system || '—'}</td>
+      <td className="max-w-[150px] truncate px-2 py-2.5 text-[var(--gs-text-2)]" title={system}>
+        {system}
+      </td>
       {columns.flatMap(({ tool, fields }) =>
         fields.map((f) => {
           const status = host.tools[tool.id];
@@ -233,7 +236,7 @@ const HostRow: React.FC<{
               ? '—'
               : formatValue(f.type, value ?? '');
           return (
-            <td key={`${tool.id}.${f.key}`} className="px-3 py-2.5 whitespace-nowrap text-[var(--gs-text)]">
+            <td key={`${tool.id}.${f.key}`} className="px-2 py-2.5 whitespace-nowrap text-[var(--gs-text)]">
               {text}
             </td>
           );

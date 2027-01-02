@@ -4,7 +4,8 @@ import type { HostStatus, JobState, Revision, ValueType } from '../../types/remo
 export function formatBytes(n: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
   let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
+  // 1023.9 会四舍五入成 1024，直接进到下一个单位。
+  while (n >= 1023.5 && i < units.length - 1) {
     n /= 1024;
     i += 1;
   }
@@ -12,7 +13,8 @@ export function formatBytes(n: number): string {
 }
 
 export function formatValue(type: ValueType, value: string): string {
-  if (value === '') return '未设置';
+  // 数量和是否读不到就是没有，不存在“设置”一说。
+  if (value === '') return type === 'int' || type === 'bool' || type === 'bytes' ? '—' : '未设置';
   if (type === 'bool') return value === 'true' ? '是' : value === 'false' ? '否' : value;
   if (type === 'bytes' && /^\d+$/.test(value)) return formatBytes(Number(value));
   return value;
