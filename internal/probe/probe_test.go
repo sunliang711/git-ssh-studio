@@ -31,6 +31,14 @@ while :; do
   esac
 done
 echo "call $ask $stdin $cached $*" >> "$SUDO_LOG"
+if [ "$SUDO_MODE" = rust ] || [ "$SUDO_MODE" = rust-denied ]; then
+  # The messages of sudo-rs, the default on newer Ubuntu.
+  [ "$SUDO_MODE" = rust ] || { echo "sudo: I'm sorry me. I'm afraid I can't do that" >&2; exit 1; }
+  [ $ask = yes ] || { echo "sudo: interactive authentication is required" >&2; exit 1; }
+  echo "try" >> "$SUDO_LOG"
+  printf 'sudo: Authentication failed, try again.\n\nsudo: Authentication required but not attempted\n' >&2
+  exit 1
+fi
 if [ "$SUDO_MODE" != free ]; then
   [ $ask = yes ] || { echo "sudo: a password is required" >&2; exit 1; }
   tries=0
@@ -101,10 +109,12 @@ func TestPrivileges(t *testing.T) {
 		"right password":        {"ask", password, remote.PrivilegePassword, true, "", 1},
 		"wrong password":        {"ask", "guess", remote.PrivilegePassword, false, "密码不正确", 1},
 		"not allowed":           {"denied", password, remote.PrivilegeNone, false, "这个用户没有 sudo 权限", 1},
+		"sudo-rs, wrong":        {"rust", "guess", remote.PrivilegePassword, false, "密码不正确", 1},
+		"sudo-rs, not allowed":  {"rust-denied", "", remote.PrivilegeNone, false, "这个用户没有 sudo 权限", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			log, tmp := box(t, tc.mode)
-			rep, err := runProbes(context.Background(), remote.Dial("box", t.TempDir()), probes, tc.password)
+			rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), probes, tc.password)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +155,7 @@ func TestPrivileges(t *testing.T) {
 
 func TestProbesAreIndependent(t *testing.T) {
 	_, tmp := box(t, "ask")
-	rep, err := runProbes(context.Background(), remote.Dial("box", t.TempDir()), []script{
+	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []script{
 		{ID: "broken", Content: "ok_set before 1\nfail 'no such thing'\nok_set after 1", Timeout: 5 * time.Second},
 		{ID: "syntax", Content: "if", Timeout: 5 * time.Second},
 		{ID: "noisy", Content: "echo 'set fake\t1'\necho noise >&2\nok_set text \"a\tb\nc\"\nok_row bans sshd \"x\ty\" ''\nok_set empty ''", Timeout: 5 * time.Second},
@@ -179,7 +189,7 @@ func TestProbeTimeout(t *testing.T) {
 	}
 	box(t, "ask")
 	start := time.Now()
-	rep, err := runProbes(context.Background(), remote.Dial("box", t.TempDir()), []script{
+	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []script{
 		{ID: "slow", Content: "ok_set a 1; sleep 30", Timeout: time.Second},
 		{ID: "next", Content: "ok_set a 1", Timeout: time.Second},
 	}, "")

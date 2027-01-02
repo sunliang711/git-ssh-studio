@@ -27,24 +27,46 @@ func TestDialOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.RemoveAll(short) }()
-	c := Dial("box", filepath.Join(short, "s"))
+	// Both names lead to the same address and user.
+	fakeSSH(t, `printf 'hostname 10.0.0.1\nuser me\nidentityfile %s\n' "$cmd$KEY"`)
+	ctx := context.Background()
+	dir := filepath.Join(short, "s")
+	c := Dial(ctx, "box", dir)
 	for _, want := range []string{"BatchMode=yes", "ConnectTimeout=10", "StrictHostKeyChecking=yes", "ClearAllForwardings=yes",
-		"RemoteCommand=none", "ControlMaster=auto", "ControlPath=" + short + "/s/%C"} {
+		"RemoteCommand=none", "ControlMaster=auto"} {
 		if !slices.Contains(c.args, want) {
 			t.Errorf("%s is missing: %q", want, c.args)
 		}
 	}
-	if info, err := os.Stat(filepath.Join(short, "s")); err != nil || info.Mode().Perm() != 0o700 {
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Errorf("socket folder: %v %v", info, err)
 	}
-	c = Dial("box", filepath.Join(short, strings.Repeat("x", 60)))
-	if !slices.Contains(c.args, "ControlPath=none") {
-		t.Errorf("a path that is too long must switch sharing off: %q", c.args)
+	socket := func(c *Conn) string {
+		i := slices.IndexFunc(c.args, func(a string) bool { return strings.HasPrefix(a, "ControlPath=") })
+		return strings.TrimPrefix(c.args[i], "ControlPath=")
+	}
+	first := socket(c)
+	if filepath.Dir(first) != dir || socket(Dial(ctx, "box", dir)) != first {
+		t.Errorf("the same host must share its connection: %s", first)
+	}
+	if socket(Dial(ctx, "other", dir)) == first {
+		t.Error("another name must not share it")
+	}
+	t.Setenv("KEY", "2")
+	if socket(Dial(ctx, "box", dir)) == first {
+		t.Error("a changed config must not share it")
+	}
+	if got := socket(Dial(ctx, "box", filepath.Join(short, strings.Repeat("x", 80)))); got != "none" {
+		t.Errorf("a path that is too long must switch sharing off: %s", got)
+	}
+	fakeSSH(t, "exit 255")
+	if got := socket(Dial(ctx, "box", dir)); got != "none" {
+		t.Errorf("without a readable config there is nothing to share: %s", got)
 	}
 }
 
 func TestUpload(t *testing.T) {
-	c := Dial("box", t.TempDir())
+	c := &Conn{alias: "box"}
 	files := []File{{"a.sh", "echo hi\n"}, {"tool/it's b", "\x00\n"}}
 	t.Run("files", func(t *testing.T) {
 		fakeSSH(t, `echo "Welcome"; exec sh -c "$cmd"`)

@@ -90,7 +90,7 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 	// Once connected, finish and save the result even if the page is closed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runTimeout)
 	defer cancel()
-	conn := remote.Dial(alias, filepath.Join(s.Paths.StateDir, "ssh"))
+	conn := remote.Dial(ctx, alias, filepath.Join(s.Paths.StateDir, "ssh"))
 	rep, err := runProbes(ctx, conn, []script{{ID: commonID, Content: commonScript, Timeout: 10 * time.Second}}, sudoPassword)
 
 	s.saving.Lock()

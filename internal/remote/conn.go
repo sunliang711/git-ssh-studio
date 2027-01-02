@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +49,7 @@ const maxSocketPath = 103 - 17
 
 // Dial prepares a connection to the host with the given alias, which must have been validated. Sockets of
 // shared connections are kept in socketDir. Nothing is sent before the first command.
-func Dial(alias, socketDir string) *Conn {
+func Dial(ctx context.Context, alias, socketDir string) *Conn {
 	args := append([]string{"-T"}, Options(ConnectTimeout)...)
 	args = append(args,
 		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
@@ -56,16 +58,29 @@ func Dial(alias, socketDir string) *Conn {
 		"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
 		"-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no",
 	)
-	// %C is a hash of 40 characters over the address, port, user and jump host.
-	socket := filepath.Join(socketDir, "%C")
-	if len(socket)-len("%C")+40 <= maxSocketPath && os.MkdirAll(socketDir, 0o700) == nil {
-		// Percent signs in the folder name are not placeholders.
-		socket = filepath.Join(strings.ReplaceAll(socketDir, "%", "%%"), "%C")
+	if socket := socketFor(ctx, alias, socketDir, args); socket != "" {
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+quoteOption(socket), "-o", "ControlPersist=60")
 	} else {
 		args = append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none")
 	}
 	return &Conn{alias: alias, args: args}
+}
+
+// socketFor names the socket after everything ssh would use for the alias. ssh's own %C only covers the
+// address and user, so an alias could slip through the connection of another one with a different key or
+// without its host key being checked. The result is empty when the connection cannot be shared.
+func socketFor(ctx context.Context, alias, socketDir string, args []string) string {
+	config, err := exec.CommandContext(ctx, "ssh", append(append([]string{}, args...), "-G", alias)...).Output()
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(config)
+	socket := filepath.Join(socketDir, hex.EncodeToString(sum[:8]))
+	if len(socket) > maxSocketPath || os.MkdirAll(socketDir, 0o700) != nil {
+		return ""
+	}
+	// Percent signs are not placeholders here.
+	return strings.ReplaceAll(socket, "%", "%%")
 }
 
 // quoteOption keeps an option value with spaces in one piece.
