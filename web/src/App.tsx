@@ -228,7 +228,7 @@ export const App: React.FC = () => {
           <GitProfilePage
             git={git}
             profiles={gitProfiles}
-            sshHosts={ssh?.hosts || []}
+            ssh={ssh}
             onRequestDiff={handleRequestDiff}
             onNotify={notify}
           />

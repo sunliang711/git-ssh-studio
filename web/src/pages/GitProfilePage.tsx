@@ -20,21 +20,23 @@ import {
 } from '../components/gitprofile/profileModel';
 import type { GitProfilesController } from '../components/gitprofile/useGitProfiles';
 import { HeaderActions } from '../components/HeaderActions';
+import { HostEditor } from '../components/ssh/HostEditor';
+import { editHostForm, type HostForm } from '../components/ssh/hostForm';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
 import { Card, PillTabs, PrimaryButton } from '../components/ui/primitives';
 import { WorkDirEditor } from '../components/WorkDirEditor';
-import type { EditPreviewResponse, GitOverview, GitProfileState, HostEntry } from '../types/api';
+import type { EditPreviewResponse, GitOverview, GitProfileState, SSHOverview } from '../types/api';
 
 interface GitProfilePageProps {
   git: GitOverview | null;
   profiles: GitProfilesController;
-  sshHosts: HostEntry[];
+  ssh: SSHOverview | null;
   onRequestDiff: (
     title: string,
     buildPreview: () => Promise<EditPreviewResponse>,
     applyCommit: () => Promise<EditPreviewResponse>,
-  ) => void;
+  ) => Promise<void>;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
@@ -67,7 +69,7 @@ const LocalStatusLine: React.FC<{ state: GitProfileState }> = ({ state }) => {
 export const GitProfilePage: React.FC<GitProfilePageProps> = ({
   git,
   profiles,
-  sshHosts,
+  ssh,
   onRequestDiff,
   onNotify,
 }) => {
@@ -76,6 +78,8 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
   const [view, setView] = useState<View>('settings');
   const [importing, setImporting] = useState(false);
   const [editingDir, setEditingDir] = useState(false);
+  const [hostForm, setHostForm] = useState<HostForm | null>(null);
+  const sshHosts = ssh?.hosts ?? [];
 
   useEffect(() => {
     void reload();
@@ -124,7 +128,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
   const updateAll = () => {
     const names = pending.map((m) => targetLabel(m.target!)).join('、');
     const { preview, commit } = applyAll(pending, (message) => onNotify('error', message));
-    onRequestDiff(
+    void onRequestDiff(
       `应用到 ${names}`,
       async () => {
         const res = await preview();
@@ -251,6 +255,8 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
               sshHosts={sshHosts}
               busy={busy}
               applying={shown === 'apply'}
+              sshLoaded={ssh !== null}
+              onEditHost={(host) => setHostForm(editHostForm(host))}
               onApply={() => setView('apply')}
               run={run}
             />
@@ -312,6 +318,15 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
         )}
       </div>
 
+      {ssh && hostForm && (
+        <HostEditor
+          ssh={ssh}
+          form={hostForm}
+          onClose={() => setHostForm(null)}
+          onRequestDiff={onRequestDiff}
+          onSaved={() => void reload()}
+        />
+      )}
       {importing && (
         <ImportModal
           machines={state.machines.map((m) => m.machine)}

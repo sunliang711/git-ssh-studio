@@ -10,6 +10,10 @@ export const isConcreteAlias = (alias: string) => Boolean(alias) && !/[*?!]/.tes
 /** 同名主机里只有优先的那台能用名字连上，其余的测了也是测到它。 */
 export const isTestable = (h: HostEntry) => isConcrete(h) && !h.overridden_by;
 
+/** 用这个名字 ssh 过去时实际连到的主机。 */
+export const findHost = (hosts: HostEntry[], alias: string) =>
+  hosts.find((h) => h.kind === 'host' && h.aliases.includes(alias));
+
 export const hostKey = (h: HostEntry) => `${h.file}#${h.index}`;
 
 export function hostAddress(h: HostEntry): string {

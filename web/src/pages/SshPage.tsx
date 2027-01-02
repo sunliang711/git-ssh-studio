@@ -20,8 +20,8 @@ import { HeaderActions } from '../components/HeaderActions';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { FingerprintPanel } from '../components/ssh/FingerprintPanel';
 import { HostDetails } from '../components/ssh/HostDetails';
-import { copyHostForm, editHostForm, newHostForm, toHostPayload, type HostForm } from '../components/ssh/hostForm';
-import { HostFormModal } from '../components/ssh/HostFormModal';
+import { HostEditor } from '../components/ssh/HostEditor';
+import { copyHostForm, editHostForm, newHostForm, type HostForm } from '../components/ssh/hostForm';
 import {
   hostAddress,
   hostKey,
@@ -107,29 +107,6 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
     if (!selectedKey) return null;
     return visible.find((h) => hostKey(h) === selectedKey) ?? null;
   }, [visible, selectedKey]);
-
-  const previewForm = async (next: HostForm): Promise<string | null> => {
-    const payload = toHostPayload(next);
-    let failure: string | null = null;
-    await onRequestDiff(
-      next.original ? `保存 ${next.original.primary_alias} 的改动` : `新增主机 ${payload.aliases[0]}`,
-      async () => {
-        try {
-          return await api.upsertSSHHost({ ...payload, dry_run: true });
-        } catch (err) {
-          failure = (err as Error).message;
-          throw err;
-        }
-      },
-      async () => {
-        const res = await api.upsertSSHHost({ ...payload, dry_run: false });
-        checks.forget([...payload.aliases, ...(next.original?.aliases ?? [])]);
-        setForm(null);
-        return res;
-      },
-    );
-    return failure;
-  };
 
   const requestDelete = (h: HostEntry) => {
     const send = (dry_run: boolean) =>
@@ -625,12 +602,12 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
       </div>
 
       {form && (
-        <HostFormModal
+        <HostEditor
           ssh={ssh}
-          targets={targets}
-          initial={form}
-          onCancel={() => setForm(null)}
-          onPreview={previewForm}
+          form={form}
+          onClose={() => setForm(null)}
+          onRequestDiff={onRequestDiff}
+          onSaved={checks.forget}
         />
       )}
     </>

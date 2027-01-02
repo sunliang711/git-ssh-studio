@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Send } from 'lucide-react';
+import { Pencil, Send } from 'lucide-react';
 import { gitProfileApi } from '../../api/client';
 import type { GitProfileLayer, GitProfileState, HostEntry } from '../../types/api';
 import { SmallButton } from '../controls';
+import { findHost, hostAddress } from '../ssh/hostModel';
 import { StatusBadge } from '../StatusBadge';
 import { PrimaryButton, SecondaryButton } from '../ui/primitives';
 import { TARGET_STATUS, targetLabel } from './profileModel';
@@ -12,9 +13,11 @@ interface MachineTargetBarProps {
   state: GitProfileState;
   layer: GitProfileLayer;
   sshHosts: HostEntry[];
+  sshLoaded: boolean;
   busy: boolean;
   applying: boolean;
   onApply: () => void;
+  onEditHost: (host: HostEntry) => void;
   run: (action: () => Promise<GitProfileState>, done: string) => Promise<boolean>;
 }
 
@@ -23,9 +26,11 @@ export const MachineTargetBar: React.FC<MachineTargetBarProps> = ({
   state,
   layer,
   sshHosts,
+  sshLoaded,
   busy,
   applying,
   onApply,
+  onEditHost,
   run,
 }) => {
   const { machine, target } = layer;
@@ -37,6 +42,7 @@ export const MachineTargetBar: React.FC<MachineTargetBarProps> = ({
 
   if (target && !editing) {
     const status = TARGET_STATUS[target.status];
+    const host = target.alias ? findHost(sshHosts, target.alias) : undefined;
     const ApplyButton = target.status === 'current' ? SecondaryButton : PrimaryButton;
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -44,8 +50,24 @@ export const MachineTargetBar: React.FC<MachineTargetBarProps> = ({
           <span>
             对应{target.alias ? ` SSH 主机 ${target.alias}` : '本机'}
           </span>
+          {host && hostAddress(host) !== target.alias && (
+            <code className="font-mono text-[12px] break-all text-[var(--gs-text-3)]">{hostAddress(host)}</code>
+          )}
           <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-          <SmallButton onClick={() => setEditing(true)}>更改</SmallButton>
+          {target.alias && sshLoaded && !host && (
+            <span title="可能改过名或已删除，也可能直接写在 ~/.ssh/config 里" className="text-[12px] text-[var(--gs-warn-text)]">
+              「SSH 主机」页里找不到 {target.alias}
+            </span>
+          )}
+          {host && !host.read_only && (
+            <SmallButton onClick={() => onEditHost(host)} title="修改地址、端口、用户名和密钥">
+              <Pencil className="h-3.5 w-3.5" />
+              编辑 SSH 主机
+            </SmallButton>
+          )}
+          <SmallButton onClick={() => setEditing(true)} title="这份档案改为对应另一台电脑">
+            换一台
+          </SmallButton>
         </div>
         {!applying && (
           <ApplyButton onClick={onApply}>
