@@ -203,7 +203,7 @@ init/tools/
 schema: 1
 id: journald-limit
 title: 日志限额
-category: tuning
+category: 系统调优
 files: [journald-limit.sh]
 entry: journald-limit.sh
 requires:
@@ -212,16 +212,18 @@ requires:
 probe:
   script: probe.sh
   root: optional
-  timeout: 10s
+  timeout: 20s
 
 status:
   fields:
-    - {key: disk_bytes, label: 日志占用, type: bytes, compare: true}
+    - {key: disk_bytes, label: 日志占用, type: bytes, compare: true, root: true}
     - {key: max_use, label: 总上限, type: size, compare: true, guard: true}
     - {key: max_file_size, label: 单文件上限, type: size, guard: true}
     - {key: keep_free, label: 保留空间, type: size, guard: true}
     - {key: retention, label: 保留时间, type: duration, guard: true}
     - {key: runtime_max_use, label: 内存日志上限, type: size, guard: true}
+    - {key: managed, label: 由脚本管理, type: bool, guard: true}
+    - {key: systemd, label: 运行 systemd, type: bool}
   rules:
     - {level: warn, key: max_use, op: missing, message: 没有明确设置日志上限}
 
@@ -233,9 +235,10 @@ actions:
     root: true
     timeout: 5m
     conditions:
+      - {left: status.systemd, op: equals, value: true, message: 这台机器没有运行 systemd}
       - {left: host.container, op: equals, value: false, level: warn, message: 容器中的日志可能由宿主机管理}
     params:
-      - {name: max_use, label: 总上限, type: size, current: max_use, default: 500M, required: true}
+      - {name: max_use, label: 总上限, type: size, current: max_use, default: 500M, required: true, min: 16M}
       - {name: max_file_size, label: 单文件上限, type: size, current: max_file_size, none: none}
       - {name: keep_free, label: 保留空间, type: size, current: keep_free, none: none}
       - {name: retention, label: 保留时间, type: duration, current: retention, none: none}
@@ -247,7 +250,7 @@ actions:
         - {param: keep_free, flag: --keep-free}
         - {param: retention, flag: --max-retention}
         - {param: runtime_max_use, flag: --runtime-max-use}
-    preview: {append: [--dry-run], root: false}
+    preview: {append: [--dry-run]}
     expect:
       - {key: max_use, equals_param: max_use}
       - {key: max_file_size, equals_param: max_file_size}
@@ -258,22 +261,30 @@ actions:
     title: 恢复系统默认
     risk: change
     root: true
+    conditions:
+      - {left: status.systemd, op: equals, value: true, message: 这台机器没有运行 systemd}
+      - {left: status.managed, op: equals, value: true, message: 没有由脚本写入的限额，不需要恢复}
     steps: [[reset]]
-    preview: {append: [--dry-run], root: false}
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: managed, op: equals, value: false}
 ```
 
 ### 6.3 规则
 
 - **命令参数按数组处理。** 每个参数单独转义，不做字符串模板拼接，页面输入不能变成额外命令。
-- **参数类型固定**：文本、整数、布尔、单选、大小、时长、IP、路径。后端负责最终校验，前端校验只用于提示。
+- **参数类型固定**：文本、整数、布尔、单选、大小、时长、IP、路径。后端负责最终校验，可以用 `min`、`max` 限定范围。大小必须带单位，不支持百分比。任何参数都不能以 `-` 开头，避免被脚本当作选项。
+- **表格 `tables`** 用 `columns` 声明各列，用 `id` 声明识别一行的列。
+- **`root: true`** 用在字段或表格上，表示只有管理员权限才能读到；用在动作上，表示需要管理员权限才能执行。
 - **`current`** 表示表单的初始值取自该状态字段，读不到时才使用 `default`。脚本会重写整份配置时，必须列出全部参数，避免未显示的设置被默认值覆盖。
 - **`none`** 表示参数留空时传给脚本的值。没有声明 `none` 的参数留空时，连同选项一起省略。参数留空时，`expect` 要求对应字段不存在。
 - **判断条件固定**：`missing`、`equals`、`not_equals`、`gt`、`lt`，不引入表达式语言。
 - **按类型比较**。大小、时长和 IP 先换算再比较，例如 `1024M` 与 `1G` 相等。
-- **前置条件 `conditions`** 决定动作能否执行。比较的两侧可以是状态字段 `status.*`、公共信息 `host.*`、参数 `param.*`、表格行 `row.*` 或固定值。`level: block` 为默认值，不满足时拒绝执行；`level: warn` 只在预览中提示。读不到的值按不满足处理。
+- **前置条件 `conditions`** 决定动作能否执行。比较的两侧可以是状态字段 `status.*`、公共信息 `host.*`、参数 `param.*`、表格行 `row.*` 或固定值。`level: block` 为默认值，不满足时拒绝执行；`level: warn` 只在预览中提示。读不到的值按不满足处理。`hide: true` 表示条件不满足时不显示这个动作，用于启用和停用这类互斥的动作。
 - **`guard: true`** 表示该字段参与执行前复核。日志占用这类持续变化的数值不参与。
 - **一个动作可以有多个步骤**，按顺序执行，任一步失败即停止。
-- **表格行动作**可以把某一列的值作为参数，例如从封禁列表中解封一个 IP。
+- **表格行动作**用 `row` 指定表格，可以把某一列的值作为参数，例如从封禁列表中解封一个 IP。行的内容取自预览时的探测结果，不采用页面提交的值。
+- **结果核对 `expect`** 可以比较字段，也可以用 `has`、`lacks` 检查表格中是否有某一行。
 - **未知字段直接报错**，并在设置页显示具体文件和原因。一个工具出错不影响其他工具。
 - 文件路径必须位于工具目录内，符号链接不能指向目录之外。
 
@@ -292,7 +303,7 @@ actions:
 
 | 级别 | 含义 | 确认方式 |
 |---|---|---|
-| `read` | 不修改机器 | 直接执行 |
+| `read` | 不修改机器 | 查看预览后确认 |
 | `change` | 可重复执行或可恢复的修改 | 查看预览后确认 |
 | `danger` | 可能中断服务、删除数据或难以恢复 | 查看预览并输入主机名 |
 | `disconnect` | 可能断开 SSH | 本版本拒绝加载 |
@@ -327,7 +338,7 @@ ok_row bans sshd 203.0.113.7
 ### 7.4 探测时机
 
 - 启动时不连接任何远程主机。
-- 首次打开主机详情时探测一次，之后 5 分钟内使用缓存。
+- 打开主机详情时，没有探测过或结果超过 5 分钟的自动探测一次。用 sudo 密码读到的结果保留，直到手动刷新。
 - 多机对比默认显示缓存及探测时间，点击"全部刷新"后并发探测，最多同时 6 台。
 
 ## 8. SSH 与任务执行
@@ -354,12 +365,12 @@ ok_row bans sshd 203.0.113.7
 
 - SSH 断开或本机休眠时，远程任务继续运行。重新连接后从上次位置续读日志。
 - ops-studio 重启后，检查未完成的任务并重新接上。执行后的探测由远程包装脚本完成，因此续接和核对结果都不需要再次输入 sudo 密码。
-- 远程进程消失且没有退出码时，标记为"中断，结果未知"，并建议重新探测。
+- 远程进程消失且没有退出码时，标记为"中断，结果未知"，并建议重新探测。连续 24 小时连不上主机时也标记为中断。
 - 超过时限只提示"仍在运行"，不强制结束，避免破坏软件包安装等操作。
 
 ### 8.4 并发
 
-同一台机器同一时间只运行一个工具修改任务，按机器标识判断。标识相同的克隆机器会排队执行，不影响正确性。不同机器可以同时运行。
+同一台机器同一时间只运行一个工具修改任务，按机器标识判断。已有任务时拒绝新任务并说明原因，不排队，因为排队期间状态会变化，预览的内容可能已经不准确。标识相同的克隆机器不能同时执行。不同机器可以同时运行。
 
 ### 8.5 任务状态
 
@@ -504,7 +515,7 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 ├── page-addresses         新增，记录运行中的页面地址，供 opsctl open 使用
 ├── status/<主机>.json     新增
 ├── ssh/                   新增，复用中的 SSH 连接，闲置 1 分钟后自动关闭
-└── jobs/<任务编号>/       新增，含 job.json 和 output.log
+└── jobs/<任务编号>/       新增，含 job.json 和 output.log，日志最多保存 10 MiB
 ```
 
 本机设置继续使用同一个结构保存，新增字段加入该结构。所有写入都经过同一把锁，避免不同功能同时保存时互相覆盖。
