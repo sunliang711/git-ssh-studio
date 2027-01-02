@@ -109,7 +109,7 @@ export const IdentityRow: React.FC<IdentityRowProps> = ({
               )}
             </div>
           ))}
-          <div className="font-mono text-[12px] text-[var(--gs-text-3)]">{target.displayPath}</div>
+          <div className="font-mono text-[12px] break-all text-[var(--gs-text-3)]">{target.displayPath}</div>
         </div>
         <div className="flex items-center gap-2">
           {(pending || rulesChanged) && <StatusBadge tone="warn">未保存</StatusBadge>}
