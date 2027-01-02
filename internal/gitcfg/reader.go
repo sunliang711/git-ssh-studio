@@ -432,29 +432,7 @@ func (r *Reader) readAllowedSigners(path string) []AllowedSigner {
 	if err != nil {
 		return []AllowedSigner{}
 	}
-	list := []AllowedSigner{}
-	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		var comment string
-		if len(fields) > 3 {
-			comment = strings.Join(fields[3:], " ")
-		}
-		list = append(list, AllowedSigner{
-			Principal: fields[0],
-			KeyType:   fields[1],
-			PublicKey: fields[2],
-			Comment:   comment,
-		})
-	}
-	return list
+	return ParseAllowedSigners(string(raw))
 }
 
 func (r *Reader) readCredentialHelpers() []CredentialHelper {

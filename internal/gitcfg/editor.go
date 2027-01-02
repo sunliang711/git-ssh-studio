@@ -117,59 +117,27 @@ func (w *workset) switchSigning(req SwitchSigningRequest, extraEmails []string) 
 	if err != nil {
 		return err
 	}
-	orig := target.content
-
-	var updated string
-	switch req.Mode {
-	case "1password":
-		key := strings.TrimSpace(req.SigningKey)
-		if key == "" {
-			return errors.New("1Password 模式需要提供 SSH 公钥 (signingkey)")
-		}
-		prog := strings.TrimSpace(req.SSHProgram)
-		if prog == "" {
-			prog = e.Paths.OnePasswordSignBin
-		}
-		updated = upsertIniKey(orig, "commit", "gpgsign", "true")
-		updated = upsertIniKey(updated, "gpg", "format", "ssh")
-		updated = upsertIniKey(updated, "user", "signingkey", key)
-		updated = upsertIniKey(updated, `gpg "ssh"`, "program", prog)
-	case "local":
-		key := strings.TrimSpace(req.SigningKey)
-		if key == "" {
-			key = "~/.ssh/id_ed25519"
-		}
-		updated = upsertIniKey(orig, "commit", "gpgsign", "true")
-		updated = upsertIniKey(updated, "gpg", "format", "ssh")
-		updated = upsertIniKey(updated, "user", "signingkey", key)
-		updated = commentOrDeleteIniKey(updated, `gpg "ssh"`, "program", true)
-	case "gpg":
-		updated = upsertIniKey(orig, "commit", "gpgsign", "true")
-		updated = deleteIniKeyPruningEmpty(updated, "gpg", "format")
-		if key := strings.TrimSpace(req.SigningKey); key != "" {
-			updated = upsertIniKey(updated, "user", "signingkey", key)
-		}
-		if prog := strings.TrimSpace(req.GPGProgram); prog != "" {
-			updated = upsertIniKey(updated, "gpg", "program", prog)
-		}
-	case "disabled":
-		updated = upsertIniKey(orig, "commit", "gpgsign", "false")
-	default:
-		return fmt.Errorf("不支持的签名模式: %q", req.Mode)
+	switch {
+	case req.Mode == "1password" && strings.TrimSpace(req.SigningKey) == "":
+		return errors.New("1Password 模式需要提供 SSH 公钥 (signingkey)")
+	case req.Mode == "local" && strings.TrimSpace(req.SigningKey) == "":
+		req.SigningKey = "~/.ssh/id_ed25519"
 	}
-
-	if req.TagGpgSign != nil {
-		tagVal := "false"
-		if *req.TagGpgSign {
-			tagVal = "true"
-		}
-		updated = upsertIniKey(updated, "tag", "gpgsign", tagVal)
+	updated := target.content
+	if req.Mode == "local" {
+		// Keep the previous 1Password program as a comment, so that switching back is easy.
+		updated = commentOrDeleteIniKey(updated, `gpg "ssh"`, "program", true)
+	}
+	ops, err := SigningOps(req, e.Paths.OnePasswordSignBin)
+	if err != nil {
+		return err
+	}
+	if updated, err = ApplyOps(updated, ops); err != nil {
+		return err
 	}
 
 	allowedFile := strings.TrimSpace(req.AllowedSignersFile)
-	if allowedFile != "" {
-		updated = upsertIniKey(updated, `gpg "ssh"`, "allowedSignersFile", allowedFile)
-	} else {
+	if allowedFile == "" {
 		ov, _ := e.Reader.Overview()
 		if ov != nil && ov.Signing.AllowedSignersFile != "" {
 			allowedFile = ov.Signing.AllowedSignersFile
@@ -324,30 +292,15 @@ func (w *workset) updateAllowedSigners(req AllowedSignersRequest) error {
 			target = e.Paths.GitAllowedSigners
 		}
 	}
-	var sb strings.Builder
-	for _, entry := range req.Entries {
-		p := strings.TrimSpace(entry.Principal)
-		kt := strings.TrimSpace(entry.KeyType)
-		pk := strings.TrimSpace(entry.PublicKey)
-		if p == "" || kt == "" || pk == "" {
-			return errors.New("allowed_signers 每条记录都必须包含邮箱、密钥类型与公钥")
-		}
-		sb.WriteString(p)
-		sb.WriteByte(' ')
-		sb.WriteString(kt)
-		sb.WriteByte(' ')
-		sb.WriteString(pk)
-		if c := strings.TrimSpace(entry.Comment); c != "" {
-			sb.WriteByte(' ')
-			sb.WriteString(c)
-		}
-		sb.WriteByte('\n')
+	content, err := RenderAllowedSigners(req.Entries)
+	if err != nil {
+		return err
 	}
 	signers, err := w.open(target, 0o644, false)
 	if err != nil {
 		return err
 	}
-	signers.content = sb.String()
+	signers.content = content
 	return nil
 }
 
