@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../api/client';
-import type { KnownHostConflict, KnownHostScanResult, SSHProbeResult } from '../../types/api';
+import type { KnownHostConflict, KnownHostScanResult, SSHProbeResult, TrustKnownHostResult } from '../../types/api';
 import { useSessionState } from '../useSessionState';
 
 const PARALLEL_PROBES = 6;
@@ -117,6 +117,18 @@ export function useHostChecks(onNotify: (tone: 'ok' | 'error', text: string) => 
     }
   };
 
+  const markTrusted = (res: TrustKnownHostResult) => {
+    setConflicts((prev) =>
+      prev.filter(
+        (c) =>
+          !c.aliases.includes(res.alias) &&
+          !(c.target === res.target && c.known_host_file === res.known_host_file),
+      ),
+    );
+    onNotify('ok', res.replaced ? `已替换 ${res.alias} 的指纹，正在重新测试…` : `已写入 ${res.alias} 的指纹，正在重新测试…`);
+    void probe([res.alias]);
+  };
+
   return {
     probes,
     probing,
@@ -130,12 +142,16 @@ export function useHostChecks(onNotify: (tone: 'ok' | 'error', text: string) => 
     cleaning,
     clean,
     cleanManually,
+    markTrusted,
   };
 }
 
 export type HostChecks = ReturnType<typeof useHostChecks>;
 
+export type ProbeKind = 'ok' | 'unreachable' | 'host_key_unknown' | 'host_key_changed' | 'auth';
+
 export interface ProbeStatus {
+  kind: ProbeKind;
   tone: 'ok' | 'warn' | 'error';
   label: string;
   /** 没通过时该怎么办。 */
@@ -144,16 +160,46 @@ export interface ProbeStatus {
 
 const UNREACHABLE = /refused|timed out|timeout|no route|could not resolve|unreachable|connection closed/i;
 
+export function probeKind(res: SSHProbeResult): ProbeKind {
+  if (res.ssh_auth_ok) return 'ok';
+  if (res.known_host_conflict) return 'host_key_changed';
+  if (!res.tcp_reachable || UNREACHABLE.test(res.message)) return 'unreachable';
+  if (!res.known_host_ok) return 'host_key_unknown';
+  return 'auth';
+}
+
 export function probeStatus(res: SSHProbeResult): ProbeStatus {
-  if (res.ssh_auth_ok) return { tone: 'ok', label: '可以登录', hint: '' };
-  if (res.known_host_conflict) {
-    return { tone: 'warn', label: '指纹对不上', hint: '对方的指纹和以前记录的不一样，处理办法见页面上方的提示。' };
+  const kind = probeKind(res);
+  switch (kind) {
+    case 'ok':
+      return { kind, tone: 'ok', label: '可以登录', hint: '' };
+    case 'host_key_changed':
+      return {
+        kind,
+        tone: 'warn',
+        label: '指纹对不上',
+        hint: '对方的指纹和以前记录的不一样，点「核对指纹」或查看上方提示。',
+      };
+    case 'unreachable':
+      return {
+        kind,
+        tone: 'error',
+        label: '连不上',
+        hint: '网络不通：检查机器是否开着、地址和端口对不对，或者是否要先连 VPN。',
+      };
+    case 'host_key_unknown':
+      return {
+        kind,
+        tone: 'warn',
+        label: '没确认过指纹',
+        hint: '还没确认过这台的指纹：点「确认指纹」核对并写入，或在终端里 ssh 一次后再测试。',
+      };
+    case 'auth':
+      return {
+        kind,
+        tone: 'warn',
+        label: '登录失败',
+        hint: '机器能连上，但没接受你的登录：检查用户名，以及公钥有没有放到对方机器上。',
+      };
   }
-  if (!res.tcp_reachable || UNREACHABLE.test(res.message)) {
-    return { tone: 'error', label: '连不上', hint: '网络不通：检查机器是否开着、地址和端口对不对，或者是否要先连 VPN。' };
-  }
-  if (!res.known_host_ok) {
-    return { tone: 'warn', label: '没确认过指纹', hint: '还没连过这台：在终端里 ssh 一次，输入 yes 确认指纹，再来测试。' };
-  }
-  return { tone: 'warn', label: '登录失败', hint: '机器能连上，但没接受你的登录：检查用户名，以及公钥有没有放到对方机器上。' };
 }

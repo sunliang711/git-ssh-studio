@@ -414,6 +414,31 @@ POST /api/ssh/known-hosts/scan: object
 POST /api/ssh/known-hosts/clean: object
   output: string
 
+POST /api/ssh/known-hosts/inspect/{alias}: object
+  alias: string
+  bits?: number
+  display_file: string
+  existing_fingerprint?: string
+  existing_key_type?: string
+  existing_line?: number
+  existing_match: bool
+  fingerprint: string
+  has_existing: bool
+  host: string
+  key_type: string
+  known_host_file: string
+  port: string
+  public_key: string
+  target: string
+
+POST /api/ssh/known-hosts/trust: object
+  alias: string
+  display_file: string
+  fingerprint: string
+  known_host_file: string
+  replaced: bool
+  target: string
+
 GET /api/hosts: object
   hosts: []object
     alias: string

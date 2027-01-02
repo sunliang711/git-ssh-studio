@@ -27,12 +27,22 @@ import (
 
 // fakeSSH stands in for ssh and scp: it describes a host nobody listens on, and accepts every command.
 const fakeSSH = `#!/bin/sh
+ukhf=""
+accept_new=""
 for arg in "$@"; do
   if [ "$arg" = -G ]; then
     printf 'hostname 127.0.0.1\nuser demo\nport 1\n'
     exit 0
   fi
+  case "$arg" in
+    StrictHostKeyChecking=accept-new) accept_new=1 ;;
+    UserKnownHostsFile=*) ukhf="${arg#UserKnownHostsFile=}" ;;
+  esac
 done
+if [ -n "$accept_new" ] && [ -n "$ukhf" ]; then
+  printf '[127.0.0.1]:1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f\n' > "$ukhf"
+  exit 255
+fi
 echo code
 `
 
@@ -230,6 +240,9 @@ func TestAPIContract(t *testing.T) {
 	c.call("POST", "/api/ssh/known-hosts/clean", `{"host":"old.test"}`, new(struct {
 		Output string `json:"output"`
 	}))
+	insp := new(sshcfg.HostKeyInspectResult)
+	c.call("POST", "/api/ssh/known-hosts/inspect/box", "", insp)
+	c.call("POST", "/api/ssh/known-hosts/trust", fmt.Sprintf(`{"alias":"box","expected_fingerprint":%q}`, insp.Fingerprint), new(sshcfg.TrustKnownHostResult))
 
 	c.call("GET", "/api/backups", "", new(struct {
 		Backups []safefs.BackupRecord `json:"backups"`

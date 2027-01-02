@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Pencil, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Fingerprint, Pencil, RefreshCw } from 'lucide-react';
 import type { HostStatus, Tool, ToolCatalog } from '../../types/remote';
 import { formatTime } from '../formatTime';
 import { HeaderActions } from '../HeaderActions';
+import { FingerprintTrustModal } from '../ssh/FingerprintTrustModal';
 import { StatusBadge } from '../StatusBadge';
-import { Card, PrimaryButton, SurfaceButton } from '../ui/primitives';
+import { Card, PrimaryButton, SecondaryButton, SurfaceButton } from '../ui/primitives';
 import { ActionPanel, type ActionTarget } from './ActionPanel';
 import { formatBytes, formatSeconds, hostState, privilegeLabel } from './format';
 import { Notice, PasswordForm } from './parts';
@@ -61,6 +62,7 @@ export const HostDetail: React.FC<{
   onEditSsh: (alias: string) => void;
 }> = ({ host, catalog, remote, onBack, onEditSsh }) => {
   const [target, setTarget] = useState<ActionTarget | null>(null);
+  const [trustOpen, setTrustOpen] = useState(false);
   const probing = remote.probing.has(host.alias);
   const busy = remote.activeJobs.some((j) => j.host === host.alias);
   const state = hostState(host);
@@ -109,11 +111,19 @@ export const HostDetail: React.FC<{
           )}
         </div>
         {host.failure && (
-          <div className="mt-3">
+          <div className="mt-3 space-y-2">
             <Notice tone="error">
               {host.failure.message}
               {host.host && '。下面是上次读到的内容'}
             </Notice>
+            {(host.failure.kind === 'host_key_unknown' || host.failure.kind === 'host_key_changed') && (
+              <div>
+                <SecondaryButton onClick={() => setTrustOpen(true)}>
+                  <Fingerprint className="h-3.5 w-3.5" />
+                  {host.failure.kind === 'host_key_changed' ? '核对并替换指纹' : '核对并确认指纹'}
+                </SecondaryButton>
+              </div>
+            )}
           </div>
         )}
         {!host.host && !host.failure && (
@@ -171,6 +181,17 @@ export const HostDetail: React.FC<{
           onStarted={() => void remote.reloadJobs().catch(() => undefined)}
           onFinished={reloadAfterJob}
           onClose={() => setTarget(null)}
+        />
+      )}
+
+      {trustOpen && (
+        <FingerprintTrustModal
+          alias={host.alias}
+          onClose={() => setTrustOpen(false)}
+          onTrusted={() => {
+            setTrustOpen(false);
+            void remote.probe(host.alias);
+          }}
         />
       )}
     </>

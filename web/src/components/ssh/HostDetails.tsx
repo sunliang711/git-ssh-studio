@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import type { HostEntry, SSHProbeResult, SSHResolveResult } from '../../types/api';
 import { SmallButton } from '../controls';
 import { isConcrete, type WritableTarget } from './hostModel';
-import { probeStatus } from './useHostChecks';
+import { probeKind, probeStatus } from './useHostChecks';
 
 interface HostDetailsProps {
   host: HostEntry;
@@ -13,6 +13,7 @@ interface HostDetailsProps {
   onCopy: () => void;
   onMove: () => void;
   onDelete: () => void;
+  onTrustFingerprint?: (alias: string) => void;
 }
 
 const Facts: React.FC<{ title: string; rows: [string, string][] }> = ({ title, rows }) => (
@@ -30,7 +31,15 @@ const Facts: React.FC<{ title: string; rows: [string, string][] }> = ({ title, r
 );
 
 /** 一台主机展开后的内容：实际生效的参数、文件里写的内容，以及不常用的操作。 */
-export const HostDetails: React.FC<HostDetailsProps> = ({ host, probe, moveTo, onCopy, onMove, onDelete }) => {
+export const HostDetails: React.FC<HostDetailsProps> = ({
+  host,
+  probe,
+  moveTo,
+  onCopy,
+  onMove,
+  onDelete,
+  onTrustFingerprint,
+}) => {
   const [resolved, setResolved] = useState<SSHResolveResult | null>(null);
   const [error, setError] = useState('');
   const concrete = isConcrete(host);
@@ -51,11 +60,19 @@ export const HostDetails: React.FC<HostDetailsProps> = ({ host, probe, moveTo, o
     <div className="space-y-4 border-t border-slate-800/70 bg-slate-950/40 px-4 py-4">
       {host.note && <p className="text-xs whitespace-pre-line text-slate-300">{host.note}</p>}
       {probe && !probe.ssh_auth_ok && (
-        <div className="space-y-1 text-xs">
+        <div className="space-y-2 text-xs">
           <p className="text-slate-200">{probeStatus(probe).hint}</p>
           <p className="font-mono text-[11px] break-words text-slate-500">
             {probe.resolved_to} · {probe.message}
           </p>
+          {onTrustFingerprint &&
+            (probeKind(probe) === 'host_key_unknown' || probeKind(probe) === 'host_key_changed') && (
+              <div>
+                <SmallButton onClick={() => onTrustFingerprint(host.primary_alias)}>
+                  {probeKind(probe) === 'host_key_changed' ? '核对指纹' : '确认指纹'}
+                </SmallButton>
+              </div>
+            )}
         </div>
       )}
       <div className="grid gap-5 @2xl:grid-cols-2">

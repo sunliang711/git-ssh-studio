@@ -94,7 +94,12 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	txt := strings.TrimSpace(string(out))
 
 	// Check known_hosts separately using ssh-keygen -F.
-	res.KnownHostOK = r.HasKnownHost(hostKeyTarget, port)
+	targetKH, khErr := r.resolveTargetKnownHostsFile(resolved)
+	if khErr == nil {
+		res.KnownHostOK = r.HasKnownHostInFile(hostKeyTarget, port, targetKH)
+	} else {
+		res.KnownHostOK = r.HasKnownHost(hostKeyTarget, port)
+	}
 
 	if sshErr == nil {
 		res.SSHAuthOK = true
@@ -346,7 +351,15 @@ func (r *Reader) ScanKnownHostConflicts() (*KnownHostScanResult, error) {
 
 // HasKnownHost checks whether host (or [host]:port) exists in ~/.ssh/known_hosts.
 func (r *Reader) HasKnownHost(host, port string) bool {
+	return r.HasKnownHostInFile(host, port, "")
+}
+
+// HasKnownHostInFile checks whether host (or [host]:port) exists in the specified known_hosts file (or ~/.ssh/known_hosts when empty).
+func (r *Reader) HasKnownHostInFile(host, port, file string) bool {
 	kh := filepath.Join(r.Paths.SSHDir, "known_hosts")
+	if strings.TrimSpace(file) != "" {
+		kh = file
+	}
 	target := formatKnownHostTarget(host, port)
 	cmd := exec.Command("ssh-keygen", "-f", kh, "-F", target)
 	out, err := cmd.Output()
@@ -373,39 +386,14 @@ func (e *Editor) CleanKnownHostInFile(host, port, file string) (string, error) {
 	if strings.HasPrefix(port, "-") || strings.ContainsAny(port, " \t\r\n") {
 		return "", fmt.Errorf("无效的 known_hosts 端口: %q", port)
 	}
-	kh, err := e.resolveKnownHostsPath(file)
+	kh, err := resolveKnownHostsPathForPaths(e.Paths, file)
 	if err != nil {
 		return "", err
 	}
 	target := formatKnownHostTarget(host, port)
 	knownHostsCleanMu.Lock()
 	defer knownHostsCleanMu.Unlock()
-	cmd := exec.Command("ssh-keygen", "-f", kh, "-R", target)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("清理 known_hosts 失败: %s", strings.TrimSpace(string(out)))
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-func (e *Editor) resolveKnownHostsPath(file string) (string, error) {
-	defaultKH := filepath.Join(e.Paths.SSHDir, "known_hosts")
-	file = strings.TrimSpace(file)
-	if file == "" {
-		return defaultKH, nil
-	}
-	expanded := filepath.Clean(e.Paths.ExpandHome(file))
-	if !filepath.IsAbs(expanded) {
-		expanded = filepath.Join(e.Paths.SSHDir, expanded)
-	}
-	base := filepath.Base(expanded)
-	if !strings.HasPrefix(base, "known_hosts") {
-		return "", fmt.Errorf("仅允许清理 known_hosts* 文件: %q", file)
-	}
-	if !isPathWithinBase(e.Paths.HomeDir, expanded) {
-		return "", fmt.Errorf("known_hosts 文件路径越界: %q", file)
-	}
-	return expanded, nil
+	return removeKnownHostEntry(kh, target)
 }
 
 func isPathWithinBase(baseDir, targetPath string) bool {

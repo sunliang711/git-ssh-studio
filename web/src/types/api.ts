@@ -320,6 +320,33 @@ export interface KnownHostScanResult {
   duration_ms: number;
 }
 
+export interface HostKeyInspectResult {
+  alias: string;
+  target: string;
+  host: string;
+  port: string;
+  known_host_file: string;
+  display_file: string;
+  key_type: string;
+  bits?: number;
+  fingerprint: string;
+  public_key: string;
+  has_existing: boolean;
+  existing_match: boolean;
+  existing_line?: number;
+  existing_key_type?: string;
+  existing_fingerprint?: string;
+}
+
+export interface TrustKnownHostResult {
+  alias: string;
+  target: string;
+  known_host_file: string;
+  display_file: string;
+  fingerprint: string;
+  replaced: boolean;
+}
+
 export interface TunnelInfo {
   name: string;
   /** stopped 是用户自己停的，stale 是断开了。 */

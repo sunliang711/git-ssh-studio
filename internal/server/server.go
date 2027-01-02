@@ -135,6 +135,8 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 	handle("POST /api/ssh/migrate-legacy-local", a.handleSSHMigrateLegacyLocal)
 	handle("POST /api/ssh/known-hosts/scan", a.handleSSHScanKnownHosts)
 	handle("POST /api/ssh/known-hosts/clean", a.handleSSHCleanKnownHost)
+	handle("POST /api/ssh/known-hosts/inspect/{alias}", a.handleSSHInspectHostKey)
+	handle("POST /api/ssh/known-hosts/trust", a.handleSSHTrustKnownHost)
 
 	// State of remote computers
 	handle("GET /api/hosts", a.handleHosts)

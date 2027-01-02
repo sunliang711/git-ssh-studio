@@ -14,6 +14,8 @@ import type {
   GitProfileSettingsPayload,
   GitProfileState,
   GitSimulateResult,
+  HostKeyInspectResult,
+  KnownHostScanResult,
   ROSOneTimeDropStatus,
   ROSPortMappingConfig,
   ROSPortMappingResult,
@@ -28,7 +30,7 @@ import type {
   SSHOverview,
   SSHProbeResult,
   SSHResolveResult,
-  KnownHostScanResult,
+  TrustKnownHostResult,
   TunnelInfo,
   TunnelPayload,
 } from '../types/api';
@@ -177,6 +179,19 @@ export const api = {
     request<{ output: string }>('/api/ssh/known-hosts/clean', {
       method: 'POST',
       body: JSON.stringify({ host, port, ...(file ? { file } : {}) }),
+    }),
+  inspectHostKey: (alias: string) =>
+    request<HostKeyInspectResult>(`/api/ssh/known-hosts/inspect/${encodeURIComponent(alias)}`, {
+      method: 'POST',
+    }),
+  trustKnownHost: (alias: string, expectedFingerprint: string, replace = false) =>
+    request<TrustKnownHostResult>('/api/ssh/known-hosts/trust', {
+      method: 'POST',
+      body: JSON.stringify({
+        alias,
+        expected_fingerprint: expectedFingerprint,
+        ...(replace ? { replace: true } : {}),
+      }),
     }),
 
   listTunnels: () => request<{ tunnels: TunnelInfo[] }>('/api/tunnels'),

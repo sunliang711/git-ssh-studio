@@ -20,6 +20,7 @@ import { copyText } from '../components/copyText';
 import { HeaderActions } from '../components/HeaderActions';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { FingerprintPanel } from '../components/ssh/FingerprintPanel';
+import { FingerprintTrustModal } from '../components/ssh/FingerprintTrustModal';
 import { HostDetails } from '../components/ssh/HostDetails';
 import { HostEditor } from '../components/ssh/HostEditor';
 import { copyHostForm, editHostForm, newHostForm, type HostForm } from '../components/ssh/hostForm';
@@ -37,7 +38,7 @@ import {
 } from '../components/ssh/hostModel';
 import { ManualFingerprintClean } from '../components/ssh/ManualFingerprintClean';
 import { OrphanNotice } from '../components/ssh/OrphanNotice';
-import { probeStatus, useHostChecks } from '../components/ssh/useHostChecks';
+import { probeKind, probeStatus, useHostChecks } from '../components/ssh/useHostChecks';
 import {
   Card,
   CopyField,
@@ -86,6 +87,7 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [showCleanModal, setShowCleanModal] = useState(false);
+  const [trustAlias, setTrustAlias] = useState<string | null>(null);
   const [form, setForm] = useState<HostForm | null>(null);
   const checks = useHostChecks(onNotify);
 
@@ -235,7 +237,11 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
           </div>
 
           <div className="mt-3">
-            <FingerprintPanel checks={checks} showPath={(path) => layerPath(ssh, path)} />
+            <FingerprintPanel
+              checks={checks}
+              showPath={(path) => layerPath(ssh, path)}
+              onInspectConflict={(alias) => setTrustAlias(alias)}
+            />
           </div>
 
           {visible.length === 0 ? (
@@ -350,6 +356,16 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                           className="flex shrink-0 items-center justify-end gap-1"
                           onClick={(e) => e.stopPropagation()}
                         >
+                          {testableHost &&
+                            (status?.kind === 'host_key_unknown' || status?.kind === 'host_key_changed') && (
+                              <SecondaryButton
+                                disabled={probing}
+                                onClick={() => setTrustAlias(h.primary_alias)}
+                                className="h-7! px-3! text-[12px]!"
+                              >
+                                {status.kind === 'host_key_changed' ? '核对指纹' : '确认指纹'}
+                              </SecondaryButton>
+                            )}
                           {testableHost && (
                             <SecondaryButton
                               disabled={probing}
@@ -561,13 +577,29 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                   )}
                 </div>
                 {isTestable(selectedHost) && (
-                  <PrimaryButton
-                    disabled={checks.probing.has(selectedHost.primary_alias)}
-                    onClick={() => void checks.probe([selectedHost.primary_alias])}
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    测试登录
-                  </PrimaryButton>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(() => {
+                      const p = checks.probes[selectedHost.primary_alias];
+                      const kind = p ? probeKind(p) : undefined;
+                      if (kind !== 'host_key_unknown' && kind !== 'host_key_changed') return null;
+                      return (
+                        <SecondaryButton
+                          disabled={checks.probing.has(selectedHost.primary_alias)}
+                          onClick={() => setTrustAlias(selectedHost.primary_alias)}
+                        >
+                          <Fingerprint className="h-3.5 w-3.5" />
+                          {kind === 'host_key_changed' ? '核对指纹' : '确认指纹'}
+                        </SecondaryButton>
+                      );
+                    })()}
+                    <PrimaryButton
+                      disabled={checks.probing.has(selectedHost.primary_alias)}
+                      onClick={() => void checks.probe([selectedHost.primary_alias])}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      测试登录
+                    </PrimaryButton>
+                  </div>
                 )}
               </div>
             </Card>
@@ -581,6 +613,7 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                   onCopy={() => setForm(copyHostForm(selectedHost, ssh.default_local_file))}
                   onMove={() => requestMove(selectedHost)}
                   onDelete={() => requestDelete(selectedHost)}
+                  onTrustFingerprint={(alias) => setTrustAlias(alias)}
                 />
               </Card>
             </div>
@@ -636,6 +669,17 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
           onClose={() => setForm(null)}
           onRequestDiff={onRequestDiff}
           onSaved={checks.forget}
+        />
+      )}
+
+      {trustAlias && (
+        <FingerprintTrustModal
+          alias={trustAlias}
+          onClose={() => setTrustAlias(null)}
+          onTrusted={(res) => {
+            setTrustAlias(null);
+            checks.markTrusted(res);
+          }}
         />
       )}
     </>

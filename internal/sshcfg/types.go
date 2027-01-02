@@ -121,6 +121,43 @@ type KnownHostScanResult struct {
 	DurationMs         int64               `json:"duration_ms"`
 }
 
+// HostKeyInspectResult describes a remote SSH host key and fingerprint retrieved for confirmation.
+type HostKeyInspectResult struct {
+	Alias               string `json:"alias"`
+	Target              string `json:"target"`
+	Host                string `json:"host"`
+	Port                string `json:"port"`
+	KnownHostFile       string `json:"known_host_file"`
+	DisplayFile         string `json:"display_file"`
+	KeyType             string `json:"key_type"`
+	Bits                int    `json:"bits,omitempty"`
+	Fingerprint         string `json:"fingerprint"`
+	PublicKey           string `json:"public_key"`
+	HasExisting         bool   `json:"has_existing"`
+	ExistingMatch       bool   `json:"existing_match"`
+	ExistingLine        int    `json:"existing_line,omitempty"`
+	ExistingKeyType     string `json:"existing_key_type,omitempty"`
+	ExistingFingerprint string `json:"existing_fingerprint,omitempty"`
+}
+
+// TrustKnownHostRequest confirms trusting an inspected host key into known_hosts.
+type TrustKnownHostRequest struct {
+	Alias               string `json:"alias"`
+	ExpectedFingerprint string `json:"expected_fingerprint"`
+	Replace             bool   `json:"replace,omitempty"`
+}
+
+// TrustKnownHostResult reports the result of writing a confirmed host key to known_hosts.
+type TrustKnownHostResult struct {
+	Alias         string `json:"alias"`
+	Target        string `json:"target"`
+	KnownHostFile string `json:"known_host_file"`
+	DisplayFile   string `json:"display_file"`
+	Fingerprint   string `json:"fingerprint"`
+	Replaced      bool   `json:"replaced"`
+}
+
+
 // EditResult contains diff preview or applied backup metadata.
 type EditResult struct {
 	DryRun   bool                `json:"dry_run"`

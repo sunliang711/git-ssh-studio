@@ -3,11 +3,12 @@ import { X } from 'lucide-react';
 import { SmallButton } from '../controls';
 import { conflictKey, type HostChecks } from './useHostChecks';
 
-/** 主机指纹检查结果：列出对不上的记录，确认后删除旧指纹。 */
-export const FingerprintPanel: React.FC<{ checks: HostChecks; showPath: (path: string) => string }> = ({
-  checks,
-  showPath,
-}) => {
+/** 主机指纹检查结果：列出对不上的记录，确认后删除旧指纹或直接核对替换。 */
+export const FingerprintPanel: React.FC<{
+  checks: HostChecks;
+  showPath: (path: string) => string;
+  onInspectConflict?: (alias: string) => void;
+}> = ({ checks, showPath, onInspectConflict }) => {
   const { conflicts, scan, cleaning } = checks;
   const [confirmAll, setConfirmAll] = useState(false);
 
@@ -76,9 +77,16 @@ export const FingerprintPanel: React.FC<{ checks: HostChecks; showPath: (path: s
                 {c.line ? ` 第 ${c.line} 行` : ''}
               </div>
             </div>
-            <SmallButton className="shrink-0" disabled={cleaning} onClick={() => void checks.clean([c])}>
-              删除旧指纹
-            </SmallButton>
+            <div className="flex shrink-0 items-center gap-2">
+              {c.aliases.length > 0 && onInspectConflict && (
+                <SmallButton disabled={cleaning} onClick={() => onInspectConflict(c.aliases[0])}>
+                  核对并替换
+                </SmallButton>
+              )}
+              <SmallButton disabled={cleaning} onClick={() => void checks.clean([c])}>
+                删除旧指纹
+              </SmallButton>
+            </div>
           </li>
         ))}
       </ul>

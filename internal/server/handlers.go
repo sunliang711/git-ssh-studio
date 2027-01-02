@@ -245,6 +245,30 @@ func (a *App) handleSSHCleanKnownHost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"output": out})
 }
 
+func (a *App) handleSSHInspectHostKey(w http.ResponseWriter, r *http.Request) {
+	alias := r.PathValue("alias")
+	res, err := a.SSHReader.InspectHostKey(alias)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleSSHTrustKnownHost(w http.ResponseWriter, r *http.Request) {
+	var req sshcfg.TrustKnownHostRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := a.SSHEditor.TrustKnownHost(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (a *App) handleTunnelList(w http.ResponseWriter, r *http.Request) {
 	list, err := a.Tunnel.List()
 	if err != nil {
