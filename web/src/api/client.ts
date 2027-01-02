@@ -7,7 +7,14 @@ import type {
   FSPickDirResult,
   GitBatchPayload,
   GitConfigFileSnapshot,
+  GitConfigOp,
   GitOverview,
+  GitProfileApplyPayload,
+  GitProfileApplyResult,
+  GitProfileChoice,
+  GitProfileExport,
+  GitProfileImportPreview,
+  GitProfileState,
   GitSimulateResult,
   ROSOneTimeDropStatus,
   ROSPortMappingConfig,
@@ -39,6 +46,45 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
+
+const post = <T>(url: string, payload: unknown) =>
+  request<T>(url, { method: 'POST', body: JSON.stringify(payload) });
+
+const machineQuery = (machine: string) => `?machine=${encodeURIComponent(machine)}`;
+
+/** Git 档案接口；修改类接口都返回最新的整页状态。 */
+export const gitProfileApi = {
+  getState: () => request<GitProfileState>('/api/git/profiles'),
+  setWorkDir: (payload: { work_dir: string; migrate_existing?: boolean }) =>
+    post<GitProfileState>('/api/git/profiles/work-dir', payload),
+  saveLayer: (payload: { machine: string; revision: string; ops?: GitConfigOp[]; content?: string }) =>
+    post<GitProfileState>('/api/git/profiles/layer', payload),
+  saveFile: (payload: { machine: string; revision: string; name: string; content?: string; remove?: boolean }) =>
+    post<GitProfileState>('/api/git/profiles/file', payload),
+  move: (payload: {
+    from: string;
+    from_revision: string;
+    to: string;
+    to_revision: string;
+    section: string;
+    subsection?: string;
+    key: string;
+  }) => post<GitProfileState>('/api/git/profiles/move', payload),
+  createMachine: (payload: { name: string; copy_from?: string }) =>
+    post<GitProfileState>('/api/git/profiles/machines', payload),
+  renameMachine: (payload: { name: string; new_name: string }) =>
+    post<GitProfileState>('/api/git/profiles/machines/rename', payload),
+  deleteMachine: (name: string) =>
+    request<GitProfileState>(`/api/git/profiles/machines/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  previewImport: (machine: string) =>
+    request<GitProfileImportPreview>(`/api/git/profiles/import${machineQuery(machine)}`),
+  importLocal: (payload: { machine: string; choices: Record<string, GitProfileChoice> }) =>
+    post<GitProfileState>('/api/git/profiles/import', payload),
+  exportProfile: (machine: string) =>
+    request<GitProfileExport>(`/api/git/profiles/export${machineQuery(machine)}`),
+  apply: (payload: GitProfileApplyPayload) =>
+    post<GitProfileApplyResult>('/api/git/profiles/apply', payload),
+};
 
 export const api = {
   getDoctor: () => request<DoctorResponse>('/api/doctor'),

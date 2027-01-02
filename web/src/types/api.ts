@@ -675,3 +675,86 @@ export interface ROSSSHPushResult {
   output: string;
   error?: string;
 }
+
+/** Git 档案里随设置一起带走的文本文件。 */
+export interface GitProfileFile {
+  name: string;
+  content: string;
+  used_by: string[];
+}
+
+/** 一层 Git 设置：machine 为空是公共层，否则是某台机器自己的。 */
+export interface GitProfileLayer {
+  machine: string;
+  display_path: string;
+  content: string;
+  revision: string;
+  entries: GitConfigEntry[];
+  files: GitProfileFile[];
+  problem?: string;
+}
+
+export interface GitProfileState {
+  work_dir: string;
+  configured_work_dir?: string;
+  display_work_dir: string;
+  default_work_dir: string;
+  is_custom_work_dir: boolean;
+  common: GitProfileLayer;
+  machines: GitProfileLayer[];
+  suggested_name: string;
+  sync_conflicts: string[];
+  local: { installed: boolean; machine: string; up_to_date: boolean; linked: boolean };
+}
+
+export type GitProfileChoice = 'common' | 'machine' | 'skip';
+
+export interface GitProfileImportItem {
+  id: string;
+  section: string;
+  subsection?: string;
+  key: string;
+  values: string[];
+  files: string[];
+  suggested: GitProfileChoice;
+  reason?: string;
+  blocked?: string;
+}
+
+export interface GitProfileImportPreview {
+  items: GitProfileImportItem[];
+  warnings: string[];
+}
+
+export interface GitProfileOverlap {
+  id: string;
+  kind: 'same' | 'different' | 'stack' | 'identity';
+  target_values: string[];
+  profile_values: string[] | null;
+  masks_identity?: boolean;
+}
+
+export interface GitProfileApplyPayload {
+  machine: string;
+  /** 空字符串表示本机。 */
+  alias: string;
+  remove_keys: string[];
+  plan_id?: string;
+  dry_run: boolean;
+}
+
+export interface GitProfileApplyResult extends EditPreviewResponse {
+  plan_id: string;
+  overlaps: GitProfileOverlap[];
+  warnings: string[];
+  os: string;
+  git_version: string;
+}
+
+export interface GitProfileExport {
+  filename: string;
+  config: string;
+  files: { name: string; content: string }[];
+  /** zip 内容的 base64。 */
+  zip: string;
+}

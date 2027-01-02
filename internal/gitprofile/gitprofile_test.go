@@ -139,7 +139,7 @@ func TestImportSplitsLayersCarriesFilesAndRefusesSecrets(t *testing.T) {
 		got[it.ID] = it
 	}
 	for id, want := range map[string]string{
-		"alias.tree": choiceCommon, "push.default": choiceCommon, "core.excludesfile": choiceCommon,
+		"user.name": choiceCommon, "alias.tree": choiceCommon, "push.default": choiceCommon, "core.excludesfile": choiceCommon,
 		"user.email": choiceMachine, "includeif.gitdir:~/work/.path": choiceMachine, "http.proxy": choiceSkip,
 	} {
 		if got[id].Suggested != want {

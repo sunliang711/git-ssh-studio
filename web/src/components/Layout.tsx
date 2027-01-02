@@ -10,6 +10,7 @@ import {
   Layers,
   LayoutGrid,
   Menu,
+  MonitorSmartphone,
   PanelLeft,
   Router,
   Search,
@@ -37,7 +38,7 @@ function getInitialTheme(): Theme {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
-export type NavTab = 'doctor' | 'git' | 'git_new' | 'ssh' | 'tunnels' | 'ros' | 'history';
+export type NavTab = 'doctor' | 'git' | 'git_new' | 'git_profiles' | 'ssh' | 'tunnels' | 'ros' | 'history';
 
 export interface Banner {
   id: number;
@@ -79,6 +80,7 @@ export const navItems: {
   { id: 'doctor', label: '体检总览', desc: '本机配置体检与待处理项', icon: LayoutGrid },
   { id: 'git', label: 'Git 配置', desc: '身份、签名、代理和日常习惯', icon: GitBranch },
   { id: 'git_new', label: 'Git 配置 (New)', desc: '多配置文件排序、任意目录与跨文件一键移动', icon: Layers },
+  { id: 'git_profiles', label: 'Git 档案', desc: '多台机器共用一套 Git 配置', icon: MonitorSmartphone },
   { id: 'ssh', label: 'SSH 主机', desc: '服务器地址、密钥和跳板', icon: Server },
   { id: 'tunnels', label: 'SSH 隧道', desc: '把远端端口转到本机，或反过来', icon: ArrowLeftRight },
   { id: 'ros', label: 'RouterOS 脚本', desc: 'portMapping & ros-setup', icon: Router },

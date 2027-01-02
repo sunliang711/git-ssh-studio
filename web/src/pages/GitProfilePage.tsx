@@ -1,0 +1,242 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Download, FolderOpen, RefreshCw } from 'lucide-react';
+import { gitProfileApi } from '../api/client';
+import { SmallButton } from '../components/controls';
+import { ApplyCard } from '../components/gitprofile/ApplyCard';
+import { ExportPanel } from '../components/gitprofile/ExportPanel';
+import { ImportModal } from '../components/gitprofile/ImportModal';
+import { LayerFiles } from '../components/gitprofile/LayerFiles';
+import { LayerList } from '../components/gitprofile/LayerList';
+import { LayerSettings } from '../components/gitprofile/LayerSettings';
+import { LayerSource } from '../components/gitprofile/LayerSource';
+import { findLayer, layerLabel } from '../components/gitprofile/profileModel';
+import { HeaderActions } from '../components/HeaderActions';
+import { PageSkeleton } from '../components/PageSkeleton';
+import { StatusBadge } from '../components/StatusBadge';
+import { Card, PillTabs, PrimaryButton } from '../components/ui/primitives';
+import { useSessionState } from '../components/useSessionState';
+import { WorkDirEditor } from '../components/WorkDirEditor';
+import type { EditPreviewResponse, GitProfileState, HostEntry } from '../types/api';
+
+interface GitProfilePageProps {
+  sshHosts: HostEntry[];
+  onRequestDiff: (
+    title: string,
+    buildPreview: () => Promise<EditPreviewResponse>,
+    applyCommit: () => Promise<EditPreviewResponse>,
+  ) => void;
+  onNotify: (tone: 'ok' | 'error', text: string) => void;
+}
+
+type View = 'settings' | 'files' | 'source' | 'result';
+
+const LocalStatusLine: React.FC<{ local: GitProfileState['local'] }> = ({ local }) => {
+  if (!local.installed) return <StatusBadge tone="info">本机还没有应用档案</StatusBadge>;
+  const name = layerLabel(local.machine);
+  if (!local.linked) return <StatusBadge tone="warn">本机装过「{name}」，但 ~/.gitconfig 没有引入它</StatusBadge>;
+  return local.up_to_date ? (
+    <StatusBadge tone="ok">本机正在用「{name}」，已是最新</StatusBadge>
+  ) : (
+    <StatusBadge tone="warn">本机在用「{name}」，档案有更新还没应用</StatusBadge>
+  );
+};
+
+export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequestDiff, onNotify }) => {
+  const [state, setState] = useState<GitProfileState | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useSessionState<string>('git_profiles.selected', '', { persist: true });
+  const [view, setView] = useState<View>('settings');
+  const [importing, setImporting] = useState(false);
+  const [editingDir, setEditingDir] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setState(await gitProfileApi.getState());
+      setLoadError('');
+    } catch (err) {
+      setLoadError((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const run = useCallback(
+    async (action: () => Promise<GitProfileState>, done: string) => {
+      setBusy(true);
+      try {
+        setState(await action());
+        onNotify('ok', done);
+        return true;
+      } catch (err) {
+        onNotify('error', (err as Error).message);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onNotify],
+  );
+
+  if (loadError && !state) {
+    return (
+      <Card className="space-y-3">
+        <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
+          {loadError}
+        </p>
+        <SmallButton onClick={() => void load()}>重试</SmallButton>
+      </Card>
+    );
+  }
+  if (!state) return <PageSkeleton label="正在读取 Git 档案..." />;
+
+  const layer = findLayer(state, selected);
+  const { machine } = layer;
+  const empty = state.common.entries.length === 0 && state.machines.length === 0;
+  // 任意一层变了，检查结果和合并结果都要重来。
+  const version = `${machine}:${state.common.revision}:${layer.revision}`;
+
+  return (
+    <>
+      <HeaderActions>
+        <PrimaryButton onClick={() => setImporting(true)}>
+          <Download className="h-3.5 w-3.5" />
+          从本机导入
+        </PrimaryButton>
+      </HeaderActions>
+
+      <div className="space-y-4">
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <LocalStatusLine local={state.local} />
+              <p className="text-[13px] text-[var(--gs-text-2)]">
+                档案放在 <code className="font-mono text-[12px] break-all">{state.display_work_dir}/git-profiles</code>
+                {!state.is_custom_work_dir && '。换成同步盘里的目录，其他电脑就能直接用'}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <SmallButton onClick={() => void load()} title="重新读取，例如同步盘刚更新">
+                <RefreshCw className="h-3.5 w-3.5" />
+                重新读取
+              </SmallButton>
+              <SmallButton onClick={() => setEditingDir((v) => !v)}>
+                <FolderOpen className="h-3.5 w-3.5" />
+                更换目录
+              </SmallButton>
+            </div>
+          </div>
+          {loadError && (
+            <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
+              {loadError}
+            </p>
+          )}
+          {editingDir && (
+            <WorkDirEditor
+              info={state}
+              pickPrompt="选择 Git 档案工作目录"
+              placeholder="例如 ~/Dropbox/gsctl"
+              migrateLabel={
+                <>
+                  若新目录尚无 <code>git-profiles</code>，把现有档案复制过去（已有则拒绝覆盖）
+                </>
+              }
+              onApply={async (work_dir, migrate_existing) => {
+                const next = await gitProfileApi.setWorkDir({ work_dir, migrate_existing });
+                setState(next);
+                return `档案目录已切换到 ${next.display_work_dir}，共 ${next.machines.length} 台机器`;
+              }}
+              onClose={() => setEditingDir(false)}
+              onNotify={onNotify}
+            />
+          )}
+          {state.sync_conflicts.length > 0 && (
+            <div className="rounded-[16px] bg-[var(--gs-warn-bg)] p-4 text-[13px] text-[var(--gs-warn-text)]">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                同步盘留下了冲突副本，请核对内容后删掉多余的文件
+              </div>
+              <ul className="mt-1 font-mono text-[12px]">
+                {state.sync_conflicts.map((p) => (
+                  <li key={p} className="break-all">
+                    {p}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Card>
+
+        {empty && (
+          <Card className="space-y-3 text-center">
+            <h2 className="text-[15px] font-medium text-[var(--gs-text)]">先把这台电脑的 Git 配置存成档案</h2>
+            <p className="text-[13px] text-[var(--gs-text-2)]">
+              通用的设置放进公共层，邮箱、签名这类只属于某台机器的单独放。之后到别的机器上，选好档案应用即可。
+            </p>
+            <PrimaryButton onClick={() => setImporting(true)}>从本机导入</PrimaryButton>
+          </Card>
+        )}
+
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
+          <LayerList state={state} selected={machine} busy={busy} onSelect={setSelected} run={run} />
+
+          <div className="min-w-0 space-y-4">
+            <Card className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-[15px] font-medium text-[var(--gs-text)]">{layerLabel(machine)}</h2>
+                <PillTabs
+                  ariaLabel="查看方式"
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    { id: 'settings', label: '设置' },
+                    { id: 'files', label: '附属文件', count: layer.files.length },
+                    { id: 'source', label: '文件内容' },
+                    { id: 'result', label: '合并结果与导出' },
+                  ]}
+                />
+              </div>
+              {layer.problem && (
+                <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
+                  {layer.problem}。请在「文件内容」里修正。
+                </p>
+              )}
+              {view === 'settings' && (
+                <LayerSettings key={machine} state={state} layer={layer} busy={busy} run={run} onOpenFiles={() => setView('files')} />
+              )}
+              {view === 'files' && <LayerFiles key={machine} layer={layer} busy={busy} run={run} />}
+              {view === 'source' && <LayerSource key={version} layer={layer} busy={busy} run={run} />}
+              {view === 'result' && <ExportPanel key={version} machine={machine} onNotify={onNotify} />}
+            </Card>
+
+            {!empty && (
+              <ApplyCard
+                key={version}
+                machine={machine}
+                sshHosts={sshHosts}
+                onRequestDiff={onRequestDiff}
+                onApplied={() => void load()}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {importing && (
+        <ImportModal
+          machines={state.machines.map((m) => m.machine)}
+          initialMachine={state.local.machine || state.suggested_name}
+          onClose={() => setImporting(false)}
+          onImported={(next, name, count) => {
+            setState(next);
+            setImporting(false);
+            if (name) setSelected(name);
+            onNotify('ok', `已导入 ${count} 项设置`);
+          }}
+        />
+      )}
+    </>
+  );
+};

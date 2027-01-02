@@ -307,7 +307,7 @@ func (d *importData) sameIn(l *Layer, item setting) (exists, same bool) {
 
 // belongsToMachine guesses which settings usually differ between computers.
 func belongsToMachine(id string) bool {
-	for _, prefix := range []string{"user.", "gpg.", "credential.", "http.", "https.", "safe.", "includeif.", "sendemail."} {
+	for _, prefix := range []string{"user.email", "user.signingkey", "gpg.", "credential.", "http.", "https.", "safe.", "includeif.", "sendemail."} {
 		if strings.HasPrefix(id, prefix) {
 			return true
 		}

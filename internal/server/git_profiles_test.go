@@ -24,7 +24,7 @@ func TestGitProfileEndpoints(t *testing.T) {
 		contains           string
 	}{
 		{"GET", "", "", 200, `"machines":[]`},
-		{"GET", "/import?machine=mac", "", 200, `"suggested":"machine"`},
+		{"GET", "/import?machine=mac", "", 200, `"suggested":"common"`},
 		{"POST", "/import", `{"machine":"mac","choices":{"user.name":"machine"}}`, 200, `"machine":"mac"`},
 		{"POST", "/machines", `{"name":"mac"}`, 409, "同名"},
 		{"POST", "/layer", `{"machine":"mac","revision":"old","ops":[]}`, 409, "变化"},

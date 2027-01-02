@@ -9,6 +9,7 @@ import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitNewPage } from './pages/GitNewPage';
 import { GitPage } from './pages/GitPage';
+import { GitProfilePage } from './pages/GitProfilePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { RosPage } from './pages/RosPage';
 import { SshPage } from './pages/SshPage';
@@ -231,6 +232,13 @@ export const App: React.FC = () => {
         )}
         {tab === 'git_new' && (
           <GitNewPage git={git} controller={gitNewDrafts} onRequestDiff={handleRequestDiff} />
+        )}
+        {tab === 'git_profiles' && (
+          <GitProfilePage
+            sshHosts={ssh?.hosts || []}
+            onRequestDiff={handleRequestDiff}
+            onNotify={notify}
+          />
         )}
         {tab === 'ssh' && (
           <SshPage
