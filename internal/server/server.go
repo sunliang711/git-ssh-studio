@@ -101,7 +101,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/git/profiles/work-dir", gitProfileHandler(a.GitProfile.SetWorkDir))
 	mux.HandleFunc("POST /api/git/profiles/layer", gitProfileHandler(a.GitProfile.SaveLayer))
 	mux.HandleFunc("POST /api/git/profiles/file", gitProfileHandler(a.GitProfile.SaveFile))
-	mux.HandleFunc("POST /api/git/profiles/move", gitProfileHandler(a.GitProfile.Move))
+	mux.HandleFunc("POST /api/git/profiles/settings", gitProfileHandler(a.GitProfile.SaveSettings))
 	mux.HandleFunc("POST /api/git/profiles/machines", gitProfileHandler(a.GitProfile.CreateMachine))
 	mux.HandleFunc("POST /api/git/profiles/machines/rename", gitProfileHandler(a.GitProfile.RenameMachine))
 	mux.HandleFunc("DELETE /api/git/profiles/machines/{name}", a.handleGitProfileDeleteMachine)

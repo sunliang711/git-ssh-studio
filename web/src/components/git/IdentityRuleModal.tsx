@@ -76,6 +76,8 @@ interface IdentityRuleModalProps {
   defaultSourceFile?: string;
   existingConditionFiles?: { title: string; path: string; displayPath: string }[];
   home?: string;
+  /** 只有 Git 档案页有：只填文件名，文件固定放在这个目录。 */
+  profileFileDir?: string;
   onCancel: () => void;
   onSubmit: (result: RuleFormResult) => void;
 }
@@ -87,6 +89,7 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
   defaultSourceFile,
   existingConditionFiles,
   home,
+  profileFileDir,
   onCancel,
   onSubmit,
 }) => {
@@ -113,6 +116,7 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
   const condition = buildCondition(kind, value);
 
   const suggestedDir = (() => {
+    if (profileFileDir) return profileFileDir;
     if (!home || !sourceFile) return '~';
     const collapsed = collapseHome(sourceFile, home);
     const idx = collapsed.lastIndexOf('/');
@@ -121,6 +125,10 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
   })();
 
   const path = customPath ?? suggestRulePath(kind, value, suggestedDir);
+  // 档案里只显示文件名；已有规则指向别处时仍显示完整路径。
+  const shownPath = profileFileDir && path.startsWith(profileFileDir) ? path.slice(profileFileDir.length) : path;
+  const setShownPath = (text: string) =>
+    setCustomPath(profileFileDir && !text.includes('/') ? `${profileFileDir}${text}` : text);
   const fix = fixedCondition(condition);
   const error = !value.trim()
     ? null
@@ -130,7 +138,7 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
         ? '邮箱格式不对，应该像 you@example.com'
         : null;
   const ready =
-    Boolean(value.trim() && path.trim()) &&
+    Boolean(value.trim() && shownPath.trim()) &&
     !error &&
     (dialog.type !== 'new' || Boolean(name.trim() || email.trim()));
 
@@ -162,7 +170,7 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
             if (ready) {
               const trimmedPath = path.trim();
               const finalPath =
-                home && customPath !== null && !trimmedPath.toLowerCase().includes('.gitconfig')
+                (home || profileFileDir) && customPath !== null && !trimmedPath.toLowerCase().includes('.gitconfig')
                   ? withGitconfigSuffix(trimmedPath)
                   : trimmedPath;
               onSubmit({
@@ -248,9 +256,13 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
           {fileChoices && fileChoices.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
               <div className="min-w-0">
-                <div className="text-xs font-medium text-slate-200">这条规则保存在哪个文件</div>
+                <div className="text-xs font-medium text-slate-200">
+                  {profileFileDir ? '这条规则放在哪一层' : '这条规则保存在哪个文件'}
+                </div>
                 <div className="text-[11px] text-slate-400">
-                  放进共享文件可随多端同步，放在主配置则仅本机生效
+                  {profileFileDir
+                    ? '公共层对所有机器生效，也可以只给这台机器'
+                    : '放进共享文件可随多端同步，放在主配置则仅本机生效'}
                 </div>
               </div>
               <FileSelectPill
@@ -264,12 +276,18 @@ export const IdentityRuleModal: React.FC<IdentityRuleModalProps> = ({
 
           {dialog.type !== 'extend' && (
             <div className="space-y-2">
-              <Labeled label="命中条件后加载的身份文件（保存该身份的名字/邮箱/签名）">
+              <Labeled
+                label={
+                  profileFileDir
+                    ? '身份文件名（跟着档案走，保存该身份的名字/邮箱/签名）'
+                    : '命中条件后加载的身份文件（保存该身份的名字/邮箱/签名）'
+                }
+              >
                 <div className="flex items-center gap-2">
                   <input
                     aria-label="保存到哪个文件"
-                    value={path}
-                    onChange={(e) => setCustomPath(e.target.value)}
+                    value={shownPath}
+                    onChange={(e) => setShownPath(e.target.value)}
                     className={`${inputClass} font-mono`}
                   />
                   {home && (

@@ -24,6 +24,8 @@ interface IdentityPanelProps {
   ruleFileChoices?: FileChoice[];
   defaultSourceFile?: string;
   stackTargets?: GitTarget[];
+  /** 只有 Git 档案页有：身份文件固定放在这个目录，跟着档案走。 */
+  profileFileDir?: string;
 }
 
 const definesIdentity = (target: GitTarget, controller: GitDraftsController) =>
@@ -41,6 +43,7 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   ruleFileChoices,
   defaultSourceFile,
   stackTargets,
+  profileFileDir,
 }) => {
   const { drafts, updateFile, updateShared } = controller;
   const [dialog, setDialog] = useState<RuleDialog | null>(null);
@@ -135,7 +138,8 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   };
 
   const ruleOverrideWarning = (rule: RuleRow): string | undefined => {
-    if (!stackTargets || stackTargets.length < 2) return undefined;
+    // 合并档案时条件身份总是排在最后，不会被盖过。
+    if (profileFileDir || !stackTargets || stackTargets.length < 2) return undefined;
     const srcPath = rule.sourceFile || git.global_config.path;
     const srcIdx = stackTargets.findIndex((t) => t.path === srcPath);
     if (srcIdx < 0) return undefined;
@@ -155,7 +159,7 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   };
 
   const ruleTargets = targets.filter(
-    (t) => !t.isGlobal && (t.rules.length > 0 || definesIdentity(t, controller)),
+    (t) => !t.isGlobal && !t.layerLabel && (t.rules.length > 0 || definesIdentity(t, controller)),
   );
   const existingConditionFiles = ruleTargets.map((t) => ({
     title: t.title,
@@ -271,7 +275,8 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
           fileChoices={ruleFileChoices}
           defaultSourceFile={defaultSourceFile}
           existingConditionFiles={ruleFileChoices ? existingConditionFiles : undefined}
-          home={ruleFileChoices ? homeOf(git) : undefined}
+          home={ruleFileChoices && !profileFileDir ? homeOf(git) : undefined}
+          profileFileDir={profileFileDir}
           onCancel={() => setDialog(null)}
           onSubmit={submitRule}
         />

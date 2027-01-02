@@ -681,6 +681,10 @@ export interface GitProfileFile {
   name: string;
   content: string;
   used_by: string[];
+  /** 只有 .gitconfig 附属文件有。 */
+  entries?: GitConfigEntry[];
+  /** 只有 allowed_signers 附属文件有。 */
+  signers?: GitOverview['allowed_signers'];
 }
 
 /** 一层 Git 设置：machine 为空是公共层，否则是某台机器自己的。 */
@@ -705,6 +709,18 @@ export interface GitProfileState {
   suggested_name: string;
   sync_conflicts: string[];
   local: { installed: boolean; machine: string; up_to_date: boolean; linked: boolean };
+}
+
+/** 一次保存公共层、一台机器和它们的附属文件。 */
+export interface GitProfileSettingsPayload {
+  layers: { machine: string; revision: string; ops: GitConfigOp[]; signing?: GitSigningRequest }[];
+  files: {
+    name: string;
+    ops?: GitConfigOp[];
+    signing?: GitSigningRequest;
+    signers?: GitOverview['allowed_signers'];
+  }[];
+  dry_run: boolean;
 }
 
 export type GitProfileChoice = 'common' | 'machine' | 'skip';

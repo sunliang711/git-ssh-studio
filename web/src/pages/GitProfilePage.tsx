@@ -7,18 +7,20 @@ import { ExportPanel } from '../components/gitprofile/ExportPanel';
 import { ImportModal } from '../components/gitprofile/ImportModal';
 import { LayerFiles } from '../components/gitprofile/LayerFiles';
 import { LayerList } from '../components/gitprofile/LayerList';
-import { LayerSettings } from '../components/gitprofile/LayerSettings';
 import { LayerSource } from '../components/gitprofile/LayerSource';
+import { ProfileSettings } from '../components/gitprofile/ProfileSettings';
 import { findLayer, layerLabel } from '../components/gitprofile/profileModel';
+import type { GitProfilesController } from '../components/gitprofile/useGitProfiles';
 import { HeaderActions } from '../components/HeaderActions';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
 import { Card, PillTabs, PrimaryButton } from '../components/ui/primitives';
-import { useSessionState } from '../components/useSessionState';
 import { WorkDirEditor } from '../components/WorkDirEditor';
-import type { EditPreviewResponse, GitProfileState, HostEntry } from '../types/api';
+import type { EditPreviewResponse, GitOverview, GitProfileState, HostEntry } from '../types/api';
 
 interface GitProfilePageProps {
+  git: GitOverview | null;
+  profiles: GitProfilesController;
   sshHosts: HostEntry[];
   onRequestDiff: (
     title: string,
@@ -28,7 +30,7 @@ interface GitProfilePageProps {
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
 
-type View = 'settings' | 'files' | 'source' | 'result';
+type View = 'settings' | 'files' | 'source' | 'result' | 'apply';
 
 const LocalStatusLine: React.FC<{ local: GitProfileState['local'] }> = ({ local }) => {
   if (!local.installed) return <StatusBadge tone="info">本机还没有应用档案</StatusBadge>;
@@ -41,27 +43,24 @@ const LocalStatusLine: React.FC<{ local: GitProfileState['local'] }> = ({ local 
   );
 };
 
-export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequestDiff, onNotify }) => {
-  const [state, setState] = useState<GitProfileState | null>(null);
-  const [loadError, setLoadError] = useState('');
+export const GitProfilePage: React.FC<GitProfilePageProps> = ({
+  git,
+  profiles,
+  sshHosts,
+  onRequestDiff,
+  onNotify,
+}) => {
+  const { state, setState, loadError, reload, machine, select, drafts, dirty } = profiles;
   const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useSessionState<string>('git_profiles.selected', '', { persist: true });
   const [view, setView] = useState<View>('settings');
   const [importing, setImporting] = useState(false);
   const [editingDir, setEditingDir] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setState(await gitProfileApi.getState());
-      setLoadError('');
-    } catch (err) {
-      setLoadError((err as Error).message);
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    void reload();
+  }, [reload]);
+
+  const openFiles = useCallback(() => setView('files'), []);
 
   const run = useCallback(
     async (action: () => Promise<GitProfileState>, done: string) => {
@@ -77,7 +76,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
         setBusy(false);
       }
     },
-    [onNotify],
+    [onNotify, setState],
   );
 
   if (loadError && !state) {
@@ -86,14 +85,13 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
         <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
           {loadError}
         </p>
-        <SmallButton onClick={() => void load()}>重试</SmallButton>
+        <SmallButton onClick={() => void reload()}>重试</SmallButton>
       </Card>
     );
   }
   if (!state) return <PageSkeleton label="正在读取 Git 档案..." />;
 
-  const layer = findLayer(state, selected);
-  const { machine } = layer;
+  const layer = findLayer(state, machine);
   const empty = state.common.entries.length === 0 && state.machines.length === 0;
   // 任意一层变了，检查结果和合并结果都要重来。
   const version = `${machine}:${state.common.revision}:${layer.revision}`;
@@ -118,7 +116,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
               </p>
             </div>
             <div className="flex gap-2">
-              <SmallButton onClick={() => void load()} title="重新读取，例如同步盘刚更新">
+              <SmallButton onClick={() => void reload()} title="重新读取，例如同步盘刚更新">
                 <RefreshCw className="h-3.5 w-3.5" />
                 重新读取
               </SmallButton>
@@ -180,7 +178,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
         )}
 
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
-          <LayerList state={state} selected={machine} busy={busy} onSelect={setSelected} run={run} />
+          <LayerList state={state} selected={machine} busy={busy} onSelect={select} run={run} />
 
           <div className="min-w-0 space-y-4">
             <Card className="space-y-4">
@@ -195,6 +193,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
                     { id: 'files', label: '附属文件', count: layer.files.length },
                     { id: 'source', label: '文件内容' },
                     { id: 'result', label: '合并结果与导出' },
+                    { id: 'apply', label: '应用到机器' },
                   ]}
                 />
               </div>
@@ -203,21 +202,43 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
                   {layer.problem}。请在「文件内容」里修正。
                 </p>
               )}
-              {view === 'settings' && (
-                <LayerSettings key={machine} state={state} layer={layer} busy={busy} run={run} onOpenFiles={() => setView('files')} />
+              {view === 'files' && (
+                <LayerFiles
+                  key={machine}
+                  layer={layer}
+                  common={machine ? state.common : undefined}
+                  busy={busy}
+                  run={run}
+                />
               )}
-              {view === 'files' && <LayerFiles key={machine} layer={layer} busy={busy} run={run} />}
               {view === 'source' && <LayerSource key={version} layer={layer} busy={busy} run={run} />}
               {view === 'result' && <ExportPanel key={version} machine={machine} onNotify={onNotify} />}
+              {dirty && view !== 'settings' && (
+                <p className="text-[13px] text-[var(--gs-warn-text)]">
+                  「设置」里还有未保存的改动，这里用的是已保存的内容。
+                </p>
+              )}
             </Card>
 
-            {!empty && (
+            {view === 'settings' && (
+              <ProfileSettings
+                key={machine}
+                state={state}
+                machine={machine}
+                localGit={git}
+                controller={drafts}
+                onOpenFiles={openFiles}
+                onSaved={reload}
+                onRequestDiff={onRequestDiff}
+              />
+            )}
+            {view === 'apply' && (
               <ApplyCard
                 key={version}
                 machine={machine}
                 sshHosts={sshHosts}
                 onRequestDiff={onRequestDiff}
-                onApplied={() => void load()}
+                onApplied={() => void reload()}
               />
             )}
           </div>
@@ -232,7 +253,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({ sshHosts, onRequ
           onImported={(next, name, count) => {
             setState(next);
             setImporting(false);
-            if (name) setSelected(name);
+            if (name) select(name);
             onNotify('ok', `已导入 ${count} 项设置`);
           }}
         />

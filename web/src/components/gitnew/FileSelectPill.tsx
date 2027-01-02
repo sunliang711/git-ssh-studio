@@ -9,6 +9,8 @@ export interface FileChoice {
   title: string;
   displayPath: string;
   hint?: string;
+  /** 选的是 Git 档案的层，而不是配置文件。 */
+  isLayer?: boolean;
 }
 
 interface FileSelectPillProps {
@@ -97,7 +99,11 @@ export const FileSelectPill: React.FC<FileSelectPillProps> = ({
             className="z-[90] overflow-y-auto rounded-xl border border-[var(--gs-border)] bg-[var(--gs-card)] p-1.5 shadow-[var(--gs-shadow-pop)]"
           >
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--gs-text-3)]">
-              {hasValue ? '保存到哪个配置文件？（切换即移动）' : '填写后保存到哪个配置文件？'}
+              {current.isLayer
+                ? '放在哪一层？'
+                : hasValue
+                  ? '保存到哪个配置文件？（切换即移动）'
+                  : '填写后保存到哪个配置文件？'}
             </div>
             {choices.map((c) => {
               const isCurrent = c.path === selectedPath;
@@ -132,7 +138,7 @@ export const FileSelectPill: React.FC<FileSelectPillProps> = ({
                     <div className="truncate font-mono text-[11px] text-[var(--gs-text-3)]">
                       {c.displayPath}
                     </div>
-                    {c.hint && (
+                    {c.hint && !isCurrent && (
                       <div className="truncate text-[11px] text-[var(--gs-warn-text)]">{c.hint}</div>
                     )}
                   </div>

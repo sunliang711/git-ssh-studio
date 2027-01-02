@@ -29,11 +29,13 @@ import { PathPickerButton } from './PathPickerButton';
 import {
   aggregateListRows,
   buildFileChoices,
+  movesRowHint,
   moveListRowBetweenTargets,
   updateListInTarget,
   type ListDraftKey,
 } from './unifiedModel';
 import {
+  clearTargets,
   hasSavedModuleFieldsInScope,
   modulePendingSummary,
   resetModuleFieldsInScope,
@@ -63,14 +65,14 @@ function useUnifiedList<T extends { id: string }>(
 
   const hasSaved = useMemo(
     () =>
-      scopeTargets.some(
+      clearTargets(ctx).some(
         (t) => (customParse ? customParse(t) : model.parse(t.entries)).length > 0,
       ),
-    [scopeTargets, model, customParse],
+    [ctx, model, customParse],
   );
 
   const choices: FileChoice[] = useMemo(
-    () => buildFileChoices(allTargets, stackIndexMap),
+    () => buildFileChoices(allTargets, stackIndexMap, movesRowHint),
     [allTargets, stackIndexMap],
   );
 
@@ -136,7 +138,7 @@ function useUnifiedList<T extends { id: string }>(
 
   const clear = hasSaved
     ? () => {
-        for (const target of scopeTargets) {
+        for (const target of clearTargets(ctx)) {
           const savedLen = (customParse ? customParse(target) : model.parse(target.entries)).length;
           if (savedLen > 0 || drafts.files[target.path]?.[key]) {
             updateListInTarget(key, model, target, drafts, controller, () => [], customParse);

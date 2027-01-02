@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	storeDirName   = "git-profiles"
-	layerFileName  = "config.gitconfig"
-	commonHeader   = "# 所有机器共用的 Git 设置\n"
-	machineComment = "# 只用于 %s 的 Git 设置，会覆盖公共层的同名项\n"
+	storeDirName     = "git-profiles"
+	layerFileName    = "config.gitconfig"
+	commonHeader     = "# 所有机器共用的 Git 设置\n"
+	allowedSignersID = "gpg.ssh.allowedsignersfile"
+	machineComment   = "# 只用于 %s 的 Git 设置，会覆盖公共层的同名项\n"
 )
 
 var (
@@ -115,9 +116,19 @@ func (s *Service) loadLayer(store, machine string) (*Layer, error) {
 		if err != nil {
 			return nil, fmt.Errorf("读取附属文件失败: %w", err)
 		}
-		l.Files = append(l.Files, LayerFile{Name: de.Name(), Content: string(content), UsedBy: []string{}})
+		f := LayerFile{Name: de.Name(), Content: string(content), UsedBy: []string{}}
+		if strings.HasSuffix(f.Name, ".gitconfig") {
+			// A broken file still shows up with its text; saving it reports the problem.
+			f.Entries, _ = parseConfig(f.Content)
+		}
+		l.Files = append(l.Files, f)
 	}
 	l.fillUsedBy()
+	for i, f := range l.Files {
+		if slices.Contains(f.UsedBy, allowedSignersID) || strings.Contains(f.Name, "allowed_signers") {
+			l.Files[i].Signers = gitcfg.ParseAllowedSigners(f.Content)
+		}
+	}
 	l.Revision = l.revision()
 	return l, nil
 }
@@ -299,6 +310,16 @@ func newLayerEdit(l *Layer) *layerEdit {
 }
 
 func (s *Service) writeLayers(store, summary string, edits ...*layerEdit) error {
+	changes, err := s.buildChanges(store, edits...)
+	if err != nil {
+		return err
+	}
+	_, err = s.SafeFS.ApplyChanges(summary, changes, nil)
+	return err
+}
+
+// buildChanges validates the edits and turns them into file changes without writing anything.
+func (s *Service) buildChanges(store string, edits ...*layerEdit) ([]safefs.FileChange, error) {
 	var changes []safefs.FileChange
 	add := func(file, content string, remove bool) error {
 		c, err := s.SafeFS.BuildChange(file, s.Paths.CollapseHome(file), content, 0o600)
@@ -316,37 +337,36 @@ func (s *Service) writeLayers(store, summary string, edits ...*layerEdit) error 
 		e.config = withFinalNewline(e.config)
 		entries, err := parseConfig(e.config)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := checkNoSecrets(entries); err != nil {
-			return err
+			return nil, err
 		}
 		if reason := secretInText(e.config); reason != "" {
-			return fmt.Errorf("档案内容%s，请先去掉", reason)
+			return nil, fmt.Errorf("档案内容%s，请先去掉", reason)
 		}
 		dir := layerDir(store, e.layer.Machine)
 		for name, content := range e.files {
 			if !validFileName.MatchString(name) {
-				return fmt.Errorf("附属文件名只能用字母、数字、点、横线和下划线: %q", name)
+				return nil, fmt.Errorf("附属文件名只能用字母、数字、点、横线和下划线: %q", name)
 			}
 			if err := checkFileContent(name, content); err != nil {
-				return err
+				return nil, err
 			}
 			if err := add(filepath.Join(dir, "files", name), withFinalNewline(content), false); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if err := add(filepath.Join(dir, layerFileName), e.config, false); err != nil {
-			return err
+			return nil, err
 		}
 		for _, name := range e.remove {
 			if err := add(filepath.Join(dir, "files", name), "", true); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	_, err := s.SafeFS.ApplyChanges(summary, changes, nil)
-	return err
+	return changes, nil
 }
 
 func layerLabel(machine string) string {
@@ -356,12 +376,11 @@ func layerLabel(machine string) string {
 	return machine
 }
 
-// SaveLayerRequest edits one layer, either with structured ops or by replacing the whole text.
+// SaveLayerRequest replaces the whole text of one layer.
 type SaveLayerRequest struct {
-	Machine  string            `json:"machine"`
-	Revision string            `json:"revision"`
-	Ops      []gitcfg.ConfigOp `json:"ops,omitempty"`
-	Content  *string           `json:"content,omitempty"`
+	Machine  string `json:"machine"`
+	Revision string `json:"revision"`
+	Content  string `json:"content"`
 }
 
 // openForEdit loads a layer and makes sure it is still the version the user was editing.
@@ -381,7 +400,7 @@ func (s *Service) openForEdit(store, machine, revision string) (*Layer, error) {
 	return l, nil
 }
 
-// SaveLayer writes settings of one layer.
+// SaveLayer writes the text of one layer; single settings are edited with SaveSettings.
 func (s *Service) SaveLayer(req SaveLayerRequest) (*State, error) {
 	store, err := s.storeDir()
 	if err != nil {
@@ -392,11 +411,7 @@ func (s *Service) SaveLayer(req SaveLayerRequest) (*State, error) {
 		return nil, err
 	}
 	edit := newLayerEdit(l)
-	if req.Content != nil {
-		edit.config = *req.Content
-	} else if edit.config, err = editConfig(l.Content, req.Ops); err != nil {
-		return nil, err
-	}
+	edit.config = req.Content
 	if err := s.writeLayers(store, "修改 Git 档案: "+layerLabel(req.Machine), edit); err != nil {
 		return nil, err
 	}
@@ -431,68 +446,20 @@ func (s *Service) SaveFile(req SaveFileRequest) (*State, error) {
 		if len(f.UsedBy) > 0 {
 			return nil, fmt.Errorf("%s 仍被 %s 使用，请先删除对应设置", req.Name, strings.Join(f.UsedBy, "、"))
 		}
+		if req.Machine == "" {
+			user, err := s.machineUsingShared(store, req.Name, "")
+			if err != nil {
+				return nil, err
+			}
+			if user != "" {
+				return nil, fmt.Errorf("%s 仍被 %s 的设置使用，请先删除对应设置", req.Name, user)
+			}
+		}
 		edit.remove = []string{req.Name}
 	} else {
 		edit.files[req.Name] = req.Content
 	}
 	if err := s.writeLayers(store, "修改 Git 档案附属文件: "+req.Name, edit); err != nil {
-		return nil, err
-	}
-	return s.State()
-}
-
-// MoveRequest moves one setting, with its attached files, between the shared and a machine layer.
-type MoveRequest struct {
-	From         string `json:"from"`
-	FromRevision string `json:"from_revision"`
-	To           string `json:"to"`
-	ToRevision   string `json:"to_revision"`
-	Section      string `json:"section"`
-	Subsection   string `json:"subsection,omitempty"`
-	Key          string `json:"key"`
-}
-
-// Move relocates a setting; an existing value of the same key in the destination is replaced.
-func (s *Service) Move(req MoveRequest) (*State, error) {
-	if req.From == req.To {
-		return nil, errors.New("来源和目标相同")
-	}
-	store, err := s.storeDir()
-	if err != nil {
-		return nil, err
-	}
-	from, err := s.openForEdit(store, req.From, req.FromRevision)
-	if err != nil {
-		return nil, err
-	}
-	to, err := s.openForEdit(store, req.To, req.ToRevision)
-	if err != nil {
-		return nil, err
-	}
-	id := settingID(req.Section, req.Subsection, req.Key)
-	item, ok := settingsByID(from.Entries)[id]
-	if !ok {
-		return nil, fmt.Errorf("没有找到设置 %s", id)
-	}
-	src, dst := newLayerEdit(from), newLayerEdit(to)
-	if src.config, err = editConfig(from.Content, []gitcfg.ConfigOp{item.op("delete")}); err != nil {
-		return nil, err
-	}
-	if dst.config, err = editConfig(to.Content, []gitcfg.ConfigOp{item.op("replace_all")}); err != nil {
-		return nil, err
-	}
-	names, _ := referencedFiles(strings.Join(item.Values, "\n"), from.lookup)
-	for _, name := range names {
-		f, _ := from.file(name)
-		if existing, ok := to.file(name); ok && existing.Content != f.Content && !slices.Equal(existing.UsedBy, []string{id}) {
-			return nil, fmt.Errorf("%s 里已有内容不同的同名附属文件 %s，请先改名", layerLabel(req.To), name)
-		}
-		dst.files[name] = f.Content
-		if !slices.ContainsFunc(f.UsedBy, func(u string) bool { return u != id }) {
-			src.remove = append(src.remove, name)
-		}
-	}
-	if err := s.writeLayers(store, fmt.Sprintf("移动 Git 档案设置 %s 到 %s", id, layerLabel(req.To)), dst, src); err != nil {
 		return nil, err
 	}
 	return s.State()

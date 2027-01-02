@@ -20,8 +20,8 @@ func writeGitProfileResult(w http.ResponseWriter, res any, err error) {
 	}
 }
 
-// gitProfileHandler serves a profile edit that takes a JSON body and returns the new page state.
-func gitProfileHandler[Req any](edit func(Req) (*gitprofile.State, error)) http.HandlerFunc {
+// gitProfileHandler serves a profile edit that takes a JSON body.
+func gitProfileHandler[Req, Res any](edit func(Req) (Res, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req Req
 		if err := decodeJSON(w, r, &req); err != nil {

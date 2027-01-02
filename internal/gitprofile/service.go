@@ -50,6 +50,10 @@ type LayerFile struct {
 	Content string `json:"content"`
 	// UsedBy lists the settings that point at the file.
 	UsedBy []string `json:"used_by"`
+	// Entries holds the settings of an attached Git config, such as a conditional identity.
+	Entries []gitcfg.ConfigEntry `json:"entries,omitempty"`
+	// Signers holds the parsed lines of an attached allowed_signers file.
+	Signers []gitcfg.AllowedSigner `json:"signers,omitempty"`
 }
 
 // Layer is one editable set of settings: the shared layer (empty Machine) or a machine's own layer.

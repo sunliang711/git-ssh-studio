@@ -59,12 +59,26 @@ function fieldIssue(
   return undefined;
 }
 
+/** 写进修改记录的一句话：列出前三项，其余只计数。 */
+export function changeSummary(changes: PendingChange[]): string {
+  const titles = changes.map((c) => c.title);
+  return `${titles.slice(0, 3).join('、')}${titles.length > 3 ? ` 等 ${titles.length} 项` : ''}`;
+}
+
+function titleSuffix(target: GitTarget | null): string {
+  if (target?.layerLabel) return `（${target.layerLabel}）`;
+  return target && !target.isGlobal ? `（${target.title}）` : '';
+}
+
 /** 汇总所有文件的草稿：供保存条显示，并合成一次保存请求。 */
 export function collectPending(
   git: GitOverview,
   drafts: GitDrafts,
   targets: GitTarget[],
-  opts?: { allowExternalPaths?: boolean; allowGlobalIdentityMove?: boolean },
+  opts?: {
+    allowExternalPaths?: boolean;
+    allowGlobalIdentityMove?: boolean;
+  },
 ): PendingChanges {
   const changes = new Map<string, PendingChange>();
   const payload: PendingChanges['payload'] = {
@@ -81,13 +95,20 @@ export function collectPending(
     const cur = changes.get(id) || {
       module,
       targetPath,
-      title: getModuleDef(module).title + (target && !target.isGlobal ? `（${target.title}）` : ''),
+      title: getModuleDef(module).title + titleSuffix(target),
       count: 0,
     };
     cur.count += count;
     cur.issue = cur.issue || issue || undefined;
     changes.set(id, cur);
   };
+
+  // 档案的公共层可以只开启签名、把密钥留给每台机器；机器层和身份则可以沿用其他层的密钥。
+  const layers = targets.filter((t) => t.layerLabel);
+  const layerKeyExists = layers.some(
+    (t) => mergeSigning(parseSigning(t.entries), drafts.files[t.path]?.signing).signingKey.trim(),
+  );
+  const hasLayerKey = (target: GitTarget) => layerKeyExists || Boolean(target.layerLabel && target.isGlobal);
 
   const globalOps: GitConfigOp[] = [];
 
@@ -154,7 +175,8 @@ export function collectPending(
       if (signing) {
         ops.push(...signing.ops);
         if (signing.request) payload.signing.push({ target_file: target.path, ...signing.request });
-        record(target, 'signing', 1, signingIssue(mergeSigning(saved, draft.signing)));
+        const issue = hasLayerKey(target) ? null : signingIssue(mergeSigning(saved, draft.signing));
+        record(target, 'signing', 1, issue);
       }
     }
     if (ops.length > 0) payload.configs.push({ target_file: target.path, ops });
@@ -179,4 +201,8 @@ export function collectPending(
   return { changes: list, count: list.reduce((sum, c) => sum + c.count, 0), payload };
 }
 
-export const customEntriesOf = (target: GitTarget) => getCustomEntries(target.entries, target.isGlobal);
+export const customEntriesOf = (target: GitTarget) =>
+  target.layerLabel
+    ? // 档案里的 includeIf 在「身份」里改，普通 include 没有别的入口，留在「其他设置」。
+      getCustomEntries(target.entries, false).filter((e) => e.section.toLowerCase() !== 'includeif')
+    : getCustomEntries(target.entries, target.isGlobal);

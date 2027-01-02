@@ -125,9 +125,12 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
         />
       }
       onRevert={revertAll}
-      onClear={state.hasAnyValues ? () => clearSigningInTarget(target, drafts, controller) : undefined}
+      onClear={state.hasAnyValues && (!ctx.profile || target.path === ctx.defaultTarget.path) ? () => clearSigningInTarget(target, drafts, controller) : undefined}
     >
-      {state.overriddenTargets.length > 0 && (
+      {ctx.profile && state.overriddenTargets.length > 0 && (
+        <p className="text-[12px] text-[var(--gs-text-3)]">公共层也有签名设置，这里没填的项沿用公共层。</p>
+      )}
+      {!ctx.profile && state.overriddenTargets.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gs-border)] bg-[var(--gs-warn-bg)] px-3 py-2 text-[12px] text-[var(--gs-warn-text)]">
           <span>
             另有低优先级文件也配了签名（已被覆盖）：
@@ -170,7 +173,9 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
             }`}
           >
             <div className="text-xs font-medium text-slate-100">{SIGNING_MODE_LABELS[m]}</div>
-            <div className="mt-0.5 text-[11px] text-slate-400">{MODE_HINTS[m]}</div>
+            <div className="mt-0.5 text-[11px] text-slate-400">
+              {m === 'inherit' && target.layerLabel ? '沿用公共层的设置' : MODE_HINTS[m]}
+            </div>
           </button>
         ))}
       </div>
@@ -245,7 +250,7 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
               </div>
             </Labeled>
           )}
-          {usesSSH && (
+          {usesSSH && !ctx.profile && (
             <Labeled label="授权签名者文件（一般不用填）">
               <div className="flex items-center gap-1.5">
                 <input
@@ -278,7 +283,7 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
           />
           新建标签时也签名
         </label>
-        {usesSSH && target.isGlobal && (
+        {usesSSH && target.isGlobal && !ctx.profile && (
           <label className="inline-flex items-start gap-2">
             <input
               type="checkbox"

@@ -3,6 +3,7 @@ import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useGitDrafts } from './components/git/useGitDrafts';
+import { useGitProfiles } from './components/gitprofile/useGitProfiles';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
 import { isConcrete } from './components/ssh/hostModel';
 import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
   const [git, setGit] = useState<GitOverview | null>(null);
   const gitDrafts = useGitDrafts(git);
   const gitNewDrafts = useGitDrafts(git);
+  const gitProfiles = useGitProfiles();
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
 
@@ -235,6 +237,8 @@ export const App: React.FC = () => {
         )}
         {tab === 'git_profiles' && (
           <GitProfilePage
+            git={git}
+            profiles={gitProfiles}
             sshHosts={ssh?.hosts || []}
             onRequestDiff={handleRequestDiff}
             onNotify={notify}

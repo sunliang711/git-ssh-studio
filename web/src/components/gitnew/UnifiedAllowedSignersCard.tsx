@@ -166,98 +166,100 @@ export const UnifiedAllowedSignersCard: React.FC<UnifiedAllowedSignersCardProps>
         }
       >
         {/* allowed_signers 文件路径 + gpg.ssh.allowedSignersFile 保存到哪个配置文件 */}
-        <div className="space-y-2 rounded-xl border border-[var(--gs-border)] bg-[var(--gs-workspace)] p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-[12px] font-medium text-[var(--gs-text)]">
-                授权签名者文件路径 <code className="ml-1 text-[11px] text-[var(--gs-text-3)]">gpg.ssh.allowedSignersFile</code>
+        {!ctx.profile && (
+          <div className="space-y-2 rounded-xl border border-[var(--gs-border)] bg-[var(--gs-workspace)] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-medium text-[var(--gs-text)]">
+                  授权签名者文件路径 <code className="ml-1 text-[11px] text-[var(--gs-text-3)]">gpg.ssh.allowedSignersFile</code>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[var(--gs-text-3)]">
+                  可放在本机或 Dropbox / dotfiles 同步目录；右侧选择这条指向配置写进哪个配置文件。
+                </p>
               </div>
-              <p className="mt-0.5 text-[11px] text-[var(--gs-text-3)]">
-                可放在本机或 Dropbox / dotfiles 同步目录；右侧选择这条指向配置写进哪个配置文件。
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <input
+                aria-label="授权签名者文件路径"
+                value={pointerValue}
+                onChange={(e) => setPointerValue(ownerTarget, e.target.value)}
+                placeholder={collapseHome(git.signing.allowed_signers_file, home)}
+                className={`${inputClass} font-mono`}
+              />
+              <SmallButton type="button" onClick={() => setBrowsing(true)} className="shrink-0">
+                <FolderOpen className="h-3.5 w-3.5" />
+                浏览
+              </SmallButton>
+              <SmallButton type="button" onClick={() => void pickDirectory()} className="shrink-0">
+                选目录
+              </SmallButton>
+              <FileSelectPill
+                ariaLabel="选择 allowedSignersFile 配置保存在哪个配置文件"
+                choices={pointerChoices}
+                selectedPath={ownerTarget.path}
+                hasValue={hasPointer}
+                prefix={hasPointer ? '指针在' : '写入'}
+                onSelect={(destPath) => {
+                  const dest = allTargets.find((t) => t.path === destPath);
+                  if (!dest) return;
+                  if (!hasPointer) {
+                    setPreferredOwnerPath(destPath);
+                    return;
+                  }
+                  movePointer(ownerTarget, dest);
+                }}
+              />
+            </div>
+
+            {!hasPointer && (
+              <p className="text-[11px] text-[var(--gs-text-3)]">
+                当前未单独指定路径，默认读写：{collapseHome(git.signing.allowed_signers_file, home)}
               </p>
-            </div>
-          </div>
+            )}
 
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <input
-              aria-label="授权签名者文件路径"
-              value={pointerValue}
-              onChange={(e) => setPointerValue(ownerTarget, e.target.value)}
-              placeholder={collapseHome(git.signing.allowed_signers_file, home)}
-              className={`${inputClass} font-mono`}
-            />
-            <SmallButton type="button" onClick={() => setBrowsing(true)} className="shrink-0">
-              <FolderOpen className="h-3.5 w-3.5" />
-              浏览
-            </SmallButton>
-            <SmallButton type="button" onClick={() => void pickDirectory()} className="shrink-0">
-              选目录
-            </SmallButton>
-            <FileSelectPill
-              ariaLabel="选择 allowedSignersFile 配置保存在哪个配置文件"
-              choices={pointerChoices}
-              selectedPath={ownerTarget.path}
-              hasValue={hasPointer}
-              prefix={hasPointer ? '指针在' : '写入'}
-              onSelect={(destPath) => {
-                const dest = allTargets.find((t) => t.path === destPath);
-                if (!dest) return;
-                if (!hasPointer) {
-                  setPreferredOwnerPath(destPath);
-                  return;
-                }
-                movePointer(ownerTarget, dest);
-              }}
-            />
-          </div>
-
-          {!hasPointer && (
-            <p className="text-[11px] text-[var(--gs-text-3)]">
-              当前未单独指定路径，默认读写：{collapseHome(git.signing.allowed_signers_file, home)}
-            </p>
-          )}
-
-          {overriddenLayers.length > 0 && (
-            <div>
-              <button
-                type="button"
-                onClick={() => setExpandedLayers((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--gs-warn-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gs-warn-text)]"
-              >
-                <span>另有 {overriddenLayers.length} 个低优先级文件也设置了路径（已被覆盖）</span>
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${expandedLayers ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {expandedLayers && (
-                <ul className="mt-1.5 space-y-1 rounded-lg border border-[var(--gs-border)] bg-[var(--gs-card)] p-2 text-[11px]">
-                  {overriddenLayers.map((layer) => {
-                    const meta = getTargetMeta(layer.target, stackIndexMap);
-                    return (
-                      <li
-                        key={layer.target.path}
-                        className="flex flex-wrap items-center justify-between gap-2"
-                      >
-                        <span className="text-[var(--gs-text-2)]">
-                          {meta.badge ? `${meta.badge} ` : ''}
-                          {meta.title}：<code className="text-[var(--gs-text)]">{layer.value}</code>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setPointerValue(layer.target, '')}
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--gs-text-3)] hover:bg-[var(--gs-danger-bg)] hover:text-[var(--gs-danger-text)]"
+            {overriddenLayers.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedLayers((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gs-warn-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gs-warn-text)]"
+                >
+                  <span>另有 {overriddenLayers.length} 个低优先级文件也设置了路径（已被覆盖）</span>
+                  <ChevronDown
+                    className={`h-3 w-3 transition-transform ${expandedLayers ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {expandedLayers && (
+                  <ul className="mt-1.5 space-y-1 rounded-lg border border-[var(--gs-border)] bg-[var(--gs-card)] p-2 text-[11px]">
+                    {overriddenLayers.map((layer) => {
+                      const meta = getTargetMeta(layer.target, stackIndexMap);
+                      return (
+                        <li
+                          key={layer.target.path}
+                          className="flex flex-wrap items-center justify-between gap-2"
                         >
-                          <Trash2 className="h-3 w-3" />
-                          清理旧值
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
+                          <span className="text-[var(--gs-text-2)]">
+                            {meta.badge ? `${meta.badge} ` : ''}
+                            {meta.title}：<code className="text-[var(--gs-text)]">{layer.value}</code>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPointerValue(layer.target, '')}
+                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--gs-text-3)] hover:bg-[var(--gs-danger-bg)] hover:text-[var(--gs-danger-text)]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            清理旧值
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {candidates.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

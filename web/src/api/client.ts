@@ -7,13 +7,13 @@ import type {
   FSPickDirResult,
   GitBatchPayload,
   GitConfigFileSnapshot,
-  GitConfigOp,
   GitOverview,
   GitProfileApplyPayload,
   GitProfileApplyResult,
   GitProfileChoice,
   GitProfileExport,
   GitProfileImportPreview,
+  GitProfileSettingsPayload,
   GitProfileState,
   GitSimulateResult,
   ROSOneTimeDropStatus,
@@ -57,19 +57,12 @@ export const gitProfileApi = {
   getState: () => request<GitProfileState>('/api/git/profiles'),
   setWorkDir: (payload: { work_dir: string; migrate_existing?: boolean }) =>
     post<GitProfileState>('/api/git/profiles/work-dir', payload),
-  saveLayer: (payload: { machine: string; revision: string; ops?: GitConfigOp[]; content?: string }) =>
+  saveLayer: (payload: { machine: string; revision: string; content: string }) =>
     post<GitProfileState>('/api/git/profiles/layer', payload),
   saveFile: (payload: { machine: string; revision: string; name: string; content?: string; remove?: boolean }) =>
     post<GitProfileState>('/api/git/profiles/file', payload),
-  move: (payload: {
-    from: string;
-    from_revision: string;
-    to: string;
-    to_revision: string;
-    section: string;
-    subsection?: string;
-    key: string;
-  }) => post<GitProfileState>('/api/git/profiles/move', payload),
+  saveSettings: (payload: GitProfileSettingsPayload) =>
+    post<EditPreviewResponse>('/api/git/profiles/settings', payload),
   createMachine: (payload: { name: string; copy_from?: string }) =>
     post<GitProfileState>('/api/git/profiles/machines', payload),
   renameMachine: (payload: { name: string; new_name: string }) =>

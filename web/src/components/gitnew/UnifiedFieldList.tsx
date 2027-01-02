@@ -10,6 +10,7 @@ import type { GitTarget } from '../git/targets';
 import type { GitDraftsController } from '../git/useGitDrafts';
 import { FileSelectPill } from './FileSelectPill';
 import { PathPickerButton } from './PathPickerButton';
+import { ProfileFileButton } from './ProfileFileButton';
 import {
   buildFileChoices,
   getTargetMeta,
@@ -26,6 +27,14 @@ export interface UnifiedCardContext {
   drafts: GitDrafts;
   controller: GitDraftsController;
   changes: PendingChange[];
+  /** 只有 Git 档案页有：设置跟着档案走，要指向档案里的附属文件而不是本机路径。 */
+  profile?: ProfileCardOptions;
+}
+
+export interface ProfileCardOptions {
+  /** 附属文件在每台机器上的固定目录，以 / 结尾。 */
+  fileDir: string;
+  onOpenFiles: () => void;
 }
 
 interface UnifiedFieldListProps {
@@ -35,7 +44,7 @@ interface UnifiedFieldListProps {
 }
 
 export const UnifiedFieldList: React.FC<UnifiedFieldListProps> = ({ module, ctx, onlyFields }) => {
-  const { allTargets, scopeTargets, stackIndexMap, defaultTarget, drafts, controller } = ctx;
+  const { allTargets, scopeTargets, stackIndexMap, defaultTarget, drafts, controller, profile } = ctx;
   const [unsetOwners, setUnsetOwners] = useState<Record<string, string>>({});
   const [expandedLayers, setExpandedLayers] = useState<Record<string, boolean>>({});
 
@@ -77,7 +86,16 @@ export const UnifiedFieldList: React.FC<UnifiedFieldListProps> = ({ module, ctx,
       />
     );
 
-    const pathPicker = f.pathKind ? (
+    const pathPicker = profile ? (
+      f.pathKind === 'file' ? (
+        <ProfileFileButton
+          value={state.value}
+          fallbackName={f.defaultFilename || f.key}
+          profile={profile}
+          onSelect={(p) => writeFieldToTarget(f.id, ownerTarget, p, drafts, controller)}
+        />
+      ) : undefined
+    ) : f.pathKind ? (
       <PathPickerButton
         mode={f.pathKind}
         value={state.value}
@@ -100,7 +118,13 @@ export const UnifiedFieldList: React.FC<UnifiedFieldListProps> = ({ module, ctx,
           moveAction={fileSelector}
           onChange={(val) => writeFieldToTarget(f.id, ownerTarget, val, drafts, controller)}
         />
-        {state.overriddenLayers.length > 0 && (
+        {profile && state.overriddenLayers.length > 0 && (
+          <p className="pb-2.5 text-[11px] text-[var(--gs-text-3)]">
+            公共层的值是 <code className="text-[var(--gs-text-2)]">{state.overriddenLayers[0].value}</code>
+            ，这台用自己的值；清空后改回公共层的值。
+          </p>
+        )}
+        {!profile && state.overriddenLayers.length > 0 && (
           <div className="pb-2.5">
             <button
               type="button"
@@ -159,12 +183,16 @@ export function modulePendingSummary(module: GitModuleDef, ctx: UnifiedCardConte
   };
 }
 
+/** 「删除这些配置」作用的范围。档案里只删当前这一层：看着一台机器时不能把公共层也删掉。 */
+export const clearTargets = (ctx: UnifiedCardContext): GitTarget[] =>
+  ctx.profile ? [ctx.defaultTarget] : ctx.scopeTargets;
+
 export function resetModuleFieldsInScope(
   module: GitModuleDef,
   ctx: UnifiedCardContext,
   mode: 'revert' | 'clear',
 ) {
-  for (const target of ctx.scopeTargets) {
+  for (const target of mode === 'clear' ? clearTargets(ctx) : ctx.scopeTargets) {
     const saved = savedFields(target.entries);
     let fields = ctx.drafts.files[target.path]?.fields;
     for (const f of module.fields || []) {
@@ -175,7 +203,7 @@ export function resetModuleFieldsInScope(
 }
 
 export function hasSavedModuleFieldsInScope(module: GitModuleDef, ctx: UnifiedCardContext): boolean {
-  return ctx.scopeTargets.some((t) => {
+  return clearTargets(ctx).some((t) => {
     const saved = savedFields(t.entries);
     return (module.fields || []).some((f) => saved[f.id] !== undefined);
   });

@@ -45,6 +45,7 @@ export function getTargetMeta(
   target: GitTarget,
   stackIndexMap: Map<string, number>,
 ): { badge?: string; title: string } {
+  if (target.layerLabel) return { title: target.layerLabel };
   const idx = stackIndexMap.get(target.path);
   if (target.isGlobal) {
     return { badge: idx !== undefined ? `#${idx + 1}` : undefined, title: '主配置' };
@@ -69,9 +70,18 @@ export function buildFileChoices(
       title,
       displayPath: t.displayPath,
       hint: hintFor?.(t),
+      isLayer: Boolean(t.layerLabel),
     };
   });
 }
+
+/** 从公共层换到某台机器时，只在这台另设一份，公共层的值留给其他机器。 */
+export const keepsSource = (from: GitTarget, to: GitTarget) =>
+  Boolean(from.layerLabel && to.layerLabel && from.isGlobal);
+
+/** 列表里的一条和身份规则换层是移动，不像单个设置那样给公共层留一份。 */
+export const movesRowHint = (to: GitTarget) =>
+  to.layerLabel && !to.isGlobal ? '从公共层换过来后，其他机器不再有这一条' : undefined;
 
 /** 根据当前是「全部文件」还是「筛选单文件」，得到参与聚合编辑的无条件/目标文件集合。 */
 export function getScopeTargets(
@@ -160,9 +170,11 @@ export function moveFieldBetweenTargets(
   const currentValue = fieldValue(fromSaved, fromDraftFields, fieldId);
   if (!currentValue.trim()) return;
 
-  controller.updateFile(fromTarget.path, {
-    fields: withField(fromSaved, fromDraftFields, fieldId, ''),
-  });
+  if (!keepsSource(fromTarget, toTarget)) {
+    controller.updateFile(fromTarget.path, {
+      fields: withField(fromSaved, fromDraftFields, fieldId, ''),
+    });
+  }
   const toSaved = savedFields(toTarget.entries);
   controller.updateFile(toTarget.path, {
     fields: withField(toSaved, drafts.files[toTarget.path]?.fields, fieldId, currentValue),
@@ -316,7 +328,7 @@ export function moveSigningBetweenTargets(
   if (fromTarget.path === toTarget.path) return;
   const fromSaved = parseSigning(fromTarget.entries);
   const fromValues = mergeSigning(fromSaved, drafts.files[fromTarget.path]?.signing);
-  clearSigningInTarget(fromTarget, drafts, controller);
+  if (!keepsSource(fromTarget, toTarget)) clearSigningInTarget(fromTarget, drafts, controller);
 
   const toSaved = parseSigning(toTarget.entries);
   controller.updateFile(toTarget.path, {

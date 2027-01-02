@@ -7,6 +7,8 @@ import { FILE_REF_PREFIX } from './profileModel';
 
 interface LayerFilesProps {
   layer: GitProfileLayer;
+  /** 看一台机器时，它还会用到的公共层。 */
+  common?: GitProfileLayer;
   busy: boolean;
   run: (action: () => Promise<GitProfileState>, done: string) => Promise<boolean>;
 }
@@ -20,7 +22,7 @@ const FileEditor: React.FC<LayerFilesProps & { file: GitProfileFile }> = ({ laye
         <div className="min-w-0">
           <div className="font-mono text-[13px] font-medium break-all text-[var(--gs-text)]">{file.name}</div>
           <div className="text-[12px] break-all text-[var(--gs-text-3)]">
-            {file.used_by.length > 0 ? `用于 ${file.used_by.join('、')}` : `没有设置使用它，应用时不会带上。引用方式：${FILE_REF_PREFIX}${file.name}`}
+            {file.used_by.length > 0 ? `用于 ${file.used_by.join('、')}` : `这一层没有设置使用它。没人使用的文件应用时不会带上。引用方式：${FILE_REF_PREFIX}${file.name}`}
           </div>
         </div>
         <div className="flex gap-2">
@@ -58,7 +60,8 @@ const FileEditor: React.FC<LayerFilesProps & { file: GitProfileFile }> = ({ laye
 };
 
 export const LayerFiles: React.FC<LayerFilesProps> = (props) => {
-  const { layer, busy, run } = props;
+  const { layer, common, busy, run } = props;
+  const shared = common?.files.filter((f) => !layer.files.some((own) => own.name === f.name)) ?? [];
   const [name, setName] = useState('');
   const trimmed = name.trim();
   const taken = layer.files.some((f) => f.name.toLowerCase() === trimmed.toLowerCase());
@@ -94,6 +97,14 @@ export const LayerFiles: React.FC<LayerFilesProps> = (props) => {
         </SmallButton>
         {taken && <span className="text-[12px] text-[var(--gs-danger-text)]">已有同名文件</span>}
       </form>
+      {common && shared.length > 0 && (
+        <>
+          <p className="pt-2 text-[13px] text-[var(--gs-text-2)]">下面是公共层的文件，改动会影响所有机器。</p>
+          {shared.map((f) => (
+            <FileEditor key={`${f.name}:${f.content}`} file={f} layer={common} busy={busy} run={run} />
+          ))}
+        </>
+      )}
     </div>
   );
 };

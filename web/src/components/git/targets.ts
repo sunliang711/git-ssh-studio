@@ -15,6 +15,8 @@ export interface GitTarget {
   /** 本次新增、还没有保存过的文件。 */
   isNew: boolean;
   entries: GitConfigEntry[];
+  /** 只有 Git 档案里的一层才有：显示用的层名。 */
+  layerLabel?: string;
 }
 
 export const homeOf = (git: GitOverview) => git.global_config.path.replace(/\/[^/]*$/, '');

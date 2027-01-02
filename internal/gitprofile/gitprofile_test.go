@@ -331,10 +331,10 @@ func TestApplyLocallyThenStatusAndStaleFiles(t *testing.T) {
 	if l := st.Local; !l.Installed || !l.UpToDate || !l.Linked || l.Machine != "mac" {
 		t.Fatalf("unexpected status: %+v", l)
 	}
-	st = must(s.SaveLayer(SaveLayerRequest{Revision: st.Common.Revision, Ops: []gitcfg.ConfigOp{
+	must(s.SaveSettings(SaveSettingsRequest{Layers: []LayerSettings{{Revision: st.Common.Revision, Ops: []gitcfg.ConfigOp{
 		{Action: "delete", Section: "core", Key: "excludesfile"},
-	}}))(t)
-	if st.Local.UpToDate {
+	}}}}))(t)
+	if must(s.State())(t).Local.UpToDate {
 		t.Error("editing the profile must mark this computer as outdated")
 	}
 	applyTo(t, s, "mac", "")
@@ -394,7 +394,7 @@ func TestEditingGuards(t *testing.T) {
 		"[user\n", "[http]\n\tproxy = http://a:b@c.test\n", "[url \"https://joe:pw@git.test/\"]\n\tinsteadOf = x\n",
 		"[github]\n\ttoken = abc\n", "# http://a:b@c.test\n",
 	} {
-		if _, err := s.SaveLayer(SaveLayerRequest{Revision: st.Common.Revision, Content: &bad}); err == nil {
+		if _, err := s.SaveLayer(SaveLayerRequest{Revision: st.Common.Revision, Content: bad}); err == nil {
 			t.Errorf("content must be rejected: %q", bad)
 		}
 	}
@@ -406,18 +406,11 @@ func TestEditingGuards(t *testing.T) {
 	}
 }
 
-func TestMoveCarriesFilesAndDeleteIsRecoverable(t *testing.T) {
+func TestRenameAndDeleteAreRecoverable(t *testing.T) {
 	s := newService(t)
 	sampleHome(t, s)
-	st := importAll(t, s, "mac")
-	st = must(s.Move(MoveRequest{
-		From: "", FromRevision: st.Common.Revision, To: "mac", ToRevision: st.Machines[0].Revision,
-		Section: "core", Key: "excludesfile",
-	}))(t)
-	if len(st.Common.Files) != 0 || len(st.Machines[0].Files) != 2 {
-		t.Fatalf("file did not move along: %+v", st)
-	}
-	st = must(s.RenameMachine(RenameMachineRequest{Name: "mac", NewName: "Mac"}))(t)
+	importAll(t, s, "mac")
+	st := must(s.RenameMachine(RenameMachineRequest{Name: "mac", NewName: "Mac"}))(t)
 	if st.Machines[0].Machine != "Mac" {
 		t.Fatalf("case-only rename failed: %+v", st.Machines)
 	}
@@ -426,7 +419,7 @@ func TestMoveCarriesFilesAndDeleteIsRecoverable(t *testing.T) {
 		t.Fatal("machine still listed")
 	}
 	backups := must(s.SafeFS.ListBackups())(t)
-	if len(backups) == 0 || len(backups[0].Files) != 3 {
+	if len(backups) == 0 || len(backups[0].Files) != 2 {
 		t.Errorf("deleted profile must be in the backups: %+v", backups)
 	}
 }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GitOverview } from '../../types/api';
 import type { FileDraft, GitDrafts, SharedDraft } from './draftTypes';
 
 const EMPTY: GitDrafts = { files: {} };
@@ -34,9 +33,9 @@ export interface GitDraftsController {
 
 /**
  * Git 页所有未保存的改动。放在 App 里，切换页面、切换配置文件、刷新状态都不会丢；
- * 只留在内存中，因为代理地址里可能带有账号密码。
+ * 只留在内存中，因为代理地址里可能带有账号密码。source 是已保存的内容，重新读取后换成新对象。
  */
-export function useGitDrafts(git: GitOverview | null): GitDraftsController {
+export function useGitDrafts(source: object | null): GitDraftsController {
   const [drafts, setDrafts] = useState<GitDrafts>(EMPTY);
   const savedRef = useRef<GitDrafts | null>(null);
 
@@ -63,7 +62,7 @@ export function useGitDrafts(git: GitOverview | null): GitDraftsController {
     if (!saved) return;
     savedRef.current = null;
     setDrafts((prev) => withoutSaved(prev, saved));
-  }, [git]);
+  }, [source]);
 
   const hasDrafts = drafts !== EMPTY && (Object.keys(drafts.files).length > 0 || Object.keys(drafts).length > 1);
   useEffect(() => {
