@@ -179,7 +179,25 @@ func Parse(text string) (*Tool, error) {
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return nil, errors.New("一个文件只能有一份说明书")
 	}
+	t.fillLists()
 	return t, t.validate()
+}
+
+// fillLists turns the lists that the manifest leaves out into empty ones, since the page goes through all of them.
+func (t *Tool) fillLists() {
+	fill(&t.Requires.Commands)
+	fill(&t.Status.Fields)
+	fill(&t.Status.Tables)
+	fill(&t.Actions)
+	for i := range t.Actions {
+		fill(&t.Actions[i].Params)
+	}
+}
+
+func fill[T any](list *[]T) {
+	if *list == nil {
+		*list = []T{}
+	}
 }
 
 func (r *root) tool(name string) (*Tool, error) {

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -440,5 +441,16 @@ func TestRealTools(t *testing.T) {
 	}
 	if len(c.Tools) == 0 {
 		t.Error("no tools")
+	}
+}
+
+func TestListsAreNeverNull(t *testing.T) {
+	tool, err := Parse("schema: 1\nid: a\ntitle: A\ncategory: c\nfiles: [a.sh]\nentry: a.sh\nprobe: {script: probe.sh}\n" +
+		"actions: [{id: x, title: X, risk: read, steps: [[x]]}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := json.Marshal(tool); err != nil || strings.Contains(string(raw), "null") {
+		t.Errorf("got %s %v", raw, err)
 	}
 }
