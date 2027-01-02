@@ -31,7 +31,7 @@ func TestServerSecurityAndEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := NewApp(p)
-	h := app.Handler()
+	h := signedIn(app)
 
 	// 1. Reject non-local Host header (DNS rebinding guard).
 	reqBadHost := httptest.NewRequest(http.MethodGet, "http://evil.com/api/doctor", nil)
@@ -277,7 +277,7 @@ func TestOverviewListsAreNeverNullOnEmptyHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewApp(p).Handler()
+	h := signedIn(NewApp(p))
 
 	for _, ep := range []string{"/api/git", "/api/ssh"} {
 		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:17890"+ep, nil)
@@ -294,89 +294,6 @@ func TestOverviewListsAreNeverNullOnEmptyHome(t *testing.T) {
 			if value == nil {
 				t.Errorf("GET %s: field %q is null, want an empty list", ep, field)
 			}
-		}
-	}
-}
-
-func TestServerListenHostSecurity(t *testing.T) {
-	p, err := paths.Discover(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Specific non-loopback host: allows that host and loopback, rejects unrelated Host and cross-origin POST.
-	appLAN := NewApp(p)
-	appLAN.ListenHost = "192.168.1.50"
-	hLAN := appLAN.Handler()
-
-	for _, tc := range []struct {
-		name   string
-		method string
-		host   string
-		origin string
-		want   int
-	}{
-		{"lan get", http.MethodGet, "192.168.1.50:17890", "", http.StatusOK},
-		{"loopback get", http.MethodGet, "127.0.0.1:17890", "", http.StatusOK},
-		{"evil host get", http.MethodGet, "evil.com:17890", "", http.StatusForbidden},
-		{"lan same-origin post", http.MethodPost, "192.168.1.50:17890", "http://192.168.1.50:17890", http.StatusOK},
-		{"lan wrong-port origin post", http.MethodPost, "192.168.1.50:17890", "http://192.168.1.50:9999", http.StatusForbidden},
-		{"lan cross-origin post", http.MethodPost, "192.168.1.50:17890", "https://attacker.example", http.StatusForbidden},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var body *bytes.Reader
-			target := "/healthz"
-			if tc.method == http.MethodPost {
-				target = "/api/git/simulate"
-				raw, _ := json.Marshal(map[string]string{"input": "https://github.com/a/b"})
-				body = bytes.NewReader(raw)
-			} else {
-				body = bytes.NewReader(nil)
-			}
-			req := httptest.NewRequest(tc.method, "http://"+tc.host+target, body)
-			req.Host = tc.host
-			if tc.origin != "" {
-				req.Header.Set("Origin", tc.origin)
-			}
-			rec := httptest.NewRecorder()
-			hLAN.ServeHTTP(rec, req)
-			if rec.Code != tc.want {
-				t.Fatalf("got %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
-			}
-		})
-	}
-
-	// Wildcard host (0.0.0.0 / ::): allows any Host (e.g. mDNS/Tailscale), still enforces same-origin / loopback Origin on writes.
-	for _, wildcard := range []string{"0.0.0.0", "::"} {
-		appWild := NewApp(p)
-		appWild.ListenHost = wildcard
-		hWild := appWild.Handler()
-
-		reqGet := httptest.NewRequest(http.MethodGet, "http://macmini.local:17890/healthz", nil)
-		reqGet.Host = "macmini.local:17890"
-		recGet := httptest.NewRecorder()
-		hWild.ServeHTTP(recGet, reqGet)
-		if recGet.Code != http.StatusOK {
-			t.Fatalf("wildcard %s GET macmini.local returned %d", wildcard, recGet.Code)
-		}
-
-		raw, _ := json.Marshal(map[string]string{"input": "https://github.com/a/b"})
-		reqSameOrigin := httptest.NewRequest(http.MethodPost, "http://macmini.local:17890/api/git/simulate", bytes.NewReader(raw))
-		reqSameOrigin.Host = "macmini.local:17890"
-		reqSameOrigin.Header.Set("Origin", "http://macmini.local:17890")
-		recSameOrigin := httptest.NewRecorder()
-		hWild.ServeHTTP(recSameOrigin, reqSameOrigin)
-		if recSameOrigin.Code != http.StatusOK {
-			t.Fatalf("wildcard %s same-origin POST returned %d: %s", wildcard, recSameOrigin.Code, recSameOrigin.Body.String())
-		}
-
-		reqEvilOrigin := httptest.NewRequest(http.MethodPost, "http://macmini.local:17890/api/git/simulate", bytes.NewReader(raw))
-		reqEvilOrigin.Host = "macmini.local:17890"
-		reqEvilOrigin.Header.Set("Origin", "https://attacker.example")
-		recEvilOrigin := httptest.NewRecorder()
-		hWild.ServeHTTP(recEvilOrigin, reqEvilOrigin)
-		if recEvilOrigin.Code != http.StatusForbidden {
-			t.Fatalf("wildcard %s cross-origin POST expected 403, got %d", wildcard, recEvilOrigin.Code)
 		}
 	}
 }

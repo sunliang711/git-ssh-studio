@@ -17,7 +17,7 @@ func TestGitProfileEndpoints(t *testing.T) {
 	if err := os.WriteFile(p.GitConfig, []byte("[user]\n\tname = demo\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := NewApp(p).Handler()
+	h := signedIn(NewApp(p))
 	for _, tc := range []struct {
 		method, path, body string
 		status             int
@@ -52,7 +52,7 @@ func TestRenamingSSHHostUpdatesItsGitProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewApp(p).Handler()
+	h := signedIn(NewApp(p))
 	post := func(path, body string) string {
 		t.Helper()
 		req := httptest.NewRequest("POST", "http://127.0.0.1:17890"+path, strings.NewReader(body))

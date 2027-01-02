@@ -501,6 +501,7 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 ├── git-profiles/          现有，可改到其他目录
 ├── backups/               现有
 ├── session-token          新增
+├── page-addresses         新增，记录运行中的页面地址，供 opsctl open 使用
 ├── status/<主机>.json     新增
 └── jobs/<任务编号>/       新增，含 job.json 和 output.log
 ```
@@ -514,6 +515,7 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 | 接口 | 用途 |
 |---|---|
 | `POST /api/session` | 用令牌换取会话 |
+| `GET /api/session` | 检查会话是否有效 |
 | `GET /api/hosts` | 可管理的主机与缓存状态 |
 | `POST /api/hosts/{alias}/probe` | 探测一台主机，可附带 sudo 密码 |
 | `GET /api/tools` | 工具定义与加载错误 |

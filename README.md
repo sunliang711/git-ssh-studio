@@ -43,9 +43,23 @@ curl -fsSL https://raw.githubusercontent.com/sunliang711/ops-studio/refs/heads/m
 
 ```bash
 opsctl [serve] [--host 127.0.0.1] [--port 17890] [--listen ADDR] [--no-open]   # 启动服务（默认 127.0.0.1:17890）
+opsctl open                                                                    # 打印登录地址，在 macOS 上同时打开浏览器
 opsctl doctor                                                                  # 执行环境体检
 opsctl version                                                                 # 查看版本
 ```
+
+## 打开页面
+
+页面能修改 SSH 配置、推送脚本，所以只接受本机访问，并且要先登录：
+
+- 在 macOS 上启动时会自动打开浏览器并登录。在 Linux 上，或者页面提示会话已失效时，运行 `opsctl open`，用它给出的地址打开。
+- 这个地址里带有访问令牌，不要发给别人。令牌保存在 `~/.local/state/opsctl/session-token`，删除该文件并重启 `opsctl`，所有已登录的页面都会失效。
+
+要从另一台电脑打开页面，用 SSH 隧道。假设 `opsctl` 运行在 `server` 上：
+
+1. 在 `server` 上运行 `opsctl --no-open`。
+2. 在自己的电脑上运行 `ssh -L 17890:127.0.0.1:17890 server`。本机的 17890 已被占用时，换一个端口，例如 `-L 17891:127.0.0.1:17890`。
+3. 在 `server` 上运行 `opsctl open`，把地址粘贴到自己电脑的浏览器里。第 2 步换过端口的，地址里的端口也要一起改。
 
 ## 多台机器共用 Git 配置
 
@@ -76,3 +90,15 @@ make build
 ```
 
 构建产物输出至 `bin/opsctl`。
+
+开发前端时，先启动后端并允许开发服务器的地址，再启动前端：
+
+```bash
+bin/opsctl --dev-origin http://localhost:5173
+```
+
+```bash
+cd web && npm run dev
+```
+
+地址要和浏览器里打开的完全一致：`localhost` 和 `127.0.0.1` 不能混用。

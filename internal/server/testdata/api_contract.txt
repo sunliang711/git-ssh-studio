@@ -1,5 +1,8 @@
 # Endpoints and the fields of their responses. Update with: go test ./internal/server -update
 
+GET /api/session: object
+  status: string
+
 GET /api/doctor: object
   paths: object
     backup_dir: string

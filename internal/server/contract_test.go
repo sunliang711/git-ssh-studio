@@ -205,7 +205,11 @@ func TestAPIContract(t *testing.T) {
 	}
 	app := NewApp(p)
 	t.Cleanup(func() { app.ROSDrop.Revoke() })
-	c := &contract{t: t, h: app.Handler(), types: make(map[string]reflect.Type)}
+	c := &contract{t: t, h: signedIn(app), types: make(map[string]reflect.Type)}
+
+	c.call("GET", "/api/session", "", new(struct {
+		Status string `json:"status"`
+	}))
 
 	// SSH hosts. Creating one leaves a backup to restore.
 	edit := new(sshcfg.EditResult)

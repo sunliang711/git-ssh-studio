@@ -33,12 +33,22 @@ import type {
   TunnelPayload,
 } from '../types/api';
 
+/** 会话失效时在 window 上触发，detail 是原因。 */
+export const SESSION_LOST = 'opsctl:session-lost';
+
+export class SessionLostError extends Error {}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   });
   const data = await res.json().catch(() => ({}));
+  // 加密档案密码错误也是 401，所以要看 code 才能确定是会话失效。
+  if (res.status === 401 && data.code === 'session') {
+    window.dispatchEvent(new CustomEvent(SESSION_LOST, { detail: data.error }));
+    throw new SessionLostError(data.error);
+  }
   if (!res.ok) {
     throw new Error(data.error || `请求失败 (${res.status})`);
   }
@@ -49,6 +59,11 @@ const post = <T>(url: string, payload: unknown) =>
   request<T>(url, { method: 'POST', body: JSON.stringify(payload) });
 
 const machineQuery = (machine: string) => `?machine=${encodeURIComponent(machine)}`;
+
+export const sessionApi = {
+  check: () => request<unknown>('/api/session'),
+  start: (token: string) => post<unknown>('/api/session', { token }),
+};
 
 /** Git 档案接口；修改类接口都返回最新的整页状态。 */
 export const gitProfileApi = {

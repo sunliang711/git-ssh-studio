@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
 
@@ -36,7 +35,10 @@ type App struct {
 	ROS        *ros.Service
 	ROSDrop    *ros.DropManager
 	UI         fs.FS
-	ListenHost string
+	// Token opens the page, see LoadToken. Without one every API call is refused.
+	Token string
+	// DevOrigin is the address of the front-end dev server, which may call the API from its own port.
+	DevOrigin string
 }
 
 // NewApp constructs a wired App from discovered Paths.
@@ -75,16 +77,22 @@ func (a *App) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	a.apiRoutes(mux.HandleFunc)
+	mux.HandleFunc("POST /api/session", a.handleStartSession)
+	a.apiRoutes(func(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(pattern, a.requireSession(handler))
+	})
 
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())
 
-	return securityMiddleware(mux, a.ListenHost)
+	return securityMiddleware(mux, a.DevOrigin)
 }
 
-// apiRoutes registers every API endpoint. It is the only list of them, so that tests can go through all.
+// apiRoutes registers every API endpoint that needs a session, which is all but the one that starts it. It is
+// the only list of them, so that tests can go through all.
 func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWriter, *http.Request))) {
+	handle("GET /api/session", a.handleGetSession)
+
 	// Doctor & backups
 	handle("GET /api/doctor", a.handleDoctor)
 	handle("GET /api/backups", a.handleListBackups)
@@ -150,22 +158,23 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 	handle("POST /api/fs/pick-dir", a.handleFSPickDir)
 }
 
-func securityMiddleware(next http.Handler, listenHost string) http.Handler {
+// securityMiddleware keeps other web pages out: the Host check stops names that were pointed at this computer,
+// and the Origin check stops pages served from any other address or port.
+func securityMiddleware(next http.Handler, devOrigin string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isAllowedHostHeader(r.Host, listenHost) {
+		if !IsLoopbackHost(r.Host) {
 			writeError(w, http.StatusForbidden, "forbidden Host header")
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			if origin := r.Header.Get("Origin"); origin != "" && !isAllowedOrigin(origin, r.Host) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			origin := r.Header.Get("Origin")
+			if !strings.EqualFold(origin, "http://"+r.Host) && (devOrigin == "" || origin != devOrigin) {
 				writeError(w, http.StatusForbidden, "forbidden Origin header")
 				return
 			}
 		}
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+		// A page on another port counts as the same site, so it could otherwise frame this one and steal clicks.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -180,74 +189,14 @@ func extractHost(hostPort string) string {
 	return strings.Trim(hostPort, "[]")
 }
 
-func isLoopbackHost(host string) bool {
+// IsLoopbackHost reports whether a host, with or without a port, is this computer itself.
+func IsLoopbackHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(extractHost(host)))
 	if h == "127.0.0.1" || h == "localhost" || h == "::1" {
 		return true
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
-}
-
-func isWildcardHost(host string) bool {
-	h := strings.TrimSpace(strings.Trim(host, "[]"))
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsUnspecified()
-}
-
-func isAllowedHostHeader(reqHost, listenHost string) bool {
-	if reqHost == "" {
-		return true
-	}
-	lh := strings.ToLower(strings.TrimSpace(strings.Trim(listenHost, "[]")))
-	if lh == "" || isLoopbackHost(lh) {
-		return isLoopbackHost(reqHost)
-	}
-	if isWildcardHost(lh) {
-		return true
-	}
-	rh := strings.ToLower(strings.TrimSpace(extractHost(reqHost)))
-	return isLoopbackHost(rh) || rh == lh
-}
-
-func isAllowedOrigin(origin, reqHost string) bool {
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return false
-	}
-	if isLoopbackHost(u.Hostname()) {
-		return true
-	}
-	return originMatchesRequestHost(u, reqHost)
-}
-
-func originMatchesRequestHost(u *url.URL, reqHost string) bool {
-	if reqHost == "" {
-		return false
-	}
-	if strings.EqualFold(u.Host, reqHost) {
-		return true
-	}
-	reqHostname, reqPort, err := net.SplitHostPort(reqHost)
-	if err != nil {
-		reqHostname = strings.Trim(reqHost, "[]")
-		reqPort = ""
-	}
-	if !strings.EqualFold(u.Hostname(), reqHostname) {
-		return false
-	}
-	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
-	origPort := u.Port()
-	if origPort == "" {
-		origPort = defaultPort
-	}
-	if reqPort == "" {
-		reqPort = defaultPort
-	}
-	return origPort == reqPort
 }
 
 func (a *App) spaHandler() http.Handler {
