@@ -69,6 +69,8 @@ type snapshot struct {
 	Files map[string]string
 	// Effective lists ~/.gitconfig settings with plain includes resolved.
 	Effective []originEntry
+	// Profiles lists the include.path values of ~/.gitconfig that load a generated profile.
+	Profiles []string
 	// Found reports which of the requested paths and commands exist.
 	Found map[string]bool
 }
@@ -129,6 +131,14 @@ if [ -e "$main" ]; then
   [ -f "$main" ] && [ -r "$main" ] || fail "~/.gitconfig 无法读取"
   emit "file ` + mainConfigRel + `" < "$main"
   git config --file "$main" --includes --show-origin --list -z </dev/null 2>/dev/null | emit effective
+  git config --file "$main" --no-includes --get-all include.path </dev/null 2>/dev/null | while IFS= read -r p; do
+    case $p in
+      "~/"*) f=$HOME/${p#"~/"} ;;
+      /*) f=$p ;;
+      *) f=$HOME/$p ;;
+    esac
+    grep -q '^` + profileMarker + `' "$f" 2>/dev/null && say "profile $p"
+  done
 fi
 managed="$HOME/` + at.config() + `"
 [ -f "$managed" ] && emit "file ` + at.config() + `" < "$managed"
@@ -201,6 +211,8 @@ func takeSnapshot(ctx context.Context, run scriptRunner, at layout, probes []str
 			snap.GitVersion = strings.TrimPrefix(rest, "git version ")
 		case "home":
 			snap.Home = path.Clean(rest)
+		case "profile":
+			snap.Profiles = append(snap.Profiles, rest)
 		case "found":
 			snap.Found[rest] = true
 		}

@@ -1,9 +1,13 @@
 package gitprofile
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"ops-studio/internal/gitcfg"
@@ -55,6 +59,47 @@ func (l layout) linked(entries []gitcfg.ConfigEntry, home string) (linked, first
 		}
 	}
 	return false, false
+}
+
+// elsewhere returns the includes that load a profile from another folder, as left behind after the
+// install folder was changed. The one in effect, which is the last, comes first.
+func (l layout) elsewhere(profiles []string, home string) []string {
+	var out []string
+	for _, value := range slices.Backward(profiles) {
+		if includedFile(home, value) != path.Join(home, l.config()) && !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// replaceIncludes points the old include in effect at the installed profile, which keeps its place and so
+// its priority, and drops the others. All of them go when add is false.
+func (l layout) replaceIncludes(content string, old []string, add bool) (string, error) {
+	tmp, err := os.MkdirTemp("", "opsctl-git-include-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	file := filepath.Join(tmp, "config")
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		return "", err
+	}
+	for i, value := range old {
+		args := []string{"config", "--file", file, "--unset-all", "include.path"}
+		if add && i == 0 {
+			// Of several equal lines, git keeps the place of the last one.
+			args = []string{"config", "--file", file, "--replace-all", "include.path", "~/" + l.config()}
+		}
+		cmd := exec.Command("git", append(args, "^"+regexp.QuoteMeta(value)+"$")...)
+		cmd.Dir = tmp
+		cmd.Env = gitEnv(tmp)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("无法替换 ~/.gitconfig 里引入旧档案的那一行: %s", strings.TrimSpace(string(out)))
+		}
+	}
+	raw, err := os.ReadFile(file)
+	return string(raw), err
 }
 
 // includedFile returns the file that an include.path of ~/.gitconfig stands for.

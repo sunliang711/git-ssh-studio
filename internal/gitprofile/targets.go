@@ -163,9 +163,9 @@ func (s *Service) targetsFor(names []string) (map[string]localsettings.GitTarget
 			hasLocal = hasLocal || t.Alias == ""
 		}
 	}
-	if _, installed, ok := s.installedProfile(); ok && !hasLocal && slices.Contains(names, installed) {
-		if _, chosen := out[installed]; !chosen {
-			out[installed] = localsettings.GitTarget{}
+	if p, ok := s.installedProfile(); ok && !hasLocal && slices.Contains(names, p.machine) {
+		if _, chosen := out[p.machine]; !chosen {
+			out[p.machine] = localsettings.GitTarget{}
 		}
 	}
 	return out, nil
@@ -240,7 +240,7 @@ func (s *Service) remoteTargetStatus(store, machine, applied string) string {
 
 func (b *bundle) fingerprint() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%d\x00%s", len(b.Config), b.Config)
+	fmt.Fprintf(h, "%s\x00%d\x00%s", b.At.dir, len(b.Config), b.Config)
 	for _, name := range b.fileNames() {
 		fmt.Fprintf(h, "%s\x00%d\x00%s", name, len(b.Files[name]), b.Files[name])
 	}

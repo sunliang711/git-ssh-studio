@@ -91,14 +91,21 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 		return nil, fmt.Errorf("目标的 ~/.gitconfig %w", err)
 	}
 	p.Overlaps = findOverlaps(b, entries)
-	updated, err := planMainConfig(b.At, main, entries, snap.Home, p.Overlaps, removeKeys)
+	old := b.At.elsewhere(snap.Profiles, snap.Home)
+	updated, err := planMainConfig(b.At, main, entries, snap.Home, old, p.Overlaps, removeKeys)
 	if err != nil {
 		return nil, err
 	}
 	add(mainConfigRel, updated)
 
-	linked, first := b.At.linked(entries, snap.Home)
-	if linked && !first {
+	for _, value := range old {
+		dir := path.Dir(displayIn(snap.Home, includedFile(snap.Home, value)))
+		p.Warnings = append(p.Warnings, fmt.Sprintf("对方现在用的是 %s 里的档案，应用后改用 ~/%s；旧目录里的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理", dir, b.At.dir))
+	}
+	if entries, err = parseConfig(updated); err != nil {
+		return nil, fmt.Errorf("修改后的 ~/.gitconfig %w", err)
+	}
+	if _, first := b.At.linked(entries, snap.Home); !first {
 		p.Warnings = append(p.Warnings, "对方 ~/.gitconfig 里引入档案的那一行不在最前面，位置没有改动；写在它前面的同名设置会被档案覆盖")
 	}
 	p.Warnings = append(p.Warnings, otherIncludeWarnings(b, snap)...)
@@ -106,7 +113,7 @@ func makePlan(b *bundle, snap *snapshot, removeKeys []string) (*plan, error) {
 	return p, nil
 }
 
-func planMainConfig(at layout, main string, entries []gitcfg.ConfigEntry, home string, overlaps []Overlap, removeKeys []string) (string, error) {
+func planMainConfig(at layout, main string, entries []gitcfg.ConfigEntry, home string, old []string, overlaps []Overlap, removeKeys []string) (string, error) {
 	updated := main
 	if len(removeKeys) > 0 {
 		settings := settingsByID(entries)
@@ -122,7 +129,11 @@ func planMainConfig(at layout, main string, entries []gitcfg.ConfigEntry, home s
 			return "", err
 		}
 	}
-	if linked, _ := at.linked(entries, home); !linked {
+	linked, _ := at.linked(entries, home)
+	if len(old) > 0 {
+		return at.replaceIncludes(updated, old, !linked)
+	}
+	if !linked {
 		// The include goes first so that whatever this computer already has keeps priority.
 		block := "[include]\n\tpath = ~/" + at.config() + "\n"
 		if updated = withFinalNewline(updated); updated != "" {
@@ -164,13 +175,16 @@ func findOverlaps(b *bundle, entries []gitcfg.ConfigEntry) []Overlap {
 // otherIncludeWarnings points out settings in the target's other included files that beat the profile.
 func otherIncludeWarnings(b *bundle, snap *snapshot) []string {
 	profile := settingsByID(b.Entries)
-	mainPath, managed := path.Join(snap.Home, mainConfigRel), path.Join(snap.Home, b.At.config())
+	known := []string{path.Join(snap.Home, mainConfigRel), path.Join(snap.Home, b.At.config())}
+	for _, value := range snap.Profiles {
+		known = append(known, includedFile(snap.Home, value))
+	}
 	byOrigin := make(map[string][]string)
 	var origins []string
 	for _, e := range snap.Effective {
 		origin := path.Clean(e.Origin)
 		id := entryID(e.ConfigEntry)
-		if _, covered := profile[id]; !covered || origin == mainPath || origin == managed || isMultiValued(id) {
+		if _, covered := profile[id]; !covered || slices.Contains(known, origin) || isMultiValued(id) {
 			continue
 		}
 		if _, seen := byOrigin[origin]; !seen {
@@ -182,13 +196,16 @@ func otherIncludeWarnings(b *bundle, snap *snapshot) []string {
 	}
 	var out []string
 	for _, origin := range origins {
-		display := origin
-		if rest, ok := strings.CutPrefix(origin, snap.Home+"/"); ok {
-			display = "~/" + rest
-		}
-		out = append(out, fmt.Sprintf("对方引入的 %s 也设置了 %s，会盖过档案里的值", display, strings.Join(byOrigin[origin], "、")))
+		out = append(out, fmt.Sprintf("对方引入的 %s 也设置了 %s，会盖过档案里的值", displayIn(snap.Home, origin), strings.Join(byOrigin[origin], "、")))
 	}
 	return out
+}
+
+func displayIn(home, file string) string {
+	if rest, ok := strings.CutPrefix(file, home+"/"); ok {
+		return "~/" + rest
+	}
+	return file
 }
 
 // probesFor lists the paths ("~/x", "/x") and commands ("cmd:x") a profile needs on the target.

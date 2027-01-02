@@ -88,11 +88,14 @@ func (c *collector) collect(file, owner string) ([]gitcfg.ConfigEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	managed := filepath.Join(c.svc.Paths.HomeDir, filepath.FromSlash(c.svc.layout().config()))
+	generated := make(map[string]bool)
 	var out []gitcfg.ConfigEntry
 	for _, e := range raw {
 		// Settings that come from an installed profile are already in the store.
-		if filepath.Clean(e.Origin) == managed || (isSection(e.Section, "include") && e.Subsection == "") {
+		if _, seen := generated[e.Origin]; !seen {
+			_, generated[e.Origin] = readProfile(e.Origin)
+		}
+		if generated[e.Origin] || (isSection(e.Section, "include") && e.Subsection == "") {
 			continue
 		}
 		entry := e.ConfigEntry

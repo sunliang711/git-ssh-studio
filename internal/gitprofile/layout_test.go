@@ -65,3 +65,99 @@ func TestCustomInstallDir(t *testing.T) {
 		}
 	})
 }
+
+// After OPSCTL_GIT_DIR changed, the old include would come later in ~/.gitconfig and win over the new one.
+func TestChangingInstallDirReplacesOldInclude(t *testing.T) {
+	s := imported(t)
+	check := func(t *testing.T, home string, install func(t *testing.T) string) {
+		t.Helper()
+		main := filepath.Join(home, ".gitconfig")
+		const oldFile = ".config/opsctl/git/profile.gitconfig"
+		write(t, filepath.Join(home, oldFile), profileMarker+" mac\n[user]\n\tname = Old\n")
+		write(t, filepath.Join(home, "a+b/profile.gitconfig"), profileMarker+" mac\n[user]\n\tname = Older\n")
+		write(t, filepath.Join(home, "extra"), "[color]\n\tui = never\n")
+		write(t, main, "# mine\n[core]\n\tpager = cat\n[include]\n\tpath = ~/"+oldFile+"\n\tpath = ~/extra\n[alias]\n\tst = status\n"+
+			"[include]\n\tpath = "+home+"/a+b/profile.gitconfig\n\tpath = ~/"+oldFile+"\n")
+
+		out := install(t)
+		want := "# mine\n[core]\n\tpager = cat\n[include]\n\tpath = ~/extra\n[alias]\n\tst = status\n[include]\n\tpath = ~/new/git/profile.gitconfig\n"
+		if got := read(t, main); got != want {
+			t.Errorf("unexpected ~/.gitconfig:\n%s\n%s", got, out)
+		}
+		if got := effective(t, home, home, "user.name"); got != "Demo" {
+			t.Errorf("user.name = %q", got)
+		}
+		if !strings.Contains(out, "/.config/opsctl/git 里的档案") || !strings.Contains(out, "/a+b 里的档案") {
+			t.Errorf("the old folders must be named:\n%s", out)
+		}
+		if strings.Contains(out, "会盖") {
+			t.Errorf("an old profile is no competing setting:\n%s", out)
+		}
+		if !exists(filepath.Join(home, oldFile)) {
+			t.Error("the old folder must stay")
+		}
+		if out = install(t); strings.Contains(out, "里的档案") || read(t, main) != want {
+			t.Errorf("a second run must change nothing:\n%s", out)
+		}
+	}
+	moveInstallDir(s, "new/git")
+
+	t.Run("apply", func(t *testing.T) {
+		home := newTarget(t)
+		remoteTo(s, "sh", home)
+		check(t, home, func(t *testing.T) string {
+			return strings.Join(applyTo(t, s, "mac", "box").Warnings, "\n")
+		})
+	})
+	forEachShell(t, func(t *testing.T, shell string) {
+		home := newTarget(t)
+		dir := unpackExport(t, s, "mac")
+		check(t, home, func(t *testing.T) string {
+			out, err := runInstall(t, shell, dir, home)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			return out
+		})
+	})
+}
+
+func TestStatusAfterChangingInstallDir(t *testing.T) {
+	s := imported(t)
+	must(s.CreateMachine(CreateMachineRequest{Name: "plain"}))(t)
+	remoteTo(s, "sh", newTarget(t))
+	applyTo(t, s, "plain", "box")
+	applyTo(t, s, "mac", "")
+	status := func() (local, remote string) {
+		for _, m := range must(s.State())(t).Machines {
+			if m.Machine == "mac" {
+				local = m.Target.Status
+			} else {
+				remote = m.Target.Status
+			}
+		}
+		return local, remote
+	}
+	if local, remote := status(); local != targetCurrent || remote != targetCurrent {
+		t.Fatalf("after applying: %s, %s", local, remote)
+	}
+
+	moveInstallDir(s, "new/git")
+	if local, remote := status(); local != targetOutdated || remote != targetOutdated {
+		t.Errorf("after the change: %s, %s", local, remote)
+	}
+	if st := must(s.State())(t).Local; !st.Installed || !st.Linked || st.Machine != "mac" {
+		t.Errorf("the old profile is still in effect: %+v", st)
+	}
+	for _, it := range must(s.PreviewImport("mac"))(t).Items {
+		if it.ID == "push.default" && len(it.Values) != 1 {
+			t.Errorf("settings of the old profile must not be imported: %+v", it)
+		}
+	}
+
+	applyTo(t, s, "mac", "")
+	applyTo(t, s, "plain", "box")
+	if local, remote := status(); local != targetCurrent || remote != targetCurrent {
+		t.Errorf("after applying again: %s, %s", local, remote)
+	}
+}

@@ -146,32 +146,63 @@ func profileOf(config string) (machine string, ok bool) {
 	return "", false
 }
 
-// installedProfile reads the profile installed on this computer and the machine it was made for.
-func (s *Service) installedProfile() (config, machine string, ok bool) {
-	raw, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(s.layout().config())))
+// installed is a profile found on this computer.
+type installed struct {
+	config, machine string
+	// linked tells whether ~/.gitconfig includes it.
+	linked bool
+	// moved is set while ~/.gitconfig still uses the profile in another folder, after OPSCTL_GIT_DIR changed.
+	moved bool
+}
+
+func readProfile(file string) (p installed, ok bool) {
+	raw, err := os.ReadFile(file)
 	if err != nil {
-		return "", "", false
+		return p, false
 	}
-	machine, ok = profileOf(string(raw))
-	return string(raw), machine, ok
+	p.config = string(raw)
+	p.machine, ok = profileOf(p.config)
+	return p, ok
+}
+
+// installedProfile finds the profile in use on this computer, or else one that is installed but not included.
+func (s *Service) installedProfile() (installed, bool) {
+	at := s.layout()
+	var entries []gitcfg.ConfigEntry
+	if main, err := os.ReadFile(s.Paths.GitConfig); err == nil {
+		entries, _ = parseConfig(string(main))
+	}
+	p, ok := readProfile(s.Paths.ExpandHome("~/" + at.config()))
+	if linked, _ := at.linked(entries, s.Paths.HomeDir); linked {
+		p.linked = true
+		return p, ok
+	}
+	for _, e := range entries {
+		if entryID(e) != "include.path" {
+			continue
+		}
+		if old, found := readProfile(includedFile(s.Paths.HomeDir, e.Value)); found {
+			old.linked, old.moved = true, true
+			return old, true
+		}
+	}
+	return p, ok
 }
 
 func (s *Service) localStatus(store string) LocalStatus {
-	config, machine, ok := s.installedProfile()
+	p, ok := s.installedProfile()
 	if !ok {
 		return LocalStatus{}
 	}
-	st := LocalStatus{Installed: true, Machine: machine}
-	if main, err := os.ReadFile(s.Paths.GitConfig); err == nil {
-		if entries, err := parseConfig(string(main)); err == nil {
-			st.Linked, _ = s.layout().linked(entries, s.Paths.HomeDir)
-		}
+	st := LocalStatus{Installed: true, Machine: p.machine, Linked: p.linked}
+	if p.moved {
+		return st
 	}
-	b, err := s.buildBundle(store, machine)
+	b, err := s.buildBundle(store, p.machine)
 	if err != nil {
 		return st
 	}
-	st.UpToDate = b.Config == config
+	st.UpToDate = b.Config == p.config
 	for name, content := range b.Files {
 		have, err := os.ReadFile(filepath.Join(s.Paths.HomeDir, filepath.FromSlash(b.At.files()+name)))
 		if err != nil || string(have) != content {

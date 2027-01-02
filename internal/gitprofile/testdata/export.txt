@@ -80,10 +80,9 @@ compare() {
   if ! have=$(ask_git "$T/main" --get-all "$1"); then
     # Another file included by ~/.gitconfig may still win. Old versions of git cannot tell.
     from=$(git config --file "$MAIN" --includes --show-origin --get "$1" </dev/null 2>/dev/null | sed -n '1s/^file:\([^	]*\)	.*/\1/p')
-    case $from in
-      "" | "$DEST/profile.gitconfig") ;;
-      *) warn "$1 在 ~/.gitconfig 引入的 $from 里也有设置，会盖住档案的值" ;;
-    esac
+    if [ -n "$from" ] && ! is_profile "$from"; then
+      warn "$1 在 ~/.gitconfig 引入的 $from 里也有设置，会盖住档案的值"
+    fi
     return 0
   fi
   want=$(ask_git "$SRC/profile.gitconfig" --get-all "$1")
@@ -94,18 +93,44 @@ compare() {
   say "  - $1 = $(printf '%s' "$have" | tr '\n' ' ' | sed 's#://[^/@ ]*@#://***@#g')$note" >> "$T/conflicts"
 }
 
+# included VALUE: the file that an include.path of ~/.gitconfig stands for.
+included() {
+  case $1 in
+    "~/"*) say "$HOME/${1#"~/"}" ;;
+    /*) say "$1" ;;
+    *) say "$HOME/$1" ;;
+  esac
+}
+
 # linked FILE: does FILE already include the profile?
 linked() {
   ask_git "$1" --get-all include.path > "$T/includes" 2>/dev/null
   while IFS= read -r p; do
-    case $p in
-      "~/"*) p=$HOME/${p#"~/"} ;;
-      /*) ;;
-      *) p=$HOME/$p ;;
-    esac
-    if [ "$p" = "$DEST/profile.gitconfig" ]; then return 0; fi
+    if [ "$(included "$p")" = "$DEST/profile.gitconfig" ]; then return 0; fi
   done < "$T/includes"
   return 1
+}
+
+# replace_includes FILE: where FILE includes a profile in another folder, include this one instead. The line
+# in effect, which is the last, keeps its place and the others go.
+replace_includes() {
+  ask_git "$1" --get-all include.path > "$T/includes" 2>/dev/null
+  : > "$T/old"
+  while IFS= read -r p; do
+    old=$(included "$p")
+    if [ "$old" = "$DEST/profile.gitconfig" ] || ! is_profile "$old"; then continue; fi
+    pattern="^$(printf '%s' "$p" | sed 's/[][\.*^$+?(){}|]/\\&/g')\$"
+    say "$pattern" >> "$T/old"
+    say "现在用的是 ${old%/*} 里的档案，会改用新目录。旧目录里的 profile.gitconfig 和 files 不会自动删除，确认没问题后可以自己清理。"
+  done < "$T/includes"
+  if [ -s "$T/old" ] && ! linked "$1"; then
+    ask_git "$1" --replace-all include.path "~/$DIR/profile.gitconfig" "$(sed -n '$p' "$T/old")" || return 1
+  fi
+  while IFS= read -r pattern; do
+    if ask_git "$1" --get-all include.path "$pattern" >/dev/null; then
+      ask_git "$1" --unset-all include.path "$pattern" || return 1
+    fi
+  done < "$T/old"
 }
 
 # is_profile FILE: was FILE generated from a profile?
@@ -216,6 +241,7 @@ main() {
       say "会保留这些原有设置。想改用档案的值，运行 sh install.sh --replace"
     fi
   fi
+  replace_includes "$T/main" || fail "无法替换 ~/.gitconfig 里引入旧档案的那一行，未做任何修改"
   if linked "$T/main"; then
     case $(ask_git "$T/main" --list | sed -n 1p) in
       include.path=*) ;;
