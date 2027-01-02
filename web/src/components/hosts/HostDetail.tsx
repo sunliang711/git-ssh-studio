@@ -99,7 +99,7 @@ export const HostDetail: React.FC<{
         className="inline-flex items-center gap-1.5 text-[13px] text-[var(--gs-text-2)] hover:text-[var(--gs-text)]"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        全部主机
+        返回主机状态
       </button>
 
       <Card>

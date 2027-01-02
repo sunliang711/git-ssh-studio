@@ -10,11 +10,10 @@ import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
 import { GitProfilePage } from './pages/GitProfilePage';
 import { HistoryPage } from './pages/HistoryPage';
-import { HostsPage } from './pages/HostsPage';
 import { JobsPage } from './pages/JobsPage';
 import { RosPage } from './pages/RosPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { SshPage } from './pages/SshPage';
+import { SshWorkspacePage, type SshSubView } from './pages/SshWorkspacePage';
 import { TunnelPage } from './pages/TunnelPage';
 import type {
   BackupRecord,
@@ -37,17 +36,38 @@ interface Route {
   detail: string;
 }
 
-const routeFromHash = (): Route => {
-  const [id, ...rest] = window.location.hash.replace(/^#\/?/, '').split('/');
-  if (!navItems.some((item) => item.id === id)) return { tab: 'doctor', detail: '' };
+const decodeSegment = (s: string) => {
   try {
-    return { tab: id as NavTab, detail: decodeURIComponent(rest.join('/')) };
+    return decodeURIComponent(s);
   } catch {
-    return { tab: id as NavTab, detail: '' };
+    return s;
   }
 };
 
-const hashOf = ({ tab, detail }: Route) => `#${tab}${detail ? `/${encodeURIComponent(detail)}` : ''}`;
+const routeFromHash = (): Route => {
+  const [rawId, ...rest] = window.location.hash.replace(/^#\/?/, '').split('/');
+  const decodedRest = rest.map(decodeSegment).filter(Boolean).join('/');
+  // 兼容旧的 #hosts 和 #hosts/<alias> 地址，统一落到「SSH 主机 -> 主机状态」。
+  if (rawId === 'hosts') {
+    return { tab: 'ssh', detail: decodedRest ? `status/${decodedRest}` : 'status' };
+  }
+  if (!navItems.some((item) => item.id === rawId)) return { tab: 'doctor', detail: '' };
+  return { tab: rawId as NavTab, detail: decodedRest };
+};
+
+const hashOf = ({ tab, detail }: Route) =>
+  `#${tab}${detail ? `/${detail.split('/').filter(Boolean).map(encodeURIComponent).join('/')}` : ''}`;
+
+function parseSshDetail(detail: string): { subView: SshSubView; statusAlias: string; editingAlias: string } {
+  if (detail === 'status') return { subView: 'status', statusAlias: '', editingAlias: '' };
+  if (detail.startsWith('status/')) {
+    return { subView: 'status', statusAlias: detail.slice('status/'.length), editingAlias: '' };
+  }
+  if (detail.startsWith('edit/')) {
+    return { subView: 'config', statusAlias: '', editingAlias: detail.slice('edit/'.length) };
+  }
+  return { subView: 'config', statusAlias: '', editingAlias: '' };
+}
 
 export const App: React.FC = () => {
   const [route, setRoute] = useState<Route>(routeFromHash);
@@ -207,20 +227,30 @@ export const App: React.FC = () => {
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
   }, [ssh]);
 
+  const sshRoute = useMemo(() => (tab === 'ssh' ? parseSshDetail(detail) : null), [tab, detail]);
+
+  const layoutDetail = useMemo<string | string[]>(() => {
+    if (tab === 'jobs') return detail;
+    if (tab === 'ssh' && sshRoute?.subView === 'status') {
+      return sshRoute.statusAlias ? ['主机状态', sshRoute.statusAlias] : ['主机状态'];
+    }
+    return '';
+  }, [tab, detail, sshRoute]);
+
   return (
     <Layout
       activeTab={tab}
-      onSelectTab={(next) => setTab(next)}
+      onSelectTab={setTab}
       onRefresh={() => void refreshAll()}
       refreshing={refreshing}
       banner={banner}
       onClearBanner={clearBanner}
       hostCount={hostCount}
       runningJobs={remote.activeJobs.length}
-      detail={tab === 'hosts' ? detail : ''}
+      detail={layoutDetail}
       tunnelCount={tunnels.length}
       hostGroups={hostGroups}
-      selectedHostGroup={selectedHostGroup}
+      selectedHostGroup={tab === 'ssh' && sshRoute?.subView === 'config' ? selectedHostGroup : ''}
       onSelectHostGroup={setSelectedHostGroup}
       onSelectHost={() => setSelectedHostGroup('')}
       user={{
@@ -259,20 +289,29 @@ export const App: React.FC = () => {
             onNotify={notify}
           />
         )}
-        {tab === 'ssh' && (
-          <SshPage
+        {tab === 'ssh' && sshRoute && (
+          <SshWorkspacePage
             ssh={ssh}
+            remote={remote}
+            subView={sshRoute.subView}
+            statusAlias={sshRoute.statusAlias}
+            editingAlias={sshRoute.editingAlias}
             selectedGroup={selectedHostGroup}
             onSelectGroup={setSelectedHostGroup}
-            onRequestDiff={handleRequestDiff}
-            onNotify={notify}
-            editing={detail}
+            onSelectSubView={(view) => setTab('ssh', view === 'status' ? 'status' : '')}
+            onSelectStatusHost={(alias) => setTab('ssh', alias ? `status/${alias}` : 'status')}
+            onEditSshHost={(alias) => {
+              setSelectedHostGroup('');
+              setTab('ssh', `edit/${alias}`);
+            }}
             onEdited={() => {
               // 换掉这条历史记录，后退时不再打开表单。
               window.history.replaceState(null, '', hashOf({ tab: 'ssh', detail: '' }));
               setRoute({ tab: 'ssh', detail: '' });
             }}
-            onShowStatus={(alias) => setTab('hosts', alias)}
+            onOpenSettings={() => setTab('settings')}
+            onRequestDiff={handleRequestDiff}
+            onNotify={notify}
           />
         )}
         {tab === 'tunnels' && (
@@ -282,18 +321,6 @@ export const App: React.FC = () => {
             onReload={reloadTunnels}
             onRefreshAll={refreshAll}
             onNotify={notify}
-          />
-        )}
-        {tab === 'hosts' && (
-          <HostsPage
-            remote={remote}
-            selected={detail}
-            onSelect={(alias) => setTab('hosts', alias)}
-            onEditSsh={(alias) => {
-              setSelectedHostGroup('');
-              setTab('ssh', alias);
-            }}
-            onOpenSettings={() => setTab('settings')}
           />
         )}
         {tab === 'ros' && <RosPage onNotify={notify} />}

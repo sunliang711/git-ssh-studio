@@ -11,7 +11,6 @@ import {
   ListChecks,
   Loader2,
   Menu,
-  MonitorCog,
   PanelLeft,
   Router,
   Search,
@@ -45,7 +44,6 @@ export type NavTab =
   | 'git_profiles'
   | 'ssh'
   | 'tunnels'
-  | 'hosts'
   | 'ros'
   | 'history'
   | 'jobs'
@@ -59,7 +57,7 @@ export interface Banner {
 
 interface LayoutProps {
   activeTab: NavTab;
-  onSelectTab: (tab: NavTab) => void;
+  onSelectTab: (tab: NavTab, detail?: string) => void;
   onRefresh: () => void;
   refreshing?: boolean;
   banner?: Banner | null;
@@ -69,7 +67,7 @@ interface LayoutProps {
   /** 正在执行的任务数。 */
   runningJobs?: number;
   /** 当前页面里打开的对象，显示在面包屑末尾。 */
-  detail?: string;
+  detail?: string | string[];
   tunnelCount?: number;
   hostGroups?: { name: string; count: number }[];
   selectedHostGroup?: string;
@@ -103,7 +101,6 @@ export const navGroups: { title: string; items: NavItem[] }[] = [
       { id: 'tunnels', label: 'SSH 隧道', icon: ArrowLeftRight },
     ],
   },
-  { title: '远程主机', items: [{ id: 'hosts', label: '主机状态', icon: MonitorCog }] },
   { title: '网络设备', items: [{ id: 'ros', label: 'RouterOS 脚本', icon: Router }] },
   {
     title: '记录',
@@ -203,10 +200,11 @@ export const Layout: React.FC<LayoutProps> = ({
   const isLight = theme === 'light';
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   const currentNav = navItems.find((n) => n.id === activeTab) ?? navItems[0];
+  const detailParts = Array.isArray(detail) ? detail.filter(Boolean) : detail ? [detail] : [];
 
-  const handleSelectNav = (tab: NavTab) => {
+  const handleSelectNav = (tab: NavTab, navDetail?: string) => {
     if (tab === 'ssh' && onSelectHostGroup) onSelectHostGroup('');
-    onSelectTab(tab);
+    onSelectTab(tab, navDetail);
     setMobileOpen(false);
   };
 
@@ -444,12 +442,12 @@ export const Layout: React.FC<LayoutProps> = ({
                   <span className="truncate text-[var(--gs-text-2)]">{selectedHostGroup}</span>
                 </>
               )}
-              {detail && (
-                <>
+              {detailParts.map((part, idx) => (
+                <React.Fragment key={`${part}-${idx}`}>
                   <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gs-text-3)]" />
-                  <span className="truncate text-[var(--gs-text-2)]">{detail}</span>
-                </>
-              )}
+                  <span className="truncate text-[var(--gs-text-2)]">{part}</span>
+                </React.Fragment>
+              ))}
             </nav>
 
             {/* 右侧操作与通知 */}
