@@ -17,6 +17,7 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [probing, setProbing] = useState<ReadonlySet<string>>(new Set());
 
+  // 由 App 在打开页面和全局刷新时调用。
   const reload = useCallback(async () => {
     try {
       const [h, t, s, j] = await Promise.all([
@@ -36,10 +37,6 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
 
   const reloadHosts = useCallback(async () => setHosts((await remoteApi.listHosts()).hosts), []);
   const reloadJobs = useCallback(async () => setJobs((await remoteApi.listJobs()).jobs), []);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
 
   const probe = useCallback(
     async (alias: string, password = ''): Promise<HostStatus | null> => {
@@ -106,12 +103,24 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
     [onNotify, reload],
   );
 
+  // 保存的是整份名单，所以逐个执行，并以刚保存的名单为准，避免连续点击时互相覆盖。
+  const hiding = useRef<Promise<unknown>>(Promise.resolve());
   const setHidden = useCallback(
     (alias: string, hidden: boolean) => {
-      const others = (settings?.hidden_hosts ?? []).filter((h) => h !== alias);
-      return saveSettings({ hidden_hosts: hidden ? [...others, alias] : others });
+      const next = hiding.current.then(async () => {
+        try {
+          const { hidden_hosts } = await remoteApi.getSettings();
+          const others = hidden_hosts.filter((h) => h !== alias);
+          return await saveSettings({ hidden_hosts: hidden ? [...others, alias] : others });
+        } catch (err) {
+          onNotify('error', (err as Error).message);
+          return false;
+        }
+      });
+      hiding.current = next;
+      return next;
     },
-    [saveSettings, settings],
+    [onNotify, saveSettings],
   );
 
   return {

@@ -3,11 +3,11 @@ import { SESSION_LOST, SessionLostError, sessionApi } from '../api/client';
 import { Modal } from './Modal';
 import { PrimaryButton } from './ui/primitives';
 
-/** 取出 `opsctl open` 地址里的令牌，并立即从地址栏和浏览历史的当前条目中清除。 */
-function takeToken(): string {
+/** 取出 `opsctl open` 地址里的令牌，并立即从地址栏和浏览历史的当前条目中清除，换回 hash。 */
+function takeToken(hash: string): string {
   const token = /^#session=(\w+)$/.exec(window.location.hash)?.[1];
   if (!token) return '';
-  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
   return token;
 }
 
@@ -17,10 +17,10 @@ export const SessionGate: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lost, setLost] = useState('');
   const queue = useRef<Promise<void>>(Promise.resolve());
 
-  const enter = useCallback(() => {
+  const enter = useCallback((hash = '') => {
     // 逐个执行：换取会话的请求完成后，下一次检查才能带上新的 Cookie。
     queue.current = queue.current.then(async () => {
-      const token = takeToken();
+      const token = takeToken(hash);
       try {
         await (token ? sessionApi.start(token) : sessionApi.check());
         setLost('');
@@ -35,8 +35,8 @@ export const SessionGate: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const handleLost = (e: Event) => setLost((e as CustomEvent<string>).detail);
     // 在已打开的标签页里粘贴新地址时，浏览器只改 hash，不会重新加载。
-    const handleHash = () => {
-      if (window.location.hash.startsWith('#session=')) enter();
+    const handleHash = (e: HashChangeEvent) => {
+      if (window.location.hash.startsWith('#session=')) enter(new URL(e.oldURL).hash);
     };
     window.addEventListener(SESSION_LOST, handleLost);
     window.addEventListener('hashchange', handleHash);
@@ -62,7 +62,7 @@ export const SessionGate: React.FC<{ children: React.ReactNode }> = ({ children 
               opsctl open
             </code>
             <div className="mt-5 flex justify-end">
-              <PrimaryButton onClick={enter}>继续</PrimaryButton>
+              <PrimaryButton onClick={() => enter()}>继续</PrimaryButton>
             </div>
           </div>
         </Modal>

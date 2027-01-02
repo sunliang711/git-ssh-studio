@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
-import { RefusedError, remoteApi } from '../../api/client';
+import { RefusedError, SessionLostError, remoteApi } from '../../api/client';
 import type { HostStatus, Plan, Tool, ToolAction, ToolParam } from '../../types/remote';
 import { inputClass } from '../controls';
 import { Modal } from '../Modal';
@@ -24,13 +24,23 @@ const STEPS: [Step['name'], string][] = [
   ['progress', '进度'],
 ];
 
+const BOOL_OPTIONS = [
+  { value: 'true', label: '是' },
+  { value: 'false', label: '否' },
+];
+
+/** 只能从中选择的值，可以随意填写时为 null。 */
+const optionsOf = (p: ToolParam) =>
+  p.type === 'bool' ? BOOL_OPTIONS : p.type === 'select' ? (p.options ?? []) : null;
+
 function initialParams({ host, tool, action }: ActionTarget): Record<string, string> {
   const values = host.tools[tool.id]?.values ?? {};
   return Object.fromEntries(
-    action.params.map((p) => [
-      p.name,
-      (p.current && values[p.current]) || p.default || (p.type === 'select' && p.required ? p.options?.[0]?.value : '') || '',
-    ]),
+    action.params.map((p) => {
+      const options = optionsOf(p);
+      const allowed = (v?: string) => (v && (!options || options.some((o) => o.value === v)) ? v : '');
+      return [p.name, allowed(p.current && values[p.current]) || allowed(p.default)];
+    }),
   );
 }
 
@@ -39,15 +49,7 @@ const ParamInput: React.FC<{ param: ToolParam; value: string; onChange: (v: stri
   value,
   onChange,
 }) => {
-  const options =
-    param.type === 'bool'
-      ? [
-          { value: 'true', label: '是' },
-          { value: 'false', label: '否' },
-        ]
-      : param.type === 'select'
-        ? param.options ?? []
-        : null;
+  const options = optionsOf(param);
   return (
     <label className="block space-y-1.5">
       <span className="text-[12px] font-medium text-[var(--gs-text-2)]">
@@ -56,7 +58,9 @@ const ParamInput: React.FC<{ param: ToolParam; value: string; onChange: (v: stri
       </span>
       {options ? (
         <select value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
-          {!param.required && <option value="">不设置</option>}
+          <option value="" disabled={param.required}>
+            {param.required ? '请选择' : '不设置'}
+          </option>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label || o.value}
@@ -139,8 +143,10 @@ export const ActionPanel: React.FC<{
       onStarted();
     } catch (err) {
       const code = err instanceof RefusedError ? err.code : '';
+      // 会话失效或连不上服务时，预览还在，可以再试。万一其实已经执行，服务端不会执行第二次。
+      const unreached = err instanceof SessionLostError || err instanceof TypeError;
       if (code === 'password_required') setStep({ name: 'preview', plan: { ...plan, needs_password: true } });
-      else if (code !== 'sudo_failed' && code !== 'confirm' && code !== 'busy') setStale(true);
+      else if (!unreached && code !== 'sudo_failed' && code !== 'confirm' && code !== 'busy') setStale(true);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -230,7 +236,8 @@ export const ActionPanel: React.FC<{
                   disabled={busy}
                   onClick={() => {
                     setError('');
-                    setStep({ name: 'params' });
+                    if (action.params.length === 0 && !askPassword) void preview('');
+                    else setStep({ name: 'params' });
                   }}
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />

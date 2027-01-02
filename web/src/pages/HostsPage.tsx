@@ -3,7 +3,7 @@ import { ChevronRight, EyeOff, RefreshCw, Settings } from 'lucide-react';
 import { EmptyHint, inputClass, SmallButton } from '../components/controls';
 import { formatTime } from '../components/formatTime';
 import { HeaderActions } from '../components/HeaderActions';
-import { alertCount, formatValue, hostState, needsAttention } from '../components/hosts/format';
+import { alertCount, alertsOf, formatValue, hostState, needsAttention } from '../components/hosts/format';
 import { HostDetail } from '../components/hosts/HostDetail';
 import { Notice } from '../components/hosts/parts';
 import type { Remote } from '../components/hosts/useRemote';
@@ -198,9 +198,8 @@ const HostRow: React.FC<{
   onHide: () => void;
 }> = ({ host, columns, probing, onSelect, onProbe, onHide }) => {
   const state = hostState(host);
-  const alerts = Object.values(host.tools).flatMap((t) => t.alerts.map((a) => a.message));
   const system = host.host?.os || host.host?.system || '—';
-  const hint = host.failure?.message ?? alerts.join('\n');
+  const hint = host.failure?.message ?? alertsOf(host).join('\n');
   return (
     <tr onClick={onSelect} className="cursor-pointer border-t border-[var(--gs-divider)] hover:bg-[var(--gs-workspace)]">
       <td className="py-2.5 pr-3">

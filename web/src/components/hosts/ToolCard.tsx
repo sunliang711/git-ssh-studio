@@ -27,6 +27,7 @@ export const ToolCard: React.FC<{
     );
   }
   const unread = (needsRoot: boolean) => needsRoot && !host.elevated;
+  const known = status.missing.length === 0 && !status.error;
   const offers = status.actions;
   const reasons = Array.from(new Set(offers.map((o) => o.reason).filter((r): r is string => Boolean(r))));
   return (
@@ -50,7 +51,7 @@ export const ToolCard: React.FC<{
         ))}
       </div>
 
-      {status.missing.length === 0 && (
+      {known && (
         <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
           {tool.status.fields.map((f) => {
             const value = status.values[f.key];
@@ -70,7 +71,7 @@ export const ToolCard: React.FC<{
         </dl>
       )}
 
-      {status.missing.length === 0 &&
+      {known &&
         tool.status.tables.map((t) => (
           <StatusTable
             key={t.key}

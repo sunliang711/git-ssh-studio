@@ -71,6 +71,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handlePop = () => {
+      // 在当前标签页粘贴登录地址，由 SessionGate 处理，页面留在原处。
+      if (window.location.hash.startsWith('#session=')) return;
       setRoute(routeFromHash());
       window.scrollTo({ top: 0 });
     };
@@ -96,7 +98,7 @@ export const App: React.FC = () => {
   const clearBanner = useCallback(() => setBanner(null), []);
   const remote = useRemote(notify);
 
-  const reloadRemoteHosts = remote.reloadHosts;
+  const reloadRemote = remote.reload;
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -106,14 +108,13 @@ export const App: React.FC = () => {
         api.getGit(),
         api.getSSH(),
         api.listTunnels(),
+        reloadRemote(),
       ]);
       setDoctor(docRes);
       setBackups(bkRes.backups || []);
       setGit(gitRes);
       setSsh(sshRes);
       setTunnels(tunRes.tunnels || []);
-      // SSH 主机可能增减或改名。
-      await reloadRemoteHosts();
       const now = new Date();
       setCheckedAt(
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
@@ -123,7 +124,7 @@ export const App: React.FC = () => {
     } finally {
       setRefreshing(false);
     }
-  }, [notify, reloadRemoteHosts]);
+  }, [notify, reloadRemote]);
 
   useEffect(() => {
     void refreshAll();

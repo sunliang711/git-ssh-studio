@@ -61,8 +61,11 @@ export function hostState(h: HostStatus): { tone: Tone; label: string } {
   return alerts > 0 ? { tone: 'warn', label: `${alerts} 条提醒` } : { tone: 'ok', label: '正常' };
 }
 
-export const alertCount = (h: HostStatus) =>
-  Object.values(h.tools).reduce((n, t) => n + t.alerts.length, 0);
+/** 各个工具的提醒，没读到状态也算一条。 */
+export const alertsOf = (h: HostStatus): string[] =>
+  Object.values(h.tools).flatMap((t) => (t.error ? [t.error] : t.alerts.map((a) => a.message)));
+
+export const alertCount = (h: HostStatus) => alertsOf(h).length;
 
 export const needsAttention = (h: HostStatus) =>
   alertCount(h) > 0 || (h.failure !== undefined && h.failure.kind !== 'unsupported');
