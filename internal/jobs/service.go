@@ -52,8 +52,9 @@ type Service struct {
 	Probe *probe.Service
 	Tools *tools.Catalog
 
-	store store
-	now   func() time.Time
+	store    store
+	cacheDir string
+	now      func() time.Time
 	// wait is the pause between looks at a running job, retry the longest one while the computer cannot be reached.
 	wait, retry time.Duration
 
@@ -72,7 +73,8 @@ type Service struct {
 func NewService(p *paths.Paths, pr *probe.Service, catalog *tools.Catalog) *Service {
 	return &Service{
 		Probe: pr, Tools: catalog, store: store{dir: filepath.Join(p.StateDir, "jobs")},
-		now: time.Now, wait: time.Second, retry: 30 * time.Second,
+		cacheDir: filepath.Join(p.StateDir, "cache"),
+		now:      time.Now, wait: time.Second, retry: 30 * time.Second,
 		plans: make(map[string]*plan), busy: make(map[string]string), locks: make(map[string]func()), active: make(map[string]*Job),
 	}
 }
@@ -196,12 +198,29 @@ func (s *Service) CreatePlan(ctx context.Context, req Request) (*Plan, error) {
 	if slices.ContainsFunc(p.warnings, func(i tools.Issue) bool { return i.Level == tools.LevelBlock }) {
 		return view, nil
 	}
+	var dockerPrep *dockerPrepared
+	if t.ID == "docker" && a.ID == "install" {
+		if dockerPrep, err = prepareDockerPlan(ctx, s.cacheDir, env.Values, params); err != nil {
+			return nil, err
+		}
+		p.prepare = dockerPrep.fetch
+	}
 	if a.Preview != nil {
 		if view.Preview, err = p.preview(ctx, s.Probe.Dial(ctx, host), req.SudoPassword); err != nil {
 			return nil, err
 		}
 		if view.Preview.ExitCode != 0 {
 			return view, nil
+		}
+		if dockerPrep != nil {
+			view.Preview.Output = dockerPrep.summary + "\n" + view.Preview.Output
+		}
+	}
+	if dockerPrep != nil {
+		for i := range view.Input {
+			if view.Input[i].Label == "Docker 版本" {
+				view.Input[i].Value = dockerPrep.resolvedVersion
+			}
 		}
 	}
 	if p.id, err = randomHex(16); err != nil {
@@ -460,6 +479,15 @@ func (s *Service) begin(ctx context.Context, id string, w *work, f *follow, pass
 	conn := s.Probe.Dial(ctx, host)
 	if !w.action.Root {
 		password = ""
+	}
+	if w.prepare != nil {
+		extraInline, extraPaths, prepErr := w.prepare(ctx)
+		if prepErr != nil {
+			s.finish(id, Failed, "没有执行，准备安装包失败: "+prepErr.Error())
+			return
+		}
+		w.extraInline = extraInline
+		w.extraPaths = extraPaths
 	}
 	dir, err := w.upload(ctx, conn, f.Mark, unitOf(id))
 	if err != nil {

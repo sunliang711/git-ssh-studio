@@ -140,27 +140,65 @@ type File struct {
 // Upload puts files into a new temporary folder that only the login user can read, and returns its path. The
 // caller removes the folder.
 func (c *Conn) Upload(ctx context.Context, files []File) (dir string, err error) {
-	var archive bytes.Buffer
-	tw := tar.NewWriter(&archive)
-	for _, f := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o600, Size: int64(len(f.Content))}); err != nil {
-			return "", err
-		}
-		if _, err := io.WriteString(tw, f.Content); err != nil {
-			return "", err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return "", err
-	}
+	return c.UploadWithPaths(ctx, files, nil)
+}
+
+// UploadWithPaths streams both inline files and local disk files (archivePath -> diskPath) into a new temporary folder.
+func (c *Conn) UploadWithPaths(ctx context.Context, files []File, localPaths map[string]string) (dir string, err error) {
+	pr, pw := io.Pipe()
+	errCh := make(chan error, 1)
+	go func() {
+		tw := tar.NewWriter(pw)
+		writeErr := func() error {
+			for _, f := range files {
+				if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o600, Size: int64(len(f.Content))}); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(tw, f.Content); err != nil {
+					return err
+				}
+			}
+			for archiveName, diskPath := range localPaths {
+				f, err := os.Open(diskPath)
+				if err != nil {
+					return err
+				}
+				info, statErr := f.Stat()
+				if statErr != nil {
+					_ = f.Close()
+					return statErr
+				}
+				hdrErr := tw.WriteHeader(&tar.Header{Name: archiveName, Mode: 0o600, Size: info.Size()})
+				if hdrErr != nil {
+					_ = f.Close()
+					return hdrErr
+				}
+				_, copyErr := io.Copy(tw, f)
+				_ = f.Close()
+				if copyErr != nil {
+					return copyErr
+				}
+			}
+			return tw.Close()
+		}()
+		_ = pw.CloseWithError(writeErr)
+		errCh <- writeErr
+	}()
+
 	mark, err := NewMark()
 	if err != nil {
+		_ = pr.Close()
+		<-errCh
 		return "", err
 	}
 	// One line without backslashes, because the login shell may be csh or fish.
 	script := `umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXXXXXX") || exit 1; ` +
 		`if tar -xof - -C "$d"; then echo "` + mark + ` $d"; else rm -rf "$d"; exit 1; fi`
-	out, stderr, err := c.Run(ctx, "sh -c "+Quote(script), &archive)
+	out, stderr, err := c.Run(ctx, "sh -c "+Quote(script), pr)
+	_ = pr.Close()
+	if tarErr := <-errCh; tarErr != nil && err == nil {
+		return "", tarErr
+	}
 	var failure *Error
 	if errors.As(err, &failure) {
 		return "", err

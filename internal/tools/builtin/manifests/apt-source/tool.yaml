@@ -1,0 +1,70 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+schema: 1
+id: apt-source
+title: APT 软件源
+category: 系统调优
+files: [apt-source.sh]
+entry: apt-source.sh
+requires:
+  commands: [bash, apt-get]
+
+probe:
+  script: probe.sh
+  timeout: 15s
+
+status:
+  fields:
+    - {key: supported, label: 支持 APT 换源, type: bool, guard: true}
+    - {key: distro, label: 发行版, type: text, guard: true}
+    - {key: codename, label: 版本代号, type: text}
+    - {key: format, label: 配置格式, type: text}
+    - {key: source_file, label: 主配置文件, type: text}
+    - {key: mirror, label: 当前源预设, type: text, compare: true, guard: true}
+    - {key: current_uri, label: 当前源地址, type: text, guard: true}
+    - {key: managed, label: 由脚本管理, type: bool, guard: true}
+    - {key: has_backup, label: 有切换前备份, type: bool, guard: true}
+
+actions:
+  - id: apply
+    title: 切换软件源
+    risk: change
+    root: true
+    timeout: 5m
+    conditions:
+      - {left: status.supported, op: equals, value: true, message: 仅支持 Debian 和 Ubuntu 系统}
+    params:
+      - name: mirror
+        label: 镜像源
+        type: select
+        current: mirror
+        default: tuna
+        required: true
+        options:
+          - {value: official, label: 官方源（Debian / Ubuntu）}
+          - {value: tuna, label: 清华大学镜像（TUNA）}
+          - {value: aliyun, label: 阿里云镜像}
+          - {value: ustc, label: 中科大镜像（USTC）}
+          - {value: tencent, label: 腾讯云镜像}
+          - {value: custom, label: 自定义镜像地址}
+      - {name: custom_url, label: 自定义地址, type: text, help: 仅选择「自定义镜像地址」时填写，例如 https://mirrors.example.com/debian}
+    steps:
+      - - apply
+        - {param: mirror, flag: --mirror}
+        - {param: custom_url, flag: --custom-url}
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: mirror, equals_param: mirror}
+      - {key: managed, op: equals, value: true}
+
+  - id: reset
+    title: 恢复原软件源
+    risk: change
+    root: true
+    timeout: 5m
+    conditions:
+      - {left: status.supported, op: equals, value: true, hide: true, message: 仅支持 Debian 和 Ubuntu 系统}
+      - {left: status.has_backup, op: equals, value: true, hide: true, message: 没有可恢复的原软件源备份}
+    steps: [[reset]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: has_backup, op: equals, value: false}

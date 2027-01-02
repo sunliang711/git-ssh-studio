@@ -397,7 +397,7 @@ func TestBuiltin(t *testing.T) {
 	for _, tool := range Builtin().Tools {
 		ids = append(ids, tool.ID)
 	}
-	if want := []string{"fail2ban", "journald-limit", "sudo", "swap"}; !slices.Equal(ids, want) {
+	if want := []string{"apt-source", "docker", "fail2ban", "journald-limit", "sudo", "swap"}; !slices.Equal(ids, want) {
 		t.Errorf("got %v, want %v", ids, want)
 	}
 	sudoTool := Builtin().Tool("sudo")

@@ -30,6 +30,7 @@ var (
 const (
 	previewTimeout = 60 * time.Second
 	launchTimeout  = 60 * time.Second
+	uploadTimeout  = 10 * time.Minute
 	pollTimeout    = 40 * time.Second
 	pollLimit      = 256 << 10
 	previewLimit   = 64 << 10
@@ -37,10 +38,13 @@ const (
 
 // work is what to run on a computer, fixed at the time of the preview.
 type work struct {
-	tool   *tools.Tool
-	action *tools.Action
-	run    [][]string
-	shown  [][]string
+	tool        *tools.Tool
+	action      *tools.Action
+	run         [][]string
+	shown       [][]string
+	prepare     func(ctx context.Context) ([]remote.File, map[string]string, error)
+	extraInline []remote.File
+	extraPaths  map[string]string
 }
 
 // steps builds the script that runs every step and stops at the first failure.
@@ -86,6 +90,7 @@ func (w *work) toolFiles() []remote.File {
 	for _, name := range w.tool.Files {
 		files = append(files, remote.File{Name: "files/" + name, Content: w.tool.Contents[name]})
 	}
+	files = append(files, w.extraInline...)
 	return files
 }
 
@@ -174,7 +179,11 @@ say done
 
 // upload puts everything a job needs on the computer, without starting it.
 func (w *work) upload(ctx context.Context, conn *remote.Conn, mark, unit string) (dir string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, launchTimeout)
+	timeout := launchTimeout
+	if len(w.extraPaths) > 0 {
+		timeout = uploadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	probes := []probe.Script{probe.Common, probe.ScriptOf(w.tool)}
 	files := append(w.toolFiles(), probe.Files(mark, probes)...)
@@ -187,7 +196,7 @@ func (w *work) upload(ctx context.Context, conn *remote.Conn, mark, unit string)
 	if w.action.Root {
 		launch = `elevate "$D/launch.sh" "${1:-}"`
 	}
-	return conn.Upload(ctx, append(files,
+	return conn.UploadWithPaths(ctx, append(files,
 		remote.File{Name: "functions.sh", Content: jobFunctions + "probes() {\n" + probe.Commands(probes) + "}\n"},
 		remote.File{Name: "steps.sh", Content: w.steps(nil)},
 		remote.File{Name: "job.sh", Content: jobScript},
@@ -196,7 +205,7 @@ func (w *work) upload(ctx context.Context, conn *remote.Conn, mark, unit string)
 		// These files belong to the login user, who reads them while root writes them.
 		remote.File{Name: "start.sh", Content: scriptStart + `: >"$D/log"; : >"$D/result"; : >"$D/pid"
 ` + launch + "\nsay done\n"},
-	))
+	), w.extraPaths)
 }
 
 // launch starts an uploaded job. It is done once the job runs on its own. Only a sudo that refuses is an error that

@@ -1,0 +1,80 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+schema: 1
+id: docker
+title: Docker
+category: 运行环境
+files: [install-docker.sh]
+entry: install-docker.sh
+requires:
+  commands: [bash, systemctl]
+
+probe:
+  script: probe.sh
+  root: optional
+  timeout: 20s
+
+status:
+  fields:
+    - {key: installed, label: 已安装, type: bool, compare: true, guard: true}
+    - {key: running, label: 正在运行, type: bool, compare: true}
+    - {key: version, label: 版本, type: text, compare: true, guard: true}
+    - {key: pkg_format, label: 安装包格式, type: text, guard: true}
+    - {key: os_id, label: 发行版, type: text, guard: true}
+    - {key: os_version_id, label: 版本号, type: text}
+    - {key: os_codename, label: 版本代号, type: text}
+    - {key: arch, label: 架构, type: text}
+    - {key: systemd, label: 运行 systemd, type: bool, guard: true}
+    - {key: managed, label: 由脚本配置, type: bool}
+    - {key: log_max_size, label: 日志单文件上限, type: size, guard: true}
+    - {key: log_max_file, label: 保留日志份数, type: int, guard: true}
+    - {key: registry_mirrors, label: 镜像加速, type: text}
+
+actions:
+  - id: install
+    title: 安装 Docker
+    risk: change
+    root: true
+    timeout: 20m
+    conditions:
+      - {left: status.installed, op: equals, value: false, hide: true, message: 这台机器已经安装了 Docker}
+      - {left: status.pkg_format, op: not_equals, value: unsupported, message: 仅支持 Debian/Ubuntu（.deb）与 RHEL/Rocky/Alma/CentOS/Fedora（.rpm）}
+      - {left: status.systemd, op: equals, value: true, message: 需要 systemd 管理 docker.service}
+    params:
+      - {name: version, label: Docker 版本, type: text, default: latest, help: 填 latest 或留空安装仓库最新稳定版，也可指定如 27.5.1}
+      - {name: log_max_size, label: 日志单文件上限, type: size, default: 50M, required: true, min: 1M}
+      - {name: log_max_file, label: 保留日志份数, type: int, default: "3", required: true, min: "1", max: "100"}
+      - {name: registry_mirrors, label: 镜像加速地址, type: text, help: 可选，多个地址用英文逗号分隔}
+      - {name: download_proxy, label: 本机下载代理, type: text, help: 可选，opsctl 本机下载 Docker 官方包时使用的代理，如 http://10.2.1.115:9605}
+    steps:
+      - - install
+        - {param: log_max_size, flag: --log-max-size}
+        - {param: log_max_file, flag: --log-max-file}
+        - {param: registry_mirrors, flag: --registry-mirrors}
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: installed, op: equals, value: true}
+      - {key: running, op: equals, value: true}
+
+  - id: configure
+    title: 修改 daemon.json
+    risk: danger
+    warning: 保存后会重启 Docker 服务，正在运行的容器可能会短暂重启。
+    root: true
+    timeout: 5m
+    conditions:
+      - {left: status.installed, op: equals, value: true, hide: true, message: 尚未安装 Docker}
+      - {left: status.systemd, op: equals, value: true, message: 需要 systemd 管理 docker.service}
+    params:
+      - {name: log_max_size, label: 日志单文件上限, type: size, current: log_max_size, default: 50M, required: true, min: 1M}
+      - {name: log_max_file, label: 保留日志份数, type: int, current: log_max_file, default: "3", required: true, min: "1", max: "100"}
+      - {name: registry_mirrors, label: 镜像加速地址, type: text, current: registry_mirrors, help: 可选，多个地址用英文逗号分隔，留空则移除镜像加速}
+    steps:
+      - - configure
+        - {param: log_max_size, flag: --log-max-size}
+        - {param: log_max_file, flag: --log-max-file}
+        - {param: registry_mirrors, flag: --registry-mirrors}
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: running, op: equals, value: true}
+      - {key: log_max_size, equals_param: log_max_size}
+      - {key: log_max_file, equals_param: log_max_file}
