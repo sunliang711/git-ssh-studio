@@ -5,10 +5,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"git-ssh-studio/internal/gitcfg"
@@ -191,8 +189,6 @@ func otherIncludeWarnings(b *bundle, snap *snapshot) []string {
 	return out
 }
 
-var homePathRegex = regexp.MustCompile(`(?:^|[\s"'=:!])(/(?:Users|home)/[^/\s"']+)`)
-
 // probesFor lists the paths ("~/x", "/x") and commands ("cmd:x") a profile needs on the target.
 func probesFor(b *bundle) []string {
 	var probes []string
@@ -252,70 +248,4 @@ func signsWithGPG(b *bundle) bool {
 	format := lastValue(s, "gpg.format")
 	return strings.EqualFold(lastValue(s, "commit.gpgsign"), "true") &&
 		(format == "" || strings.EqualFold(format, "openpgp")) && lastValue(s, "gpg.program") == ""
-}
-
-// portabilityWarnings reports settings that will not work on the target as they are.
-func portabilityWarnings(b *bundle, snap *snapshot) []string {
-	var out []string
-	warn := func(format string, args ...any) {
-		if msg := fmt.Sprintf(format, args...); !slices.Contains(out, msg) {
-			out = append(out, msg)
-		}
-	}
-	for _, name := range b.Missing {
-		warn("档案里缺少附属文件 %s，引用它的设置不会生效", name)
-	}
-	all := slices.Concat(b.Entries, b.Identity)
-	for _, e := range all {
-		id := entryID(e)
-		if probe := probeFor(e); probe != "" && !snap.Found[probe] {
-			if name, isCmd := strings.CutPrefix(probe, "cmd:"); isCmd {
-				warn("%s 用到的命令 %s 在对方机器上找不到", id, name)
-			} else {
-				warn("%s 指向的 %s 在对方机器上不存在", id, probe)
-			}
-			continue
-		}
-		if strings.HasPrefix(id, "credential.") && strings.HasSuffix(id, ".helper") {
-			switch {
-			case strings.HasPrefix(e.Value, "osxkeychain") && snap.OS != "Darwin":
-				warn("%s = osxkeychain 只能在 macOS 上使用", id)
-			case strings.HasPrefix(e.Value, "libsecret") && snap.OS != "Linux":
-				warn("%s = libsecret 只能在 Linux 上使用", id)
-			}
-		}
-		for _, m := range homePathRegex.FindAllStringSubmatch(e.Value, -1) {
-			if m[1] != snap.Home {
-				warn("%s 里写死了别的主目录 %s", id, m[1])
-			}
-		}
-	}
-	if signsWithGPG(b) && !snap.Found["cmd:gpg"] {
-		warn("开启了提交签名，但对方机器没有 gpg，提交会失败")
-	}
-	major, minor, ok := gitVersion(snap.GitVersion)
-	older := func(wantMajor, wantMinor int) bool {
-		return ok && (major < wantMajor || major == wantMajor && minor < wantMinor)
-	}
-	for _, e := range all {
-		switch {
-		case isSection(e.Section, "includeIf") && older(2, 13):
-			warn("对方的 git %s 太旧，不支持按目录切换身份（需要 2.13）", snap.GitVersion)
-		case strings.HasPrefix(e.Subsection, "hasconfig:") && older(2, 36):
-			warn("对方的 git %s 太旧，不支持按仓库地址切换身份（需要 2.36）", snap.GitVersion)
-		case entryID(e) == "gpg.format" && e.Value == "ssh" && older(2, 34):
-			warn("对方的 git %s 太旧，不支持 SSH 签名（需要 2.34）", snap.GitVersion)
-		}
-	}
-	return out
-}
-
-func gitVersion(v string) (major, minor int, ok bool) {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) < 2 {
-		return 0, 0, false
-	}
-	major, errMajor := strconv.Atoi(parts[0])
-	minor, errMinor := strconv.Atoi(parts[1])
-	return major, minor, errMajor == nil && errMinor == nil
 }

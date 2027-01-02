@@ -138,6 +138,18 @@ func (s *Service) applyLocal(summary string, planned []safefs.FileChange) (strin
 	return rec.ID, nil
 }
 
+// putFunction replaces files on the target. The exported install script uses it too.
+const putFunction = `# put FILE STAGED: replace FILE in one step and keep its permissions. Links are followed.
+put() {
+  dest=$1
+  if [ -L "$dest" ]; then dest=$(readlink -f "$dest") || return 1; fi
+  mkdir -p "$(dirname "$dest")" || return 1
+  rm -f "$dest.gsctl-tmp"
+  if [ -e "$dest" ]; then cp -p "$dest" "$dest.gsctl-tmp" || return 1; fi
+  cat "$2" > "$dest.gsctl-tmp" && mv -f "$dest.gsctl-tmp" "$dest"
+}
+`
+
 // applyScript writes the changes on a remote computer. It validates staged copies first, keeps
 // originals in a backup folder that a gsctl installed there can also restore, and puts everything
 // back when any step fails.
@@ -167,16 +179,7 @@ func applyScript(nonce, home, summary string, changes []safefs.FileChange) (scri
 		return nil
 	}
 	backupDir := path.Join(home, backupDirRel, id)
-	sb.WriteString(`# put FILE STAGED: replace FILE in one step and keep its permissions. Links are followed.
-put() {
-  dest=$1
-  if [ -L "$dest" ]; then dest=$(readlink -f "$dest") || return 1; fi
-  mkdir -p "$(dirname "$dest")" || return 1
-  rm -f "$dest.gsctl-tmp"
-  if [ -e "$dest" ]; then cp -p "$dest" "$dest.gsctl-tmp" || return 1; fi
-  cat "$2" > "$dest.gsctl-tmp" && mv -f "$dest.gsctl-tmp" "$dest"
-}
-main() {
+	sb.WriteString(putFunction + `main() {
 cd / || fail "无法访问目标目录"
 `)
 	fmt.Fprintf(&sb, "B=%s\n", shellQuote(backupDir))

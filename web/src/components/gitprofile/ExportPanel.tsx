@@ -19,7 +19,7 @@ function downloadZip(res: GitProfileExport) {
   URL.revokeObjectURL(url);
 }
 
-/** 两层合并后的结果，可以复制或下载后手动安装。 */
+/** 两层合并后的结果，可以复制，或下载后用里面的脚本安装。 */
 export const ExportPanel: React.FC<ExportPanelProps> = ({ machine, onNotify }) => {
   const [result, setResult] = useState<GitProfileExport | null>(null);
   const [error, setError] = useState('');
@@ -52,7 +52,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({ machine, onNotify }) =
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] text-[var(--gs-text-2)]">
           公共层和 {machine} 合并后的结果
-          {result.files.length > 0 && `，另有 ${result.files.length} 个附属文件`}。连不上的机器可以下载后手动安装，压缩包里有说明。
+          {result.files.length > 0 && `，另有 ${result.files.length} 个附属文件`}。连不上的机器可以下载压缩包拷过去，解压后运行 <code className="font-mono text-[12px]">sh install.sh</code>，会先备份再安装。
         </p>
         <div className="flex gap-2">
           <SmallButton onClick={() => void copy()}>

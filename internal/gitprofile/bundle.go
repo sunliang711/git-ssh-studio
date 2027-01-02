@@ -1,9 +1,6 @@
 package gitprofile
 
 import (
-	"archive/zip"
-	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -178,76 +175,4 @@ func (s *Service) localStatus(store string) LocalStatus {
 		}
 	}
 	return st
-}
-
-// ExportFile is one file of an exported profile.
-type ExportFile struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
-}
-
-// Export is a profile ready to be copied by hand.
-type Export struct {
-	Filename string       `json:"filename"`
-	Config   string       `json:"config"`
-	Files    []ExportFile `json:"files"`
-	// Zip holds the config, attached files and instructions.
-	Zip []byte `json:"zip"`
-}
-
-const exportReadme = `手动安装这份 Git 配置（在目标机器上执行）
-
-1. 解压后进入这个目录，复制文件：
-
-   mkdir -p ~/.config/gsctl/git/files
-   cp profile.gitconfig ~/.config/gsctl/git/
-   [ -d files ] && cp files/* ~/.config/gsctl/git/files/
-
-2. 在 ~/.gitconfig 的最前面加上两行（文件不存在就新建）：
-
-   [include]
-       path = ~/.config/gsctl/git/profile.gitconfig
-
-~/.gitconfig 里已有的同名设置会优先生效；想改用这份配置里的值，把旧的删掉即可。
-`
-
-// Export renders a profile for manual installation.
-func (s *Service) Export(machine string) (*Export, error) {
-	b, err := s.bundleFor(machine)
-	if err != nil {
-		return nil, err
-	}
-	if len(b.Missing) > 0 {
-		return nil, errors.New("缺少附属文件: " + strings.Join(b.Missing, "、"))
-	}
-	root := "gsctl-git-" + b.Machine
-	res := &Export{Filename: root + ".zip", Config: b.Config, Files: []ExportFile{}}
-
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	add := func(name, content string) error {
-		w, err := zw.Create(root + "/" + name)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write([]byte(content))
-		return err
-	}
-	if err := add("README.txt", exportReadme); err != nil {
-		return nil, err
-	}
-	if err := add("profile.gitconfig", b.Config); err != nil {
-		return nil, err
-	}
-	for _, name := range b.fileNames() {
-		if err := add("files/"+name, b.Files[name]); err != nil {
-			return nil, err
-		}
-		res.Files = append(res.Files, ExportFile{Name: name, Content: b.Files[name]})
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	res.Zip = buf.Bytes()
-	return res, nil
 }

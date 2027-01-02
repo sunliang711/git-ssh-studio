@@ -87,6 +87,14 @@ func shellPath(p string) string {
 	return shellQuote(p)
 }
 
+// probeTest is the shell test for a probe: does the path exist, or is the command installed?
+func probeTest(probe string) string {
+	if name, ok := strings.CutPrefix(probe, "cmd:"); ok {
+		return "command -v " + shellQuote(name) + " >/dev/null 2>&1"
+	}
+	return "[ -e " + shellPath(probe) + " ]"
+}
+
 func newNonce() (string, error) {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
@@ -131,11 +139,7 @@ for f in "$HOME/` + managedFiles + `/"*; do
 done
 `)
 	for _, p := range probes {
-		if name, ok := strings.CutPrefix(p, "cmd:"); ok {
-			fmt.Fprintf(&sb, "command -v %s >/dev/null 2>&1 && say %s\n", shellQuote(name), shellQuote("found "+p))
-		} else {
-			fmt.Fprintf(&sb, "[ -e %s ] && say %s\n", shellPath(p), shellQuote("found "+p))
-		}
+		fmt.Fprintf(&sb, "%s && say %s\n", probeTest(p), shellQuote("found "+p))
 	}
 	sb.WriteString("say done\n}\nmain\n")
 	return sb.String()
