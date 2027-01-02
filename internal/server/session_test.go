@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -208,5 +209,17 @@ func TestLoadToken(t *testing.T) {
 	}
 	if third := load(); third == second {
 		t.Error("a damaged token must be replaced")
+	}
+	elsewhere := filepath.Join(t.TempDir(), "synced")
+	if err := errors.Join(os.Rename(file, elsewhere), os.Symlink(elsewhere, file)); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(elsewhere)
+	fourth := load()
+	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || load() != fourth {
+		t.Errorf("a link must be replaced by a file: %v %v", info, err)
+	}
+	if after, _ := os.ReadFile(elsewhere); string(after) != string(before) {
+		t.Error("the new token must not go where the link points")
 	}
 }

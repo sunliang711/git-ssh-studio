@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -22,7 +24,7 @@ const canOpenBrowser = runtime.GOOS == "darwin"
 
 func openBrowser(url string) {
 	if canOpenBrowser {
-		_ = exec.Command("open", url).Start()
+		_ = exec.Command("open", url).Run()
 	}
 }
 
@@ -70,6 +72,25 @@ func savedPages(p *paths.Paths) ([]string, error) {
 	return strings.Fields(string(raw)), nil
 }
 
+// isOpsctl reports whether opsctl answers behind a page. Another program may have taken over the port of one that
+// was killed, and must not get to see the token. A development server passes the API on, too.
+func isOpsctl(page string) bool {
+	client := &http.Client{
+		Timeout:       3 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := client.Get(page + "/api/session")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = res.Body.Close() }()
+	var body struct {
+		Code string `json:"code"`
+	}
+	err = json.NewDecoder(io.LimitReader(res.Body, 1<<10)).Decode(&body)
+	return err == nil && res.StatusCode == http.StatusUnauthorized && body.Code == server.CodeSession
+}
+
 // findSignInURL returns the address that opens the most recently started page that still runs. One that was
 // killed leaves its line behind, so each is tried.
 func findSignInURL(p *paths.Paths) (string, error) {
@@ -77,16 +98,14 @@ func findSignInURL(p *paths.Paths) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 3 * time.Second}
 	for _, page := range slices.Backward(pages) {
-		res, err := client.Get(page + "/healthz")
-		if err != nil {
+		if !isOpsctl(page) {
 			continue
 		}
-		_ = res.Body.Close()
-		token, err := server.LoadToken(p)
+		// A new token would not be the one that the running opsctl knows.
+		token, err := server.ReadToken(p)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("%w，请重新启动 opsctl", err)
 		}
 		return signInURL(page, token), nil
 	}
