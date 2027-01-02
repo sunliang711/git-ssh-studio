@@ -111,6 +111,7 @@ export const DiffModal: React.FC<DiffModalProps> = ({
           <div>
             <h3 className="text-[16px] font-medium text-[var(--gs-text)]">写入前预览</h3>
             <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">{title}</p>
+            {preview.note && <p className="mt-1 text-[13px] text-[var(--gs-warn-text)]">{preview.note}</p>}
           </div>
           <button
             type="button"

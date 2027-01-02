@@ -11,6 +11,8 @@ export interface EditPreviewResponse {
   has_diff: boolean;
   changes: FileChange[];
   backup_id?: string;
+  /** 除了列出的文件，还会影响到什么。 */
+  note?: string;
 }
 
 export interface CheckItem {

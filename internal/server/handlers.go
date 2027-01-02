@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -129,7 +130,25 @@ func (a *App) handleSSHUpsertHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if res.Renamed != nil {
+		res.Note = a.followHostRename(res.Renamed, req.DryRun)
+	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// followHostRename keeps the Git profile of a renamed host linked to it, and describes what it did.
+// The SSH config is already saved by then, so a failure is only reported.
+func (a *App) followHostRename(r *sshcfg.HostRename, dryRun bool) string {
+	machine, err := a.GitProfile.FollowRename(r.From, r.To, dryRun)
+	switch {
+	case err != nil:
+		return "Git 档案没能跟着改用新名字，请在「Git 档案」里点「换一台」重新选: " + err.Error()
+	case machine == "":
+		return ""
+	case dryRun:
+		return fmt.Sprintf("保存后，Git 档案「%s」会跟着指向新名字 %s", machine, r.To)
+	}
+	return fmt.Sprintf("Git 档案「%s」已跟着指向新名字 %s", machine, r.To)
 }
 
 func (a *App) handleSSHDeleteHost(w http.ResponseWriter, r *http.Request) {

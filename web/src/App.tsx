@@ -157,9 +157,9 @@ export const App: React.FC = () => {
       setPendingDiff(null);
       notify(
         'ok',
-        res.backup_id
-          ? `保存并通过校验（已备份：${res.backup_id}）`
-          : '配置无变化或已保存',
+        [res.backup_id ? `保存并通过校验（已备份：${res.backup_id}）` : '配置无变化或已保存', res.note]
+          .filter(Boolean)
+          .join('。'),
       );
       await refreshAll();
     } catch (err) {

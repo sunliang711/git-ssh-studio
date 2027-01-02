@@ -101,6 +101,39 @@ func (s *Service) adoptLocal(store, machine string) error {
 	return s.updateTargets(func(all map[string]localsettings.GitTarget) { linkTarget(all, machine, "") })
 }
 
+// FollowRename points the machine linked to one of the old SSH names at the new name, and returns the
+// machine. It stays the same computer, so what was applied there is still known. A name that already
+// belongs to another machine is not taken away from it.
+func (s *Service) FollowRename(from []string, to string, dryRun bool) (string, error) {
+	settings, err := localsettings.Load(s.Paths)
+	if err != nil {
+		return "", err
+	}
+	machine := renamedMachine(settings.GitTargets, from, to)
+	if machine == "" || dryRun {
+		return machine, nil
+	}
+	return machine, s.updateTargets(func(targets map[string]localsettings.GitTarget) {
+		if t, ok := targets[machine]; ok && renamedMachine(targets, from, to) == machine {
+			t.Alias = to
+			targets[machine] = t
+		}
+	})
+}
+
+func renamedMachine(targets map[string]localsettings.GitTarget, from []string, to string) string {
+	found := ""
+	for name, t := range targets {
+		if t.Alias == to {
+			return ""
+		}
+		if slices.Contains(from, t.Alias) && (found == "" || name < found) {
+			found = name
+		}
+	}
+	return found
+}
+
 func (s *Service) updateTargets(edit func(map[string]localsettings.GitTarget)) error {
 	s.targetsMu.Lock()
 	defer s.targetsMu.Unlock()

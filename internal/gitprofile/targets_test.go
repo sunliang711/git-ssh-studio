@@ -92,3 +92,26 @@ func TestInstalledProfileLinksThisComputerWithoutAChoice(t *testing.T) {
 	}
 	wantTargets(t, s, "mac=:current")
 }
+
+func TestTargetFollowsRenamedSSHHost(t *testing.T) {
+	s := imported(t)
+	box := t.TempDir()
+	remoteTo(s, "sh", box)
+	for _, alias := range []string{"box", "other"} {
+		must(s.CreateMachine(CreateMachineRequest{Name: "m-" + alias, Alias: &alias}))(t)
+	}
+	applyTo(t, s, "m-box", "box")
+
+	if m := must(s.FollowRename([]string{"box"}, "server", true))(t); m != "m-box" {
+		t.Errorf("preview names %q", m)
+	}
+	wantTargets(t, s, "m-box=box:current m-other=other:never mac=:never")
+	must(s.FollowRename([]string{"box"}, "server", false))(t)
+	// It is the same computer, so what was applied there still counts.
+	wantTargets(t, s, "m-box=server:current m-other=other:never mac=:never")
+
+	if m := must(s.FollowRename([]string{"server"}, "other", false))(t); m != "" {
+		t.Errorf("must not take the name from another machine, moved %q", m)
+	}
+	wantTargets(t, s, "m-box=server:current m-other=other:never mac=:never")
+}

@@ -127,4 +127,14 @@ type EditResult struct {
 	HasDiff  bool                `json:"has_diff"`
 	Changes  []safefs.FileChange `json:"changes"`
 	BackupID string              `json:"backup_id,omitempty"`
+	// Note tells about a side effect outside the changed files.
+	Note string `json:"note,omitempty"`
+	// Renamed is set when an edit took names away from a host.
+	Renamed *HostRename `json:"-"`
+}
+
+// HostRename lists names that no longer lead anywhere, and the name that now reaches the same host.
+type HostRename struct {
+	From []string
+	To   string
 }

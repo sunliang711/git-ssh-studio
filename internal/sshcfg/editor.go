@@ -135,6 +135,10 @@ func (e *Editor) UpsertHost(req UpsertHostRequest) (*EditResult, error) {
 			return nil, err
 		}
 	}
+	rename, err := e.renameOf(block, sourceFile, idx, cleanAliases)
+	if err != nil {
+		return nil, err
+	}
 	block.rawLines = mergeBlockOptions(block.rawLines, req.Options)
 	block.options = req.Options
 	// A Match header is a condition, not a list of names, so only its options are editable here.
@@ -152,7 +156,7 @@ func (e *Editor) UpsertHost(req UpsertHostRequest) (*EditResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		return e.commit(summary, []safefs.FileChange{chg}, req.DryRun)
+		return e.commitRename(summary, []safefs.FileChange{chg}, rename, req.DryRun)
 	}
 
 	_, block.leadingComments = splitBanner(block.leadingComments)
@@ -172,7 +176,50 @@ func (e *Editor) UpsertHost(req UpsertHostRequest) (*EditResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.commit(summary, append(changes, cTarget), req.DryRun)
+	return e.commitRename(summary, append(changes, cTarget), rename, req.DryRun)
+}
+
+// renameOf compares a host's names with its new ones. Names that another block also defines are left
+// out: before the edit or after it, they may lead to a different computer.
+func (e *Editor) renameOf(block parsedBlock, file string, idx int, names []string) (*HostRename, error) {
+	if block.kind != "host" || slices.Equal(block.aliases, names) {
+		return nil, nil
+	}
+	ov, err := e.Reader.Overview()
+	if err != nil {
+		return nil, err
+	}
+	elsewhere := func(name string) bool {
+		return slices.ContainsFunc(ov.Hosts, func(h HostEntry) bool {
+			return h.Kind == "host" && (h.File != file || h.Index != idx) && slices.Contains(h.Aliases, name)
+		})
+	}
+	usable := func(name string) bool {
+		_, err := ValidateAlias(name)
+		return err == nil && !elsewhere(name)
+	}
+	r := &HostRename{}
+	for _, name := range block.aliases {
+		if !slices.Contains(names, name) && usable(name) {
+			r.From = append(r.From, name)
+		}
+	}
+	if i := slices.IndexFunc(names, usable); i >= 0 {
+		r.To = names[i]
+	}
+	if len(r.From) == 0 || r.To == "" {
+		return nil, nil
+	}
+	return r, nil
+}
+
+func (e *Editor) commitRename(summary string, changes []safefs.FileChange, rename *HostRename, dryRun bool) (*EditResult, error) {
+	res, err := e.commit(summary, changes, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	res.Renamed = rename
+	return res, nil
 }
 
 func (e *Editor) loadDoc(file string) (parsedDoc, error) {

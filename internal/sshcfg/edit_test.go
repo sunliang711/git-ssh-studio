@@ -1,6 +1,7 @@
 package sshcfg
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -192,6 +193,37 @@ func TestOverviewMarksNestedFilesReadOnly(t *testing.T) {
 		}
 		if _, err := ed.DeleteHost(DeleteHostRequest{File: h.File, Alias: h.PrimaryAlias, Index: &h.Index, DryRun: true}); (err != nil) != h.ReadOnly {
 			t.Errorf("%s: delete error %v does not match read_only=%v", h.Header, err, h.ReadOnly)
+		}
+	}
+}
+
+func TestEditReportsNamesThatStopWorking(t *testing.T) {
+	file, _, ed := setupEditEnv(t, "Host box box-alt\n    HostName 10.0.0.1\n\nHost twin\n    User a\n\nHost twin\n    User b\n")
+	for _, tc := range []struct {
+		alias   string
+		index   int
+		names   []string
+		want    string
+		comment string
+	}{
+		{"box", 0, []string{"server", "box-alt"}, "[box] server", "one of two names changed"},
+		{"box", 0, []string{"web-*", "server"}, "[box box-alt] server", "patterns are not names"},
+		{"box", 0, []string{"new", "box", "box-alt"}, "", "every old name still works"},
+		{"twin", 1, []string{"other"}, "", "twin still leads to the other block"},
+	} {
+		res, err := ed.UpsertHost(UpsertHostRequest{
+			OriginalAlias: tc.alias, OriginalFile: file, OriginalIndex: intPtr(tc.index), TargetFile: file,
+			Aliases: tc.names, DryRun: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if r := res.Renamed; r != nil {
+			got = fmt.Sprint(r.From, " ", r.To)
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.comment, got, tc.want)
 		}
 	}
 }

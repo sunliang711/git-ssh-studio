@@ -46,3 +46,36 @@ func TestGitProfileEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamingSSHHostUpdatesItsGitProfile(t *testing.T) {
+	p, err := paths.Discover(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewApp(p).Handler()
+	post := func(path, body string) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", "http://127.0.0.1:17890"+path, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	post("/api/ssh/hosts", `{"aliases":["box"],"options":[{"key":"HostName","value":"10.0.0.1"}]}`)
+	post("/api/git/profiles/machines", `{"name":"vps","alias":"box"}`)
+	rename := `{"original_alias":"box","aliases":["server"],"options":[{"key":"HostName","value":"10.0.0.1"}],"dry_run":`
+	if got := post("/api/ssh/hosts", rename+"true}"); !strings.Contains(got, "「vps」会跟着指向新名字 server") {
+		t.Errorf("the preview must announce it: %s", got)
+	}
+	if got := post("/api/ssh/hosts", rename+"false}"); !strings.Contains(got, "「vps」已跟着指向新名字 server") {
+		t.Errorf("the result must report it: %s", got)
+	}
+	req := httptest.NewRequest("GET", "http://127.0.0.1:17890/api/git/profiles", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `"target":{"alias":"server"`) {
+		t.Errorf("the link did not follow: %s", rec.Body.String())
+	}
+}
