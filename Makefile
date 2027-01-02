@@ -1,5 +1,5 @@
-BINARY := bin/gsctl
-CMD := ./cmd/gsctl
+BINARY := bin/opsctl
+CMD := ./cmd/opsctl
 
 .PHONY: all build web go test lint clean
 

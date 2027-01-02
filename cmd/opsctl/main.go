@@ -1,4 +1,4 @@
-// Command gsctl runs the local Git & SSH configuration studio (Web UI + CLI diagnostics).
+// Command opsctl runs the local ops console (Web UI + CLI diagnostics).
 package main
 
 import (
@@ -34,7 +34,7 @@ func main() {
 			runDoctor()
 			return
 		case "version", "-v", "--version":
-			fmt.Println("gsctl", version)
+			fmt.Println("opsctl", version)
 			return
 		case "help", "-h", "--help":
 			printUsage()
@@ -160,9 +160,9 @@ func runServe(args []string) {
 	}
 	listenURL, browserURL := formatStartupURLs(ln.Addr().String())
 	if browserURL != listenURL {
-		fmt.Printf("gsctl 已启动: %s (本机访问: %s)\n按 Ctrl+C 退出\n", listenURL, browserURL)
+		fmt.Printf("opsctl 已启动: %s (本机访问: %s)\n按 Ctrl+C 退出\n", listenURL, browserURL)
 	} else {
-		fmt.Printf("gsctl 已启动: %s\n按 Ctrl+C 退出\n", listenURL)
+		fmt.Printf("opsctl 已启动: %s\n按 Ctrl+C 退出\n", listenURL)
 	}
 
 	if !opts.noOpen {
@@ -234,11 +234,11 @@ func openBrowser(url string) {
 }
 
 func printUsage() {
-	fmt.Print(`gsctl - Git & SSH 本地配置管理台
+	fmt.Print(`opsctl - Git、SSH、隧道与 RouterOS 本地管理台
 
 用法:
-  gsctl [serve] [--host 127.0.0.1] [--port 17890] [--listen ADDR] [--no-open]   启动前后端一体服务
-  gsctl doctor                                                                  在终端执行环境体检
-  gsctl version                                                                 查看版本
+  opsctl [serve] [--host 127.0.0.1] [--port 17890] [--listen ADDR] [--no-open]   启动前后端一体服务
+  opsctl doctor                                                                  在终端执行环境体检
+  opsctl version                                                                 查看版本
 `)
 }

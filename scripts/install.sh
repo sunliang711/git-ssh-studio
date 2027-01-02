@@ -2,29 +2,29 @@
 set -euo pipefail
 
 # Default repository, installation target, and binary name.
-readonly DEFAULT_REPO="sunliang711/git-ssh-studio"
+readonly DEFAULT_REPO="sunliang711/ops-studio"
 readonly DEFAULT_INSTALL_DIR="/usr/local/bin"
-readonly BINARY_NAME="gsctl"
+readonly BINARY_NAME="opsctl"
 
-REPO="${GSCTL_REPO:-${DEFAULT_REPO}}"
-VERSION="${GSCTL_VERSION:-latest}"
-INSTALL_DIR="${GSCTL_INSTALL_DIR:-${DEFAULT_INSTALL_DIR}}"
+REPO="${OPSCTL_REPO:-${DEFAULT_REPO}}"
+VERSION="${OPSCTL_VERSION:-latest}"
+INSTALL_DIR="${OPSCTL_INSTALL_DIR:-${DEFAULT_INSTALL_DIR}}"
 DRY_RUN=0
 TMP_DIR=""
 
 # Print an informational log message to stdout.
 log() {
-  printf '[gsctl-install] %s\n' "$*"
+  printf '[opsctl-install] %s\n' "$*"
 }
 
 # Print a warning message to stderr.
 warn() {
-  printf '[gsctl-install] 警告: %s\n' "$*" >&2
+  printf '[opsctl-install] 警告: %s\n' "$*" >&2
 }
 
 # Print an error message to stderr and exit with non-zero status.
 die() {
-  printf '[gsctl-install] 错误: %s\n' "$*" >&2
+  printf '[opsctl-install] 错误: %s\n' "$*" >&2
   exit 1
 }
 
@@ -38,27 +38,27 @@ cleanup() {
 # Display CLI usage, options, and environment variable overrides.
 usage() {
   cat <<'EOF'
-gsctl GitHub Release 下载安装脚本
+opsctl GitHub Release 下载安装脚本
 
 用法:
   install.sh [选项] [版本号]
 
 选项:
-  -v, --version <tag>       指定安装版本（例如 v0.1.1 或 0.1.1），默认 latest
+  -v, --version <tag>       指定安装版本（例如 v0.2.0 或 0.2.0），默认 latest
   -d, --install-dir <dir>   指定安装目录（默认 /usr/local/bin）
-      --repo <owner/repo>   指定 GitHub 仓库（默认 sunliang711/git-ssh-studio）
+      --repo <owner/repo>   指定 GitHub 仓库（默认 sunliang711/ops-studio）
       --dry-run             仅执行前置检查并解析下载地址，不写入目标目录
   -h, --help                显示帮助信息
 
 环境变量:
-  GSCTL_VERSION             默认安装版本（同 --version）
-  GSCTL_INSTALL_DIR         默认安装目录（同 --install-dir）
-  GSCTL_REPO                默认 GitHub 仓库（同 --repo）
+  OPSCTL_VERSION            默认安装版本（同 --version）
+  OPSCTL_INSTALL_DIR        默认安装目录（同 --install-dir）
+  OPSCTL_REPO               默认 GitHub 仓库（同 --repo）
 
 示例:
   sudo ./scripts/install.sh
-  sudo ./scripts/install.sh --version v0.1.1
-  ./scripts/install.sh --install-dir "$HOME/.local/bin" v0.1.1
+  sudo ./scripts/install.sh --version v0.2.0
+  ./scripts/install.sh --install-dir "$HOME/.local/bin" v0.2.0
 EOF
 }
 
@@ -76,7 +76,7 @@ normalize_version() {
     raw="v${raw}"
   fi
   if [[ ! "${raw}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    die "不支持的版本号格式: ${raw}（请使用 latest 或 va.b.c，如 v0.1.1）"
+    die "不支持的版本号格式: ${raw}（请使用 latest 或 va.b.c，如 v0.2.0）"
   fi
   printf '%s\n' "${raw}"
 }

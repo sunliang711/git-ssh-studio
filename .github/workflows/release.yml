@@ -70,19 +70,19 @@ jobs:
             CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" go build \
               -trimpath \
               -ldflags "${ldflags}" \
-              -o "${stage}/gsctl" \
-              ./cmd/gsctl
-            tar -C "${stage}" -czf "${out_dir}/gsctl_${ver_no_v}_${os}_${arch}.tar.gz" gsctl
+              -o "${stage}/opsctl" \
+              ./cmd/opsctl
+            tar -C "${stage}" -czf "${out_dir}/opsctl_${ver_no_v}_${os}_${arch}.tar.gz" opsctl
             rm -rf "${stage}"
           done
 
-          (cd "${out_dir}" && sha256sum gsctl_*.tar.gz > SHA256SUMS)
+          (cd "${out_dir}" && sha256sum opsctl_*.tar.gz > SHA256SUMS)
 
       - name: Publish GitHub Release
         if: steps.tag.outputs.valid == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            bin/release/gsctl_*.tar.gz
+            bin/release/opsctl_*.tar.gz
             bin/release/SHA256SUMS
           generate_release_notes: true
