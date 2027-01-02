@@ -429,7 +429,7 @@ func TestRenameAndDeleteAreRecoverable(t *testing.T) {
 func TestWorkDirMigrationAndConflictCopies(t *testing.T) {
 	s := newService(t)
 	sampleHome(t, s)
-	if err := localsettings.Save(s.Paths, localsettings.Settings{ROSWorkDir: "~/ros"}); err != nil {
+	if err := localsettings.Update(s.Paths, func(all *localsettings.Settings) { all.ROSWorkDir = "~/ros" }); err != nil {
 		t.Fatal(err)
 	}
 	importAll(t, s, "mac")

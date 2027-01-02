@@ -135,17 +135,12 @@ func renamedMachine(targets map[string]localsettings.GitTarget, from []string, t
 }
 
 func (s *Service) updateTargets(edit func(map[string]localsettings.GitTarget)) error {
-	s.targetsMu.Lock()
-	defer s.targetsMu.Unlock()
-	settings, err := localsettings.Load(s.Paths)
-	if err != nil {
-		return err
-	}
-	if settings.GitTargets == nil {
-		settings.GitTargets = make(map[string]localsettings.GitTarget)
-	}
-	edit(settings.GitTargets)
-	return localsettings.Save(s.Paths, settings)
+	return localsettings.Update(s.Paths, func(settings *localsettings.Settings) {
+		if settings.GitTargets == nil {
+			settings.GitTargets = make(map[string]localsettings.GitTarget)
+		}
+		edit(settings.GitTargets)
+	})
 }
 
 // targetsFor returns the targets of the given machines. Without a choice for this computer, the machine

@@ -266,11 +266,6 @@ func (s *Service) ProfileState() (*ProfileListResult, error) {
 func (s *Service) SetProfileWorkDir(req SetProfileWorkDirRequest) (*ProfileListResult, error) {
 	oldFile := s.profilesFilePath()
 	raw := strings.TrimSpace(req.WorkDir)
-	settings, err := localsettings.Load(s.Paths)
-	if err != nil {
-		return nil, err
-	}
-
 	newFile := s.Paths.ROSProfilesFile
 	if raw != "" {
 		dir, err := localsettings.PrepareWorkDir(s.Paths, raw)
@@ -284,8 +279,8 @@ func (s *Service) SetProfileWorkDir(req SetProfileWorkDirRequest) (*ProfileListR
 			return nil, err
 		}
 	}
-	settings.ROSWorkDir = raw
-	if err := localsettings.Save(s.Paths, settings); err != nil {
+	err := localsettings.Update(s.Paths, func(settings *localsettings.Settings) { settings.ROSWorkDir = raw })
+	if err != nil {
 		return nil, err
 	}
 	return s.ProfileState()

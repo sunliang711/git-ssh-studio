@@ -4,7 +4,6 @@ package gitprofile
 
 import (
 	"errors"
-	"sync"
 
 	"ops-studio/internal/gitcfg"
 	"ops-studio/internal/paths"
@@ -26,9 +25,6 @@ var (
 type Service struct {
 	Paths  *paths.Paths
 	SafeFS *safefs.Manager
-
-	// targetsMu serialises changes to the remembered targets.
-	targetsMu sync.Mutex
 
 	// remote overrides how scripts reach an SSH host in tests.
 	remote func(alias string) scriptRunner

@@ -246,10 +246,6 @@ func (s *Service) SetWorkDir(req SetWorkDirRequest) (*State, error) {
 	if err != nil && strings.TrimSpace(req.WorkDir) != "" && req.MigrateExisting {
 		return nil, err
 	}
-	settings, err := localsettings.Load(s.Paths)
-	if err != nil {
-		return nil, err
-	}
 	raw := strings.TrimSpace(req.WorkDir)
 	dir := s.Paths.StateDir
 	if raw != "" {
@@ -262,8 +258,8 @@ func (s *Service) SetWorkDir(req SetWorkDirRequest) (*State, error) {
 			return nil, err
 		}
 	}
-	settings.GitWorkDir = raw
-	if err := localsettings.Save(s.Paths, settings); err != nil {
+	err = localsettings.Update(s.Paths, func(settings *localsettings.Settings) { settings.GitWorkDir = raw })
+	if err != nil {
 		return nil, err
 	}
 	return s.State()

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"ops-studio/internal/paths"
 	"ops-studio/internal/safefs"
@@ -50,8 +51,24 @@ func Load(p *paths.Paths) (Settings, error) {
 	return s, nil
 }
 
-// Save writes the local settings with owner-only permissions.
-func Save(p *paths.Paths, s Settings) error {
+// updating serialises changes. All features share one file, so they must share one lock too.
+var updating sync.Mutex
+
+// Update changes the local settings. It is the only way to write them: reading, editing and saving happen in
+// one step, so that features saving at the same time cannot undo each other's changes.
+func Update(p *paths.Paths, edit func(*Settings)) error {
+	updating.Lock()
+	defer updating.Unlock()
+	s, err := Load(p)
+	if err != nil {
+		return err
+	}
+	edit(&s)
+	return save(p, s)
+}
+
+// save writes the local settings with owner-only permissions.
+func save(p *paths.Paths, s Settings) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("序列化本机设置失败: %w", err)
