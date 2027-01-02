@@ -132,6 +132,8 @@ func TestLoadRejects(t *testing.T) {
 		"unknown argument key": {"{row: ip}]]", "{row: ip, x: y}]]", "不认识的字段 x"},
 		"schema":               {"schema: 1", "schema: 2", "格式版本"},
 		"id":                   {"id: demo", "id: ../demo", "编号"},
+		"name of a job file":   {"id: demo", "id: log", "编号"},
+		"types differ":         {"ip: row.ip}", "ip: row.failures}", "类型不同"},
 		"reserved id":          {"id: demo", "id: common", "编号"},
 		"wrong type":           {"timeout: 10s", "timeout: soon", "时限"},
 		"field type":           {"type: duration, guard: true}", "type: when, guard: true}", "类型"},
@@ -189,8 +191,10 @@ func TestLoadTrustsOnlyOwnFiles(t *testing.T) {
 			}
 			return os.Symlink(outside, file)
 		},
-		"writable root": func(dir string) error { return os.Chmod(dir, 0o777) },
-		"no folder":     os.RemoveAll,
+		"writable root":       func(dir string) error { return os.Chmod(dir, 0o777) },
+		"parent of a group":   func(dir string) error { return os.Chmod(filepath.Dir(dir), 0o775) },
+		"parent of everybody": func(dir string) error { return os.Chmod(filepath.Dir(dir), 0o757) },
+		"no folder":           os.RemoveAll,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "tools")
@@ -209,7 +213,10 @@ func TestLoadTrustsOnlyOwnFiles(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "manifests/broken"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if c := Load(dir); len(c.Tools) != 1 || len(c.Errors) != 1 {
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "manifests/linked")); err != nil {
+		t.Fatal(err)
+	}
+	if c := Load(dir); len(c.Tools) != 1 || len(c.Errors) != 2 {
 		t.Errorf("got %d tools, %+v", len(c.Tools), c.Errors)
 	}
 }
@@ -277,7 +284,7 @@ func TestReadParamsRejects(t *testing.T) {
 		"ip": input(map[string]string{"ip": "1.2.3"}), "network": input(map[string]string{"ip": "10.0.0.0/8"}),
 		"zone": input(map[string]string{"ip": "fe80::1%eth0"}), "line break": input(map[string]string{"note": "a\nb"}),
 		"zero byte": input(map[string]string{"note": "a\x00b"}), "duration": input(map[string]string{"keep": "later"}),
-		"zero duration": input(map[string]string{"keep": "0d"}), "choice": input(map[string]string{"mode": "other"}),
+		"zero duration": input(map[string]string{"keep": "0d"}), "bare duration": input(map[string]string{"keep": "14"}), "choice": input(map[string]string{"mode": "other"}),
 		"relative": input(map[string]string{"dir": "var"}), "dots": input(map[string]string{"dir": "/var/../etc"}),
 		"int": input(map[string]string{"count": "1.5"}), "bool": input(map[string]string{"force": "yes"}),
 	} {
@@ -413,6 +420,10 @@ func TestVerify(t *testing.T) {
 		if got := passed(tool.Verify(unban, Env{Row: row}, after)); !slices.Equal(got, []bool{tc.want}) {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+	// Not finding something unknown proves nothing.
+	if got := passed(tool.Verify(unban, Env{Row: map[string]string{"jail": "sshd"}}, goodState())); !slices.Equal(got, []bool{false}) {
+		t.Errorf("without an address: got %v", got)
 	}
 }
 

@@ -66,7 +66,7 @@ func Load(dir string) *Catalog {
 		return c
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".") || !e.IsDir() {
+		if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) {
 			continue
 		}
 		name := path.Join(manifestDir, e.Name(), "tool.yaml")
@@ -102,8 +102,12 @@ func openRoot(dir string) (*root, error) {
 		if err != nil {
 			return nil, err
 		}
-		if info.Mode().Perm()&0o002 != 0 && info.Mode()&fs.ModeSticky == 0 {
-			return nil, fmt.Errorf("上级目录 %s 可以被其他用户修改", d)
+		// In a folder like /tmp, others cannot replace what is not theirs.
+		if info.Mode()&fs.ModeSticky != 0 {
+			info = withoutWrite{info}
+		}
+		if err := trusted("上级目录 "+d, info); err != nil {
+			return nil, err
 		}
 		if d == filepath.Dir(d) {
 			break
@@ -111,6 +115,10 @@ func openRoot(dir string) (*root, error) {
 	}
 	return &root{dir: real}, trusted(real, info)
 }
+
+type withoutWrite struct{ fs.FileInfo }
+
+func (i withoutWrite) Mode() fs.FileMode { return i.FileInfo.Mode() &^ 0o022 }
 
 func trusted(name string, info fs.FileInfo) error {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != 0 && int(st.Uid) != os.Getuid() {
@@ -269,8 +277,8 @@ var (
 	compareOps     = []string{"equals", "not_equals", "gt", "lt"}
 )
 
-// reservedIDs are folder names the probe uses itself.
-var reservedIDs = []string{"common", "files"}
+// reservedIDs are names that the folder of a probe or a job already contains.
+var reservedIDs = []string{"common", "files", "log", "pid", "result", "started"}
 
 func (t *Tool) validate() error {
 	switch {
@@ -540,8 +548,10 @@ func (t *Tool) checkExpect(a *Action, e Expect) error {
 					if _, err := parse(c.Type, raw); err != nil {
 						return fmt.Errorf("%q: %w", raw, err)
 					}
-				} else if _, err := t.typeOf(a, raw); err != nil {
+				} else if typ, err := t.typeOf(a, raw); err != nil {
 					return err
+				} else if kindOf(typ) != kindOf(c.Type) {
+					return fmt.Errorf("%s 和列 %s 的类型不同，不能比较", raw, key)
 				}
 			}
 		}

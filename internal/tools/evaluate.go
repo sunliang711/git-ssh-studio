@@ -268,29 +268,34 @@ func (t *Tool) Verify(a *Action, env Env, after State) []Result {
 
 func (t *Tool) verifyRow(a *Action, e Expect, now Env) Result {
 	table := t.Table(e.Table)
-	want := e.Has
-	if want == nil {
-		want = e.Lacks
+	lacks := len(e.Lacks) > 0
+	cells := e.Has
+	if lacks {
+		cells = e.Lacks
 	}
 	var parts []string
-	for _, key := range slices.Sorted(maps.Keys(want)) {
-		parts = append(parts, t.resolve(now, want[key]))
+	want := make(map[string]value, len(cells))
+	usable := true
+	for _, key := range slices.Sorted(maps.Keys(cells)) {
+		text := t.resolve(now, cells[key])
+		parts = append(parts, text)
+		v, err := parse(table.Column(key).Type, text)
+		usable = usable && err == nil && text != ""
+		want[key] = v
 	}
 	row := strings.Join(parts, " ")
 	r := Result{Label: table.Label, Want: "包含 " + row, Got: "读不到"}
-	if e.Lacks != nil {
+	if lacks {
 		r.Want = "不包含 " + row
 	}
-	if !now.Read || (table.Root && !now.Elevated) {
+	// What is looked for must be known, or its absence would prove nothing.
+	if !usable || !now.Read || (table.Root && !now.Elevated) {
 		return r
 	}
 	found := slices.ContainsFunc(now.Tables[e.Table], func(row []string) bool {
 		values := table.RowValues(row)
-		for key, raw := range want {
-			typ := table.Column(key).Type
-			x, err1 := parse(typ, values[key])
-			y, err2 := parse(typ, t.resolve(now, raw))
-			if err1 != nil || err2 != nil || !x.equal(y) {
+		for key, v := range want {
+			if got, err := parse(table.Column(key).Type, values[key]); err != nil || !got.equal(v) {
 				return false
 			}
 		}
@@ -304,7 +309,7 @@ func (t *Tool) verifyRow(a *Action, e Expect, now Env) Result {
 	default:
 		r.Got = "不包含 " + row
 	}
-	r.Passed = found == (e.Has != nil)
+	r.Passed = found != lacks
 	return r
 }
 
@@ -379,6 +384,9 @@ func (a *Action) Commands(params, row map[string]string) (run, shown [][]string,
 			}
 			// Input must not turn into an option.
 			if arg.Text == "" && strings.HasPrefix(v, "-") {
+				if mask != "" {
+					v = mask
+				}
 				return nil, nil, fmt.Errorf("%q 不能以 - 开头", v)
 			}
 			args = append(args, v)

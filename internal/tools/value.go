@@ -169,6 +169,10 @@ func (p *Param) checkInput(raw string) (string, error) {
 		if strings.ContainsAny(raw, " \t") || v.n == 0 {
 			return "", fmt.Errorf("%s应为时长，例如 14d 或 1month", p.Label)
 		}
+		// Seconds are hardly ever meant, and keeping logs for 14 of them deletes nearly all.
+		if last := raw[len(raw)-1]; last >= '0' && last <= '9' {
+			return "", fmt.Errorf("%s需要写上单位，例如 14d", p.Label)
+		}
 	case IP:
 		if addr, err := netip.ParseAddr(raw); err != nil || addr.Zone() != "" {
 			return "", fmt.Errorf("%s应为单个 IP 地址", p.Label)
