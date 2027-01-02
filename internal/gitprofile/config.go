@@ -90,7 +90,9 @@ func gitEnv(home string) []string {
 
 // parseConfig lets git itself parse config text, without following includes.
 func parseConfig(content string) ([]gitcfg.ConfigEntry, error) {
-	cmd := exec.Command("git", "config", "--file", "-", "--list", "-z")
+	// With includes on, git reads its input a second time for hasconfig: conditions. Standard input is
+	// used up by then, so every setting after such a condition would silently disappear.
+	cmd := exec.Command("git", "config", "--file", "-", "--no-includes", "--list", "-z")
 	cmd.Dir = os.TempDir()
 	cmd.Env = gitEnv(os.TempDir())
 	cmd.Stdin = strings.NewReader(content)

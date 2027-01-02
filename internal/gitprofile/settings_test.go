@@ -1,6 +1,7 @@
 package gitprofile
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -144,5 +145,23 @@ func TestNewReferenceCreatesAnEmptyFileAndSecretsAreRefused(t *testing.T) {
 		if _, err := s.SaveSettings(req); err == nil {
 			t.Errorf("must be refused: %+v", req)
 		}
+	}
+}
+
+func TestRemoteConditionsKeepTheSettingsAfterThem(t *testing.T) {
+	s := imported(t)
+	ref := fileRefPrefix + "work.identity.gitconfig"
+	https, ssh := "hasconfig:remote.*.url:https://git.test/**", "hasconfig:remote.*.url:git@git.test:*/**"
+	save(t, s, []gitcfg.ConfigOp{setOp("includeIf", https, "path", ref), setOp("includeIf", ssh, "path", ref)}, nil)
+	st := save(t, s, []gitcfg.ConfigOp{setOp("user", "", "name", "After")}, nil)
+	got := settingsByID(st.Common.Entries)
+	for _, id := range []string{"includeif." + https + ".path", "includeif." + ssh + ".path"} {
+		if !slices.Equal(got[id].Values, []string{ref}) {
+			t.Errorf("%s was lost: %v", id, got[id].Values)
+		}
+	}
+	applyTo(t, s, "mac", "")
+	if installed := read(t, filepath.Join(s.Paths.HomeDir, managedFileRel)); !strings.Contains(installed, ssh) {
+		t.Errorf("the installed profile lost a condition:\n%s", installed)
 	}
 }
