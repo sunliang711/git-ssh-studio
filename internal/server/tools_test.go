@@ -88,8 +88,8 @@ func callToolEndpoints(t *testing.T, app *App, c *contract) {
 	useDemoTool(t, app)
 	before := os.Getenv("PATH")
 	localSSH(t)
-	c.call("PUT", "/api/settings", `{"hidden_hosts": ["other"]}`, new(remoteSettings))
-	c.call("GET", "/api/settings", "", new(remoteSettings))
+	c.call("PUT", "/api/settings", `{"hidden_hosts": ["other"]}`, new(settingsResponse))
+	c.call("GET", "/api/settings", "", new(settingsResponse))
 	c.call("GET", "/api/tools", "", new(tools.Catalog))
 	c.call("POST", "/api/hosts/box/probe", `{}`, new(hostStatus))
 	var plan jobs.Plan
@@ -187,7 +187,7 @@ func TestSettingsKeepWhatIsNotNamed(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest("PUT", "http://127.0.0.1:17890/api/settings", strings.NewReader(body)))
 		return rec.Code
 	}
-	if err := localsettings.Update(app.Paths, func(s *localsettings.Settings) { s.GitWorkDir = "~/git" }); err != nil {
+	if err := localsettings.Update(app.Paths, func(s *localsettings.Settings) { s.WorkDir = "~/git" }); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{`{"hidden_hosts": ["web", "db", "web"]}`, `{}`} {
@@ -202,7 +202,7 @@ func TestSettingsKeepWhatIsNotNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := localsettings.Load(app.Paths)
-	if err != nil || s.GitWorkDir != "~/git" || !slices.Equal(s.HiddenHosts, []string{"db", "server"}) {
+	if err != nil || s.WorkDir != "~/git" || !slices.Equal(s.HiddenHosts, []string{"db", "server"}) {
 		t.Errorf("got %+v %v", s, err)
 	}
 }

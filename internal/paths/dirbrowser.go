@@ -34,9 +34,12 @@ type DirBrowseResult struct {
 	Files           []DirEntry    `json:"files,omitempty"`
 }
 
-func hasProfilesJSON(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, "ros-profiles.json"))
-	return err == nil && !info.IsDir()
+func hasProfiles(dir string) bool {
+	if info, err := os.Stat(filepath.Join(dir, "ros-profiles.json")); err == nil && !info.IsDir() {
+		return true
+	}
+	info, err := os.Stat(filepath.Join(dir, "git-profiles"))
+	return err == nil && info.IsDir()
 }
 
 func isExistingDir(dir string) bool {
@@ -108,7 +111,7 @@ func (p *Paths) BrowseEntries(rawPath string, showHidden, includeFiles bool) (*D
 				Name:            name,
 				Path:            fullPath,
 				DisplayPath:     p.CollapseHome(fullPath),
-				HasProfilesFile: hasProfilesJSON(fullPath),
+				HasProfilesFile: hasProfiles(fullPath),
 			})
 			continue
 		}
@@ -141,7 +144,7 @@ func (p *Paths) BrowseEntries(rawPath string, showHidden, includeFiles bool) (*D
 		CurrentDir:      target,
 		DisplayDir:      p.CollapseHome(target),
 		ParentDir:       parentDir,
-		HasProfilesFile: hasProfilesJSON(target),
+		HasProfilesFile: hasProfiles(target),
 		Shortcuts:       p.commonDirShortcuts(),
 		Entries:         entries,
 		Files:           files,
@@ -172,7 +175,7 @@ func (p *Paths) CreateSubdirectory(rawParent, name string) (*DirEntry, error) {
 		Name:            cleanName,
 		Path:            fullPath,
 		DisplayPath:     p.CollapseHome(fullPath),
-		HasProfilesFile: hasProfilesJSON(fullPath),
+		HasProfilesFile: hasProfiles(fullPath),
 	}, nil
 }
 

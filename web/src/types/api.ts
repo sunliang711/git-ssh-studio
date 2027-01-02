@@ -604,13 +604,7 @@ export interface ROSSetupProfile {
 
 export interface ROSProfilesResponse {
   profiles: ROSSetupProfile[];
-  work_dir: string;
-  configured_work_dir?: string;
-  display_work_dir: string;
-  default_work_dir: string;
-  profiles_file: string;
   display_profiles_file: string;
-  is_custom_work_dir: boolean;
 }
 
 export interface FSDirEntry {
@@ -704,10 +698,7 @@ export interface GitProfileTarget {
 }
 
 export interface GitProfileState {
-  work_dir: string;
-  configured_work_dir?: string;
   display_work_dir: string;
-  default_work_dir: string;
   is_custom_work_dir: boolean;
   common: GitProfileLayer;
   machines: GitProfileLayer[];

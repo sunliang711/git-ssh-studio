@@ -112,7 +112,6 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 
 	// Git profiles shared between machines
 	handle("GET /api/git/profiles", a.handleGitProfileState)
-	handle("POST /api/git/profiles/work-dir", gitProfileHandler(a.GitProfile.SetWorkDir))
 	handle("POST /api/git/profiles/layer", gitProfileHandler(a.GitProfile.SaveLayer))
 	handle("POST /api/git/profiles/file", gitProfileHandler(a.GitProfile.SaveFile))
 	handle("POST /api/git/profiles/settings", gitProfileHandler(a.GitProfile.SaveSettings))
@@ -170,12 +169,11 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 	handle("POST /api/ros/setup/push", a.handleROSSSHPush)
 	handle("GET /api/ros/profiles", a.handleROSListProfiles)
 	handle("POST /api/ros/profiles", a.handleROSSaveProfile)
-	handle("POST /api/ros/profiles/work-dir", a.handleROSSetProfileWorkDir)
 	handle("POST /api/ros/profiles/unlock", a.handleROSUnlockProfile)
 	handle("POST /api/ros/profiles/rename", a.handleROSRenameProfile)
 	handle("DELETE /api/ros/profiles/{name}", a.handleROSDeleteProfile)
 
-	// Local directory browser (for ros-setup profile work_dir)
+	// Local directory browser (for the work directory)
 	handle("GET /api/fs/dirs", a.handleFSBrowseDirs)
 	handle("POST /api/fs/mkdir", a.handleFSMkdir)
 	handle("POST /api/fs/pick-dir", a.handleFSPickDir)

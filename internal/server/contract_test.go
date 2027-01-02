@@ -245,7 +245,7 @@ func TestAPIContract(t *testing.T) {
 	c.call("GET", "/api/git", "", new(gitcfg.Overview))
 	c.call("POST", "/api/git/simulate", `{"input":"https://github.com/a/b"}`, new(gitcfg.SimulateResult))
 	const profiles = "/api/git/profiles"
-	c.call("POST", profiles+"/work-dir", `{"work_dir":"~/sync"}`, new(gitprofile.State))
+	c.call("PUT", "/api/settings", `{"work_dir":"~/sync"}`, new(settingsResponse))
 	c.call("GET", profiles+"/import?machine=mac", "", new(gitprofile.ImportPreview))
 	c.call("POST", profiles+"/import", `{"machine":"mac","choices":{"user.name":"common","user.email":"machine"}}`, new(gitprofile.State))
 	state := new(gitprofile.State)
@@ -293,7 +293,6 @@ func TestAPIContract(t *testing.T) {
 	c.call("GET", "/api/ros/setup/drop", "", new(ros.OneTimeDropStatus))
 	c.call("DELETE", "/api/ros/setup/drop", "", new(ros.OneTimeDropStatus))
 	c.call("POST", "/api/ros/setup/push", `{"alias":"router","script":":log info test","validate_only":true}`, new(ros.SSHPushResult))
-	c.call("POST", "/api/ros/profiles/work-dir", `{"work_dir":"~/sync"}`, new(ros.ProfileListResult))
 	c.call("POST", "/api/ros/profiles", `{"name":"home","password":"profile-pass",`+setup+`,`+mapping+`}`, new(ros.ProfileListResult))
 	c.call("GET", "/api/ros/profiles", "", new(ros.ProfileListResult))
 	c.call("POST", "/api/ros/profiles/unlock", `{"name":"home","password":"profile-pass"}`, new(struct {

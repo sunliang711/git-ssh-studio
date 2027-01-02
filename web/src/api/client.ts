@@ -39,6 +39,7 @@ import type {
   Plan,
   PlanRequest,
   RemoteSettings,
+  SettingsChange,
   ToolCatalog,
 } from '../types/remote';
 
@@ -88,8 +89,6 @@ export const sessionApi = {
 /** Git 档案接口；修改类接口都返回最新的整页状态。 */
 export const gitProfileApi = {
   getState: () => request<GitProfileState>('/api/git/profiles'),
-  setWorkDir: (payload: { work_dir: string; migrate_existing?: boolean }) =>
-    post<GitProfileState>('/api/git/profiles/work-dir', payload),
   saveLayer: (payload: { machine: string; revision: string; content: string }) =>
     post<GitProfileState>('/api/git/profiles/layer', payload),
   saveFile: (payload: { machine: string; revision: string; name: string; content?: string; remove?: boolean }) =>
@@ -130,7 +129,7 @@ export const remoteApi = {
   deleteJob: (id: string) => request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getSettings: () => request<RemoteSettings>('/api/settings'),
   /** 只修改给出的项。 */
-  saveSettings: (payload: { hidden_hosts: string[] }) =>
+  saveSettings: (payload: SettingsChange) =>
     request<RemoteSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 };
 
@@ -224,11 +223,6 @@ export const api = {
     port_mapping?: ROSPortMappingConfig;
   }) =>
     request<ROSProfilesResponse>('/api/ros/profiles', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  setROSProfileWorkDir: (payload: { work_dir: string; migrate_existing?: boolean }) =>
-    request<ROSProfilesResponse>('/api/ros/profiles/work-dir', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

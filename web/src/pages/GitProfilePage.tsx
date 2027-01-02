@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Download, FolderOpen, RefreshCw, Send } from 'lucide-react';
-import { gitProfileApi } from '../api/client';
+import { AlertTriangle, Download, RefreshCw, Send } from 'lucide-react';
 import { SmallButton } from '../components/controls';
 import { applyAll } from '../components/gitprofile/applyAll';
 import { ApplyCard } from '../components/gitprofile/ApplyCard';
@@ -25,7 +24,6 @@ import { editHostForm, type HostForm } from '../components/ssh/hostForm';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { StatusBadge } from '../components/StatusBadge';
 import { Card, PillTabs, PrimaryButton } from '../components/ui/primitives';
-import { WorkDirEditor } from '../components/WorkDirEditor';
 import type { EditPreviewResponse, GitOverview, GitProfileState, SSHOverview } from '../types/api';
 
 interface GitProfilePageProps {
@@ -77,7 +75,6 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<View>('settings');
   const [importing, setImporting] = useState(false);
-  const [editingDir, setEditingDir] = useState(false);
   const [hostForm, setHostForm] = useState<HostForm | null>(null);
   const sshHosts = ssh?.hosts ?? [];
 
@@ -156,7 +153,12 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
               <LocalStatusLine state={state} />
               <p className="text-[13px] text-[var(--gs-text-2)]">
                 档案放在 <code className="font-mono text-[12px] break-all">{state.display_work_dir}/git-profiles</code>
-                {!state.is_custom_work_dir && '。换成同步盘里的目录，其他电脑就能直接用'}
+                {state.is_custom_work_dir ? '，' : '。换成同步盘里的目录，其他电脑就能直接用，'}
+                可在
+                <a href="#settings" className="mx-0.5 underline">
+                  设置
+                </a>
+                里更换
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -173,35 +175,12 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
                 <RefreshCw className="h-3.5 w-3.5" />
                 重新读取
               </SmallButton>
-              <SmallButton onClick={() => setEditingDir((v) => !v)}>
-                <FolderOpen className="h-3.5 w-3.5" />
-                更换目录
-              </SmallButton>
             </div>
           </div>
           {loadError && (
             <p role="alert" className="text-[13px] text-[var(--gs-danger-text)]">
               {loadError}
             </p>
-          )}
-          {editingDir && (
-            <WorkDirEditor
-              info={state}
-              pickPrompt="选择 Git 档案工作目录"
-              placeholder="例如 ~/Dropbox/ops-studio"
-              migrateLabel={
-                <>
-                  若新目录尚无 <code>git-profiles</code>，把现有档案复制过去（已有则拒绝覆盖）
-                </>
-              }
-              onApply={async (work_dir, migrate_existing) => {
-                const next = await gitProfileApi.setWorkDir({ work_dir, migrate_existing });
-                setState(next);
-                return `档案目录已切换到 ${next.display_work_dir}，共 ${next.machines.length} 台机器`;
-              }}
-              onClose={() => setEditingDir(false)}
-              onNotify={onNotify}
-            />
           )}
           {state.sync_conflicts.length > 0 && (
             <div className="rounded-[16px] bg-[var(--gs-warn-bg)] p-4 text-[13px] text-[var(--gs-warn-text)]">

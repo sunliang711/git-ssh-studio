@@ -3,13 +3,10 @@ package server
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 
 	"ops-studio/internal/jobs"
-	"ops-studio/internal/localsettings"
 	"ops-studio/internal/probe"
-	"ops-studio/internal/sshcfg"
 	"ops-studio/internal/tools"
 )
 
@@ -107,55 +104,4 @@ func (a *App) handleDeleteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
-}
-
-type remoteSettings struct {
-	HiddenHosts []string `json:"hidden_hosts"`
-}
-
-func (a *App) handleSettings(w http.ResponseWriter, _ *http.Request) {
-	s, err := localsettings.Load(a.Paths)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	hidden := s.HiddenHosts
-	if hidden == nil {
-		hidden = []string{}
-	}
-	writeJSON(w, http.StatusOK, remoteSettings{HiddenHosts: hidden})
-}
-
-// handleSaveSettings changes the settings that the request names and keeps the others.
-func (a *App) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		HiddenHosts *[]string `json:"hidden_hosts"`
-	}
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	var hidden []string
-	if req.HiddenHosts != nil {
-		for _, name := range *req.HiddenHosts {
-			alias, err := sshcfg.ValidateAlias(name)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			hidden = append(hidden, alias)
-		}
-		slices.Sort(hidden)
-		hidden = slices.Compact(hidden)
-	}
-	err := localsettings.Update(a.Paths, func(s *localsettings.Settings) {
-		if req.HiddenHosts != nil {
-			s.HiddenHosts = hidden
-		}
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	a.handleSettings(w, r)
 }

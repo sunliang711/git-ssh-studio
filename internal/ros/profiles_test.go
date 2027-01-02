@@ -16,6 +16,8 @@ import (
 
 	"ops-studio/internal/paths"
 	"ops-studio/internal/safefs"
+
+	"ops-studio/internal/localsettings"
 )
 
 func encryptLegacyRawSetupForTest(name, password string, cfg SetupConfig) (string, int, string, string, error) {
@@ -104,7 +106,7 @@ func TestProfileEncryptedAndRedactedRoundTrip(t *testing.T) {
 		t.Fatalf("expected 2 profiles, got %d", len(list))
 	}
 
-	rawBytes, err := os.ReadFile(svc.Paths.ROSProfilesFile)
+	rawBytes, err := os.ReadFile(filepath.Join(svc.Paths.StateDir, "ros-profiles.json"))
 	if err != nil {
 		t.Fatalf("read profiles file failed: %v", err)
 	}
@@ -217,10 +219,10 @@ func TestProfileLegacyUnencryptedCompatibility(t *testing.T) {
     }
   ]
 }`
-	if err := os.MkdirAll(filepath.Dir(svc.Paths.ROSProfilesFile), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(svc.Paths.StateDir, "ros-profiles.json")), 0o700); err != nil {
 		t.Fatalf("mkdir profiles dir failed: %v", err)
 	}
-	if err := os.WriteFile(svc.Paths.ROSProfilesFile, []byte(legacy), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(svc.Paths.StateDir, "ros-profiles.json"), []byte(legacy), 0o600); err != nil {
 		t.Fatalf("write legacy profiles failed: %v", err)
 	}
 	list, err := svc.ListProfiles()
@@ -232,99 +234,34 @@ func TestProfileLegacyUnencryptedCompatibility(t *testing.T) {
 	}
 }
 
-func TestProfileWorkDirAndMigration(t *testing.T) {
+func TestProfilesInTheSharedWorkDir(t *testing.T) {
 	svc := newTestROSService(t)
-
-	// 1. Default state points to ~/.local/state/opsctl.
-	initial, err := svc.ProfileState()
-	if err != nil {
-		t.Fatalf("ProfileState failed: %v", err)
+	save := func(name string) {
+		t.Helper()
+		if _, err := svc.SaveProfile(SaveSetupProfileRequest{Name: name, Setup: SetupConfig{Subnet: "10.1.1.0/24"}}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if initial.IsCustomWorkDir || initial.DisplayWorkDir != "~/.local/state/opsctl" {
-		t.Fatalf("unexpected default work dir state: %+v", initial)
+	want := func(file string, profiles int) {
+		t.Helper()
+		got, err := svc.ProfileState()
+		if err != nil || got.DisplayProfilesFile != file || len(got.Profiles) != profiles {
+			t.Errorf("got %+v %v", got, err)
+		}
 	}
-
-	// Save a profile in default dir first.
-	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
-		Name:  "default-box",
-		Setup: SetupConfig{Subnet: "10.1.1.0/24"},
-	}); err != nil {
-		t.Fatalf("SaveProfile in default dir failed: %v", err)
-	}
-
-	// 2. Switch to custom ~/Dropbox/ros-setup with MigrateExisting=true.
-	switched, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
-		WorkDir:         "~/Dropbox/ros-setup",
-		MigrateExisting: true,
-	})
-	if err != nil {
-		t.Fatalf("SetProfileWorkDir migrate failed: %v", err)
-	}
-	if !switched.IsCustomWorkDir || switched.DisplayWorkDir != "~/Dropbox/ros-setup" {
-		t.Fatalf("unexpected switched work dir state: %+v", switched)
-	}
-	if len(switched.Profiles) != 1 || switched.Profiles[0].Name != "default-box" {
-		t.Fatalf("expected migrated profile in custom dir, got %+v", switched.Profiles)
-	}
-
-	customFile := filepath.Join(svc.Paths.HomeDir, "Dropbox", "ros-setup", "ros-profiles.json")
-	if _, err := os.Stat(customFile); err != nil {
-		t.Fatalf("expected custom profiles file %s: %v", customFile, err)
-	}
-
-	// Save a new profile into custom dir only.
-	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
-		Name:  "dropbox-box",
-		Setup: SetupConfig{Subnet: "10.2.0.0/16"},
-	}); err != nil {
-		t.Fatalf("SaveProfile in custom dir failed: %v", err)
-	}
-
-	// 3. Resetting back to default loads default dir profiles (without dropbox-box).
-	restored, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: ""})
-	if err != nil {
-		t.Fatalf("reset work dir failed: %v", err)
-	}
-	if restored.IsCustomWorkDir {
-		t.Fatalf("expected IsCustomWorkDir=false after reset")
-	}
-	if len(restored.Profiles) != 1 || restored.Profiles[0].Name != "default-box" {
-		t.Fatalf("expected default dir to keep only default-box, got %+v", restored.Profiles)
-	}
-
-	// 4. Attempting MigrateExisting=true onto a dir that already has ros-profiles.json refuses overwrite.
-	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
-		WorkDir:         "~/Dropbox/ros-setup",
-		MigrateExisting: true,
-	}); err == nil {
-		t.Fatal("expected error refusing to overwrite existing ros-profiles.json in target dir")
-	}
-
-	// Switching without MigrateExisting loads existing profiles from target dir.
-	reloaded, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{
-		WorkDir:         "~/Dropbox/ros-setup",
-		MigrateExisting: false,
-	})
-	if err != nil {
-		t.Fatalf("switch without migrate failed: %v", err)
-	}
-	if len(reloaded.Profiles) != 2 {
-		t.Fatalf("expected 2 profiles from Dropbox dir, got %d", len(reloaded.Profiles))
-	}
-
-	// 5. Reject invalid relative or non-dir paths.
-	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: "relative/path"}); err == nil {
-		t.Fatal("expected error for relative work dir")
-	}
-	notDir := filepath.Join(svc.Paths.HomeDir, "regular-file")
-	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+	save("default-box")
+	want("~/.local/state/opsctl/ros-profiles.json", 1)
+	if err := localsettings.SetWorkDir(svc.Paths, "~/Dropbox/ops", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: notDir}); err == nil {
-		t.Fatal("expected error when work dir is a regular file")
+	save("dropbox-box")
+	want("~/Dropbox/ops/ros-profiles.json", 2)
+	if err := localsettings.SetWorkDir(svc.Paths, "", false); err != nil {
+		t.Fatal(err)
 	}
+	want("~/.local/state/opsctl/ros-profiles.json", 1)
 
-	// 6. Symlink preservation when ros-profiles.json is symlinked.
+	// Symlink preservation when ros-profiles.json is symlinked.
 	symDir := filepath.Join(svc.Paths.HomeDir, "sym-work")
 	realTarget := filepath.Join(svc.Paths.HomeDir, "real-profiles.json")
 	if err := os.MkdirAll(symDir, 0o700); err != nil {
@@ -337,7 +274,7 @@ func TestProfileWorkDirAndMigration(t *testing.T) {
 	if err := os.Symlink(realTarget, symLink); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetProfileWorkDir(SetProfileWorkDirRequest{WorkDir: symDir}); err != nil {
+	if err := localsettings.SetWorkDir(svc.Paths, symDir, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SaveProfile(SaveSetupProfileRequest{
@@ -368,7 +305,7 @@ func TestRenameAndDeleteProfile(t *testing.T) {
 			t.Fatalf("SaveProfile %s failed: %v", req.Name, err)
 		}
 	}
-	before, err := os.ReadFile(svc.Paths.ROSProfilesFile)
+	before, err := os.ReadFile(filepath.Join(svc.Paths.StateDir, "ros-profiles.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +327,7 @@ func TestRenameAndDeleteProfile(t *testing.T) {
 			t.Fatalf("%s: expected error %v, got %v", tc.label, tc.want, err)
 		}
 	}
-	after, err := os.ReadFile(svc.Paths.ROSProfilesFile)
+	after, err := os.ReadFile(filepath.Join(svc.Paths.StateDir, "ros-profiles.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

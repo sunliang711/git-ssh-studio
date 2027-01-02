@@ -392,20 +392,6 @@ func (a *App) handleROSSaveProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (a *App) handleROSSetProfileWorkDir(w http.ResponseWriter, r *http.Request) {
-	var req ros.SetProfileWorkDirRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	state, err := a.ROS.SetProfileWorkDir(req)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, state)
-}
-
 func writeROSProfileError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ros.ErrProfileNotFound):

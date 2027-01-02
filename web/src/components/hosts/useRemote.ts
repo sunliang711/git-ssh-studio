@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { remoteApi } from '../../api/client';
-import type { HostStatus, Job, RemoteSettings, ToolCatalog } from '../../types/remote';
+import type { HostStatus, Job, RemoteSettings, SettingsChange, ToolCatalog } from '../../types/remote';
 import { isActive } from './format';
 
 /** 全部刷新时同时读取的主机数。 */
@@ -85,7 +85,7 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
   }, [activeCount, reloadHosts, reloadJobs]);
 
   const saveSettings = useCallback(
-    async (change: { hidden_hosts: string[] }) => {
+    async (change: SettingsChange) => {
       try {
         await remoteApi.saveSettings(change);
         await reload();
@@ -130,6 +130,7 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
     reload,
     reloadHosts,
     reloadJobs,
+    saveSettings,
     setHidden,
   };
 }

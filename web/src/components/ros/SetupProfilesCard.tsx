@@ -6,7 +6,6 @@ import {
   CopyPlus,
   Eye,
   EyeOff,
-  FolderOpen,
   Lock,
   Save,
   Undo2,
@@ -24,7 +23,6 @@ import { alignPortMappingWithSetup, normalizePortMappingConfig } from './portMap
 import { ProfileDiffList } from './ProfileDiffList';
 import { ProfileList, describeProfile } from './ProfileList';
 import { ProfileUnlockModal } from './ProfileUnlockModal';
-import { ProfileWorkDirEditor, type ProfileWorkDirInfo } from './ProfileWorkDirEditor';
 import { SecretWhitespaceHint } from './SecretWhitespaceHint';
 import { diffProfileChanges } from './setupProfileDiff';
 import { cloneSetupConfig, defaultSetupConfig, normalizeSetupConfig } from './setupTypes';
@@ -47,8 +45,6 @@ interface SetupProfilesCardProps {
   onProfileCleared?: () => void;
   onNotify: (tone: 'ok' | 'error', text: string) => void;
 }
-
-const DEFAULT_PROFILES_FILE = '~/.local/state/opsctl/ros-profiles.json';
 
 const secondaryBtnCls =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40';
@@ -77,8 +73,7 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
   const [busy, setBusy] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
-  const [editingWorkDir, setEditingWorkDir] = useState(false);
-  const [workDirInfo, setWorkDirInfo] = useState<ProfileWorkDirInfo | null>(null);
+  const [profilesFile, setProfilesFile] = useState('~/.local/state/opsctl/ros-profiles.json');
   const [pendingUnlock, setPendingUnlock] = useState<ROSSetupProfile | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -93,10 +88,9 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
     setKnownPasswords(({ [name]: _previous, ...rest }) => (password ? { ...rest, [name]: password } : rest));
 
   const applyProfilesResponse = (res: ROSProfilesResponse, currentName = selectedName) => {
-    const { profiles: list, ...info } = res;
-    const nextProfiles = list || [];
+    const nextProfiles = res.profiles || [];
     setProfiles(nextProfiles);
-    setWorkDirInfo(info);
+    setProfilesFile(res.display_profiles_file);
     if (currentName && !nextProfiles.some((p) => p.name === currentName)) clearSelection();
   };
 
@@ -488,35 +482,13 @@ export const SetupProfilesCard: React.FC<SetupProfilesCardProps> = ({
           <p className="text-[11px] text-slate-400">{renderSaveHint()}</p>
           <SecretWhitespaceHint value={savePassword} onTrim={setSavePassword} />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500">
-            <span className="min-w-0 break-all" title={workDirInfo?.profiles_file || DEFAULT_PROFILES_FILE}>
-              保存在{' '}
-              <code className="text-slate-400">
-                {workDirInfo?.display_profiles_file || DEFAULT_PROFILES_FILE}
-              </code>
-              {workDirInfo?.is_custom_work_dir ? '（自定义目录）' : ''}
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-expanded={editingWorkDir}
-                onClick={() => setEditingWorkDir((v) => !v)}
-                className={secondaryBtnCls}
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-                更换目录
-              </button>
-            </div>
-          </div>
-
-          {editingWorkDir && (
-            <ProfileWorkDirEditor
-              info={workDirInfo}
-              onApplied={applyProfilesResponse}
-              onClose={() => setEditingWorkDir(false)}
-              onNotify={onNotify}
-            />
-          )}
+          <p className="border-t border-slate-800 pt-3 text-[11px] break-all text-slate-500">
+            保存在 <code className="text-slate-400">{profilesFile}</code>，可在
+            <a href="#settings" className="mx-0.5 underline">
+              设置
+            </a>
+            里更换目录
+          </p>
         </div>
       )}
 

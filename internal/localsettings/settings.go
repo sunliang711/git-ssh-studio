@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"ops-studio/internal/paths"
@@ -17,8 +16,9 @@ import (
 // Settings is the content of settings.json. Every feature shares this one struct, because saving
 // rewrites the whole file and a partial struct would drop the other features' values.
 type Settings struct {
-	ROSWorkDir string `json:"ros_work_dir,omitempty"`
-	GitWorkDir string `json:"git_work_dir,omitempty"`
+	// WorkDir holds what may be shared with other computers: the Git profiles and the RouterOS profiles.
+	// Empty means the state directory.
+	WorkDir string `json:"work_dir,omitempty"`
 	// GitTargets maps the machines of the Git profiles to the computers they stand for, as seen from here.
 	GitTargets map[string]GitTarget `json:"git_targets,omitempty"`
 	// HiddenHosts are SSH hosts that are not shown as computers.
@@ -82,36 +82,4 @@ func save(p *paths.Paths, s Settings) error {
 		return fmt.Errorf("保存本机设置失败: %w", err)
 	}
 	return nil
-}
-
-// ResolveWorkDir returns the active work directory for a configured value, or defaultDir when unset.
-func ResolveWorkDir(p *paths.Paths, configured, defaultDir string) (dir string, isCustom bool, err error) {
-	configured = strings.TrimSpace(configured)
-	if configured == "" {
-		return defaultDir, false, nil
-	}
-	expanded := filepath.Clean(p.ExpandHome(configured))
-	if !filepath.IsAbs(expanded) {
-		return "", false, fmt.Errorf("无效的工作目录配置 %q: 必须是绝对路径或以 ~/ 开头", configured)
-	}
-	return expanded, true, nil
-}
-
-// PrepareWorkDir validates a directory typed by the user and creates it when missing.
-func PrepareWorkDir(p *paths.Paths, raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if strings.ContainsAny(raw, "\r\n\x00") {
-		return "", errors.New("工作目录不能包含换行或空字符")
-	}
-	expanded := filepath.Clean(p.ExpandHome(raw))
-	if !filepath.IsAbs(expanded) {
-		return "", fmt.Errorf("工作目录必须是绝对路径或以 ~/ 开头: %q", raw)
-	}
-	if info, err := os.Stat(expanded); err == nil && !info.IsDir() {
-		return "", fmt.Errorf("目标路径不是目录: %s", expanded)
-	}
-	if err := os.MkdirAll(expanded, 0o700); err != nil {
-		return "", fmt.Errorf("创建工作目录 %s 失败: %w", expanded, err)
-	}
-	return expanded, nil
 }

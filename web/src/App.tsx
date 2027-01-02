@@ -312,7 +312,7 @@ export const App: React.FC = () => {
         {tab === 'jobs' && (
           <JobsPage remote={remote} selected={detail} onSelect={(id) => setTab('jobs', id)} onNotify={notify} />
         )}
-        {tab === 'settings' && <SettingsPage remote={remote} />}
+        {tab === 'settings' && <SettingsPage remote={remote} onNotify={notify} />}
       </ErrorBoundary>
 
       <DiffModal

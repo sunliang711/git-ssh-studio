@@ -209,22 +209,12 @@ func writeFileAtomic0600(path string, data []byte) error {
 	return nil
 }
 
-func (s *Service) resolveWorkDir() (activeDir string, configured string, isCustom bool, err error) {
-	settings, err := localsettings.Load(s.Paths)
+func (s *Service) profilesFilePath() (string, error) {
+	dir, _, err := localsettings.WorkDir(s.Paths)
 	if err != nil {
-		return "", "", false, err
+		return "", err
 	}
-	configured = strings.TrimSpace(settings.ROSWorkDir)
-	activeDir, isCustom, err = localsettings.ResolveWorkDir(s.Paths, configured, filepath.Dir(s.Paths.ROSProfilesFile))
-	return activeDir, configured, isCustom, err
-}
-
-func (s *Service) profilesFilePath() string {
-	activeDir, _, isCustom, err := s.resolveWorkDir()
-	if err != nil || !isCustom {
-		return s.Paths.ROSProfilesFile
-	}
-	return filepath.Join(activeDir, "ros-profiles.json")
+	return filepath.Join(dir, localsettings.ROSProfilesFile), nil
 }
 
 func resolveSymlinkTarget(path string) string {
@@ -238,77 +228,29 @@ func resolveSymlinkTarget(path string) string {
 	return path
 }
 
-// ProfileState returns saved profiles along with the active ros-setup work directory metadata.
+// ProfileState returns the saved profiles and where they are.
 func (s *Service) ProfileState() (*ProfileListResult, error) {
-	activeDir, configured, isCustom, err := s.resolveWorkDir()
-	if err != nil {
-		return nil, err
-	}
 	profiles, err := s.ListProfiles()
 	if err != nil {
 		return nil, err
 	}
-	defaultDir := filepath.Dir(s.Paths.ROSProfilesFile)
-	profilesFile := s.profilesFilePath()
-	return &ProfileListResult{
-		Profiles:            profiles,
-		WorkDir:             activeDir,
-		ConfiguredWorkDir:   configured,
-		DisplayWorkDir:      s.Paths.CollapseHome(activeDir),
-		DefaultWorkDir:      s.Paths.CollapseHome(defaultDir),
-		ProfilesFile:        profilesFile,
-		DisplayProfilesFile: s.Paths.CollapseHome(profilesFile),
-		IsCustomWorkDir:     isCustom,
-	}, nil
-}
-
-// SetProfileWorkDir switches the active ros-setup profile work directory (persisted locally in settings.json).
-func (s *Service) SetProfileWorkDir(req SetProfileWorkDirRequest) (*ProfileListResult, error) {
-	oldFile := s.profilesFilePath()
-	raw := strings.TrimSpace(req.WorkDir)
-	newFile := s.Paths.ROSProfilesFile
-	if raw != "" {
-		dir, err := localsettings.PrepareWorkDir(s.Paths, raw)
-		if err != nil {
-			return nil, err
-		}
-		newFile = filepath.Join(dir, "ros-profiles.json")
-	}
-	if req.MigrateExisting {
-		if err := migrateProfilesFile(oldFile, newFile); err != nil {
-			return nil, err
-		}
-	}
-	err := localsettings.Update(s.Paths, func(settings *localsettings.Settings) { settings.ROSWorkDir = raw })
+	file, err := s.profilesFilePath()
 	if err != nil {
 		return nil, err
 	}
-	return s.ProfileState()
-}
-
-func migrateProfilesFile(srcFile, dstFile string) error {
-	if filepath.Clean(srcFile) == filepath.Clean(dstFile) {
-		return nil
-	}
-	data, err := os.ReadFile(srcFile)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("读取当前档案文件失败: %w", err)
-	}
-	if _, err := os.Stat(dstFile); err == nil {
-		return fmt.Errorf("目标目录已存在 ros-profiles.json，未执行覆盖；如需直接使用目标目录档案，请取消勾选「迁移当前档案」")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("检查目标档案文件失败: %w", err)
-	}
-	return writeFileAtomic0600(dstFile, data)
+	return &ProfileListResult{
+		Profiles:            profiles,
+		DisplayProfilesFile: s.Paths.CollapseHome(file),
+	}, nil
 }
 
 // ListProfiles returns all saved ros-setup profiles sorted by name.
 // For encrypted profiles, ciphertext fields remain opaque and Setup is empty.
 func (s *Service) ListProfiles() ([]SetupProfile, error) {
-	p := s.profilesFilePath()
+	p, err := s.profilesFilePath()
+	if err != nil {
+		return nil, err
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -537,7 +479,11 @@ func (s *Service) DeleteProfile(name string) ([]SetupProfile, error) {
 }
 
 func (s *Service) writeProfiles(profiles []SetupProfile) error {
-	p := resolveSymlinkTarget(s.profilesFilePath())
+	file, err := s.profilesFilePath()
+	if err != nil {
+		return err
+	}
+	p := resolveSymlinkTarget(file)
 	data, err := json.MarshalIndent(profileFilePayload{Profiles: profiles}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("序列化档案失败: %w", err)

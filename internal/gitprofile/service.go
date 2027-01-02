@@ -77,13 +77,10 @@ type LocalStatus struct {
 
 // State is everything the profile page needs.
 type State struct {
-	WorkDir           string  `json:"work_dir"`
-	ConfiguredWorkDir string  `json:"configured_work_dir,omitempty"`
-	DisplayWorkDir    string  `json:"display_work_dir"`
-	DefaultWorkDir    string  `json:"default_work_dir"`
-	IsCustomWorkDir   bool    `json:"is_custom_work_dir"`
-	Common            Layer   `json:"common"`
-	Machines          []Layer `json:"machines"`
+	DisplayWorkDir  string  `json:"display_work_dir"`
+	IsCustomWorkDir bool    `json:"is_custom_work_dir"`
+	Common          Layer   `json:"common"`
+	Machines        []Layer `json:"machines"`
 	// SuggestedName is a machine name derived from this computer's host name.
 	SuggestedName string      `json:"suggested_name"`
 	SyncConflicts []string    `json:"sync_conflicts"`

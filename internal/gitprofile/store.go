@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	storeDirName     = "git-profiles"
 	layerFileName    = "config.gitconfig"
 	commonHeader     = "# 所有机器共用的 Git 设置\n"
 	allowedSignersID = "gpg.ssh.allowedsignersfile"
@@ -53,15 +52,11 @@ func suggestedName() string {
 }
 
 func (s *Service) storeDir() (string, error) {
-	settings, err := localsettings.Load(s.Paths)
+	dir, _, err := localsettings.WorkDir(s.Paths)
 	if err != nil {
 		return "", err
 	}
-	dir, _, err := localsettings.ResolveWorkDir(s.Paths, settings.GitWorkDir, s.Paths.StateDir)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, storeDirName), nil
+	return filepath.Join(dir, localsettings.GitProfilesDir), nil
 }
 
 func layerDir(store, machine string) string {
@@ -180,15 +175,11 @@ func (s *Service) machineNames(store string) ([]string, error) {
 
 // State returns all layers, the work directory, and the status of this computer.
 func (s *Service) State() (*State, error) {
-	settings, err := localsettings.Load(s.Paths)
+	dir, custom, err := localsettings.WorkDir(s.Paths)
 	if err != nil {
 		return nil, err
 	}
-	dir, custom, err := localsettings.ResolveWorkDir(s.Paths, settings.GitWorkDir, s.Paths.StateDir)
-	if err != nil {
-		return nil, err
-	}
-	store := filepath.Join(dir, storeDirName)
+	store := filepath.Join(dir, localsettings.GitProfilesDir)
 	common, err := s.loadLayer(store, "")
 	if err != nil {
 		return nil, err
@@ -198,15 +189,12 @@ func (s *Service) State() (*State, error) {
 		return nil, err
 	}
 	st := &State{
-		WorkDir:           dir,
-		ConfiguredWorkDir: settings.GitWorkDir,
-		DisplayWorkDir:    s.Paths.CollapseHome(dir),
-		DefaultWorkDir:    s.Paths.CollapseHome(s.Paths.StateDir),
-		IsCustomWorkDir:   custom,
-		Common:            *common,
-		Machines:          []Layer{},
-		SuggestedName:     suggestedName(),
-		SyncConflicts:     s.findSyncConflicts(store),
+		DisplayWorkDir:  s.Paths.CollapseHome(dir),
+		IsCustomWorkDir: custom,
+		Common:          *common,
+		Machines:        []Layer{},
+		SuggestedName:   suggestedName(),
+		SyncConflicts:   s.findSyncConflicts(store),
 	}
 	for _, name := range names {
 		l, err := s.loadLayer(store, name)
@@ -232,68 +220,6 @@ func (s *Service) findSyncConflicts(store string) []string {
 		return nil
 	})
 	return found
-}
-
-// SetWorkDirRequest switches the folder that holds the profiles; an empty value restores the default.
-type SetWorkDirRequest struct {
-	WorkDir         string `json:"work_dir"`
-	MigrateExisting bool   `json:"migrate_existing,omitempty"`
-}
-
-// SetWorkDir changes the work directory and optionally copies the current profiles there.
-func (s *Service) SetWorkDir(req SetWorkDirRequest) (*State, error) {
-	oldStore, err := s.storeDir()
-	if err != nil && strings.TrimSpace(req.WorkDir) != "" && req.MigrateExisting {
-		return nil, err
-	}
-	raw := strings.TrimSpace(req.WorkDir)
-	dir := s.Paths.StateDir
-	if raw != "" {
-		if dir, err = localsettings.PrepareWorkDir(s.Paths, raw); err != nil {
-			return nil, err
-		}
-	}
-	if req.MigrateExisting {
-		if err := copyStore(oldStore, filepath.Join(dir, storeDirName)); err != nil {
-			return nil, err
-		}
-	}
-	err = localsettings.Update(s.Paths, func(settings *localsettings.Settings) { settings.GitWorkDir = raw })
-	if err != nil {
-		return nil, err
-	}
-	return s.State()
-}
-
-func copyStore(src, dst string) error {
-	if src == "" || filepath.Clean(src) == filepath.Clean(dst) {
-		return nil
-	}
-	if _, err := os.Stat(src); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if _, err := os.Stat(dst); err == nil {
-		return fmt.Errorf("目标目录里已经有 %s，未执行覆盖；如需直接使用那里的档案，请取消勾选迁移", storeDirName)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return safefs.WriteFileAtomic(filepath.Join(dst, rel), data, 0o600)
-	})
 }
 
 // layerEdit collects new contents for one layer before they are written together.

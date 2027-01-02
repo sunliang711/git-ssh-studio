@@ -427,26 +427,20 @@ func TestRenameAndDeleteAreRecoverable(t *testing.T) {
 	}
 }
 
-func TestWorkDirMigrationAndConflictCopies(t *testing.T) {
+func TestSharedWorkDirAndConflictCopies(t *testing.T) {
 	s := newService(t)
 	sampleHome(t, s)
-	if err := localsettings.Update(s.Paths, func(all *localsettings.Settings) { all.ROSWorkDir = "~/ros" }); err != nil {
+	importAll(t, s, "mac")
+	if err := localsettings.SetWorkDir(s.Paths, "~/Dropbox/ops", true); err != nil {
 		t.Fatal(err)
 	}
-	importAll(t, s, "mac")
-	st := must(s.SetWorkDir(SetWorkDirRequest{WorkDir: "~/Dropbox/git", MigrateExisting: true}))(t)
-	if len(st.Machines) != 1 || st.DisplayWorkDir != "~/Dropbox/git" {
-		t.Fatalf("profiles not migrated: %+v", st)
+	st := must(s.State())(t)
+	if len(st.Machines) != 1 || st.DisplayWorkDir != "~/Dropbox/ops" || !st.IsCustomWorkDir {
+		t.Fatalf("profiles not found: %+v", st)
 	}
-	if got, _ := localsettings.Load(s.Paths); got.ROSWorkDir != "~/ros" {
-		t.Error("the RouterOS work directory must survive")
-	}
-	write(t, filepath.Join(s.Paths.HomeDir, "Dropbox/git/git-profiles/common/config (x's conflicted copy).gitconfig"), "")
+	write(t, filepath.Join(s.Paths.HomeDir, "Dropbox/ops/git-profiles/common/config (x's conflicted copy).gitconfig"), "")
 	if st = must(s.State())(t); len(st.SyncConflicts) != 1 {
 		t.Errorf("conflict copy not reported: %v", st.SyncConflicts)
-	}
-	if _, err := s.SetWorkDir(SetWorkDirRequest{MigrateExisting: true}); err == nil {
-		t.Error("migration must not overwrite existing profiles")
 	}
 }
 

@@ -67,9 +67,9 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
       <div className="w-full max-w-xl space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-100">选择配置档案工作目录</h3>
+            <h3 className="text-sm font-semibold text-slate-100">选择工作目录</h3>
             <p className="mt-0.5 text-xs text-slate-400">
-              浏览本机或云盘同步目录（如 Dropbox），选中后可读取或保存其中的 <code className="text-slate-300">ros-profiles.json</code>
+              浏览本机或云盘同步目录（如 Dropbox），Git 档案和 RouterOS 配置档案都会放在选中的目录里
             </p>
           </div>
           <button
@@ -122,7 +122,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
           </code>
           {data?.has_profiles_file && (
             <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-              已含 ros-profiles.json
+              已有档案
             </span>
           )}
           <button

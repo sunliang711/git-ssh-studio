@@ -190,5 +190,16 @@ export interface JobLogPart {
 }
 
 export interface RemoteSettings {
+  configured_work_dir?: string;
+  display_work_dir: string;
+  default_work_dir: string;
+  is_custom_work_dir: boolean;
   hidden_hosts: string[];
+}
+
+/** 只改写明的设置，其余保留。 */
+export interface SettingsChange {
+  work_dir?: string;
+  copy_profiles?: boolean;
+  hidden_hosts?: string[];
 }

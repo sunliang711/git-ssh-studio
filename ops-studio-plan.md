@@ -42,6 +42,7 @@ ops-studio 不重复实现集群管理，后续版本最多显示相关服务的
 | 新建还是改名 | 当前仓库原地改名 | 保留提交历史和测试，避免同时维护两个项目 |
 | 名称 | 项目 `ops-studio`，命令 `opsctl` | 与原来的 `git-ssh-studio` 和 `gsctl` 命名方式一致 |
 | 旧版兼容 | 不兼容 `gsctl`，数据手动迁移一次 | 自用工具，迁移代码只用一次却要长期维护 |
+| 工作目录 | Git 档案与 RouterOS 配置档案共用一个，在「设置」中更换 | 两者默认位置相同、内容不重名，分开设置容易遗漏 |
 | Git 档案安装目录 | 默认 `~/.config/opsctl/git`，可用 `OPSCTL_GIT_DIR` 指定 | 不在程序和档案中写死路径 |
 | 技术栈 | 沿用 Go 单二进制和内嵌 React 界面 | 现有功能无需重写 |
 | SSH 实现 | 继续调用系统 `ssh` | 保留 1Password agent、跳板机、Include 等现有配置的效果 |
@@ -123,7 +124,7 @@ find "$STORE" -type f -name '*.gitconfig' -exec perl -pi -e 's#~/\.config/gsctl/
 [ ! -e ~/.local/state/opsctl ] && mv ~/.local/state/gsctl ~/.local/state/opsctl
 ```
 
-3. 安装并启动 `opsctl`。
+3. 安装并启动 `opsctl`，在「设置」里选择工作目录，即共享档案所在的目录。原来分开保存的两个目录设置不再识别。
 
 从其他电脑向本机应用档案时，也会在本机创建新的状态目录，因此要先完成本机的移动。如果新目录已经存在，上面的命令不会执行，需要手动合并其中的 `backups`。
 
@@ -149,7 +150,7 @@ find "$STORE" -type f -name '*.gitconfig' -exec perl -pi -e 's#~/\.config/gsctl/
 | 远程主机 | 主机状态 |
 | 网络设备 | RouterOS 脚本 |
 | 记录 | 修改记录、执行记录 |
-| 设置 | 隐藏的主机 |
+| 设置 | 工作目录、隐藏的主机 |
 
 新增页面的内容：
 
@@ -504,8 +505,8 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 ```text
 ~/.local/state/opsctl/
 ├── settings.json          现有
-├── ros-profiles.json      现有
-├── git-profiles/          现有，可改到其他目录
+├── ros-profiles.json      现有，随工作目录更换
+├── git-profiles/          现有，随工作目录更换
 ├── backups/               现有
 ├── session-token          新增
 ├── page-addresses         新增，记录运行中的页面地址，供 opsctl open 使用
@@ -514,11 +515,13 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 └── jobs/<任务编号>/       新增，含 job.json 和 output.log，日志最多保存 10 MiB
 ```
 
+工作目录只存放 `git-profiles/` 和 `ros-profiles.json`，可以放在同步盘中；其余内容只属于当前电脑，始终留在状态目录。更换工作目录时可以把两者一起复制过去，目标目录已有任意一项时拒绝复制，也不切换。
+
 本机设置继续使用同一个结构保存，新增字段加入该结构。所有写入都经过同一把锁，避免不同功能同时保存时互相覆盖。
 
 ## 12. 新增接口
 
-现有接口的路径和返回结构不变，只增加会话要求。
+现有接口增加会话要求。除更换工作目录的两个接口合并到 `PUT /api/settings` 外，其余路径不变。
 
 | 接口 | 用途 |
 |---|---|
@@ -532,7 +535,7 @@ Git 档案已有的远程脚本协议提取到 `internal/remote`，由 Git 档�
 | `GET /api/jobs`、`GET /api/jobs/{id}` | 执行记录 |
 | `GET /api/jobs/{id}/log` | 从指定偏移量读取日志，供页面定时刷新 |
 | `DELETE /api/jobs/{id}` | 删除已结束的记录 |
-| `GET /api/settings`、`PUT /api/settings` | 隐藏的主机 |
+| `GET /api/settings`、`PUT /api/settings` | 工作目录和隐藏的主机 |
 
 执行接口只接受计划编号、确认文字和可选的 sudo 密码，不接受命令或脚本内容。
 

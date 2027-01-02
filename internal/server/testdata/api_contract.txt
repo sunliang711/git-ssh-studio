@@ -20,7 +20,6 @@ GET /api/doctor: object
     one_password_sign_bin: string
     one_password_sock: string
     orbstack_ssh_config: string
-    ros_profiles_file: string
     ssh_config: string
     ssh_dir: string
     state_dir: string
@@ -191,8 +190,6 @@ GET /api/git/profiles: object
     target?: object
       alias: string
       status: string
-  configured_work_dir?: string
-  default_work_dir: string
   display_work_dir: string
   is_custom_work_dir: bool
   local: object
@@ -230,9 +227,6 @@ GET /api/git/profiles: object
       status: string
   suggested_name: string
   sync_conflicts: []string
-  work_dir: string
-
-POST /api/git/profiles/work-dir: same as GET /api/git/profiles
 
 POST /api/git/profiles/layer: same as GET /api/git/profiles
 
@@ -671,7 +665,11 @@ GET /api/jobs/{id}/log: object
 DELETE /api/jobs/{id}: same as GET /api/session
 
 GET /api/settings: object
+  configured_work_dir?: string
+  default_work_dir: string
+  display_work_dir: string
   hidden_hosts: []string
+  is_custom_work_dir: bool
 
 PUT /api/settings: same as GET /api/settings
 
@@ -790,11 +788,7 @@ POST /api/ros/setup/push: object
   parsed_ok: bool
 
 GET /api/ros/profiles: object
-  configured_work_dir?: string
-  default_work_dir: string
   display_profiles_file: string
-  display_work_dir: string
-  is_custom_work_dir: bool
   profiles: []object
     cipher?: string
     ciphertext?: string
@@ -949,12 +943,8 @@ GET /api/ros/profiles: object
       www_port: string
     subnet_hint?: string
     updated_at: string
-  profiles_file: string
-  work_dir: string
 
 POST /api/ros/profiles: same as GET /api/ros/profiles
-
-POST /api/ros/profiles/work-dir: same as GET /api/ros/profiles
 
 POST /api/ros/profiles/unlock: object
   profile: object
