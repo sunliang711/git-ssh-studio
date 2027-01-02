@@ -145,59 +145,42 @@ func (c *Conn) Upload(ctx context.Context, files []File) (dir string, err error)
 
 // UploadWithPaths streams both inline files and local disk files (archivePath -> diskPath) into a new temporary folder.
 func (c *Conn) UploadWithPaths(ctx context.Context, files []File, localPaths map[string]string) (dir string, err error) {
-	pr, pw := io.Pipe()
-	errCh := make(chan error, 1)
-	go func() {
-		tw := tar.NewWriter(pw)
-		writeErr := func() error {
-			for _, f := range files {
-				if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o600, Size: int64(len(f.Content))}); err != nil {
-					return err
-				}
-				if _, err := io.WriteString(tw, f.Content); err != nil {
-					return err
-				}
-			}
-			for archiveName, diskPath := range localPaths {
-				f, err := os.Open(diskPath)
-				if err != nil {
-					return err
-				}
-				info, statErr := f.Stat()
-				if statErr != nil {
-					_ = f.Close()
-					return statErr
-				}
-				hdrErr := tw.WriteHeader(&tar.Header{Name: archiveName, Mode: 0o600, Size: info.Size()})
-				if hdrErr != nil {
-					_ = f.Close()
-					return hdrErr
-				}
-				_, copyErr := io.Copy(tw, f)
-				_ = f.Close()
-				if copyErr != nil {
-					return copyErr
-				}
-			}
-			return tw.Close()
-		}()
-		_ = pw.CloseWithError(writeErr)
-		errCh <- writeErr
-	}()
-
 	mark, err := NewMark()
 	if err != nil {
-		_ = pr.Close()
-		<-errCh
 		return "", err
 	}
+
+	var stdin io.Reader
+	var pr *io.PipeReader
+	var errCh chan error
+	if len(localPaths) == 0 {
+		var archive bytes.Buffer
+		if err := writeTarArchive(&archive, files, nil); err != nil {
+			return "", err
+		}
+		stdin = &archive
+	} else {
+		var pw *io.PipeWriter
+		pr, pw = io.Pipe()
+		errCh = make(chan error, 1)
+		go func() {
+			writeErr := writeTarArchive(pw, files, localPaths)
+			_ = pw.CloseWithError(writeErr)
+			errCh <- writeErr
+		}()
+		stdin = pr
+	}
+
 	// One line without backslashes, because the login shell may be csh or fish.
 	script := `umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXXXXXX") || exit 1; ` +
 		`if tar -xof - -C "$d"; then echo "` + mark + ` $d"; else rm -rf "$d"; exit 1; fi`
-	out, stderr, err := c.Run(ctx, "sh -c "+Quote(script), pr)
-	_ = pr.Close()
-	if tarErr := <-errCh; tarErr != nil && err == nil {
-		return "", tarErr
+	out, stderr, err := c.Run(ctx, "sh -c "+Quote(script), stdin)
+	if pr != nil {
+		_ = pr.Close()
+		// Ignore ErrClosedPipe caused when the remote process exits without reading stdin.
+		if tarErr := <-errCh; tarErr != nil && !errors.Is(tarErr, io.ErrClosedPipe) && err == nil {
+			return "", tarErr
+		}
 	}
 	var failure *Error
 	if errors.As(err, &failure) {
@@ -216,6 +199,39 @@ func (c *Conn) UploadWithPaths(ctx context.Context, files []File, localPaths map
 		return "", fmt.Errorf("无法在 %s 上创建临时文件: %s", c.alias, strings.TrimSpace(stderr))
 	}
 	return "", &Error{Unsupported, fmt.Sprintf("%s 没有标准的命令行环境，不支持查看状态", c.alias)}
+}
+
+func writeTarArchive(w io.Writer, files []File, localPaths map[string]string) error {
+	tw := tar.NewWriter(w)
+	for _, f := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o600, Size: int64(len(f.Content))}); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tw, f.Content); err != nil {
+			return err
+		}
+	}
+	for archiveName, diskPath := range localPaths {
+		f, err := os.Open(diskPath)
+		if err != nil {
+			return err
+		}
+		info, statErr := f.Stat()
+		if statErr != nil {
+			_ = f.Close()
+			return statErr
+		}
+		if hdrErr := tw.WriteHeader(&tar.Header{Name: archiveName, Mode: 0o600, Size: info.Size()}); hdrErr != nil {
+			_ = f.Close()
+			return hdrErr
+		}
+		_, copyErr := io.Copy(tw, f)
+		_ = f.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+	}
+	return tw.Close()
 }
 
 // Remove deletes a folder made by Upload. It is a second try for when the script in it could not do so itself.

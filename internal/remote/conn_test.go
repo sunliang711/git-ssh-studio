@@ -113,4 +113,16 @@ func TestUpload(t *testing.T) {
 			t.Errorf("got %v", err)
 		}
 	})
+	t.Run("early exit without reading stdin", func(t *testing.T) {
+		fakeSSH(t, `echo code; exit 0`)
+		localFile := filepath.Join(t.TempDir(), "blob.bin")
+		if err := os.WriteFile(localFile, []byte("payload"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := c.UploadWithPaths(context.Background(), files, map[string]string{"files/blob.bin": localFile})
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Kind != Unsupported {
+			t.Errorf("got %v, want Unsupported", err)
+		}
+	})
 }
