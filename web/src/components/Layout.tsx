@@ -24,7 +24,7 @@ import { UserMenu } from './UserMenu';
 import { useSessionState } from './useSessionState';
 
 type Theme = 'dark' | 'light';
-const THEME_STORAGE_KEY = 'gsctl-theme';
+const THEME_STORAGE_KEY = 'opsctl-theme';
 
 function getInitialTheme(): Theme {
   try {
@@ -195,9 +195,9 @@ export const Layout: React.FC<LayoutProps> = ({
             {!isCollapsed && (
               <span className="min-w-0">
                 <span className="block text-[14px] font-medium leading-5 text-[var(--gs-text)]">
-                  Git & SSH
+                  ops-studio
                 </span>
-                <span className="block text-[12px] leading-4 text-[var(--gs-text-2)]">Studio</span>
+                <span className="block text-[12px] leading-4 text-[var(--gs-text-2)]">本地运维台</span>
               </span>
             )}
           </button>
@@ -381,7 +381,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   {currentNav.label}
                 </div>
                 <div className="truncate text-[11px] leading-4 text-[var(--gs-text-2)]">
-                  Git & SSH Studio
+                  ops-studio
                 </div>
               </div>
             </div>
@@ -393,7 +393,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 onClick={() => handleSelectNav('doctor')}
                 className="text-[var(--gs-text-2)] hover:text-[var(--gs-text)]"
               >
-                Git & SSH Studio
+                ops-studio
               </button>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gs-text-3)]" />
               <span className="truncate font-medium text-[var(--gs-text)]">{currentNav.label}</span>

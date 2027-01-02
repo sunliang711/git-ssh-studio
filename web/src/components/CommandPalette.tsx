@@ -188,8 +188,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="搜索 Git & SSH Studio"
-            placeholder="搜索 Git & SSH Studio"
+            aria-label="搜索 ops-studio"
+            placeholder="搜索 ops-studio"
             className="w-full border-none bg-transparent text-[14px] text-[var(--gs-text)] shadow-none! outline-none placeholder:text-[var(--gs-text-3)]"
           />
         </div>

@@ -188,7 +188,7 @@ export const GitProfilePage: React.FC<GitProfilePageProps> = ({
             <WorkDirEditor
               info={state}
               pickPrompt="选择 Git 档案工作目录"
-              placeholder="例如 ~/Dropbox/gsctl"
+              placeholder="例如 ~/Dropbox/ops-studio"
               migrateLabel={
                 <>
                   若新目录尚无 <code>git-profiles</code>，把现有档案复制过去（已有则拒绝覆盖）

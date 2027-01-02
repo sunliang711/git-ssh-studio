@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 
 const memory = new Map<string, unknown>();
-const STORAGE_PREFIX = 'gsctl:';
+const STORAGE_PREFIX = 'opsctl:';
 
 function readInitial<T>(key: string, initial: T, persist: boolean): T {
   if (memory.has(key)) return memory.get(key) as T;
