@@ -14,7 +14,7 @@ else
   apart
 fi
 i=0
-while [ ! -e "$D/started" ] && [ $i -lt 50 ]; do
+while [ ! -s "$D/pid" ] && [ $i -lt 50 ]; do
   sleep 0.1 2>/dev/null || sleep 1
   i=$((i + 1))
 done

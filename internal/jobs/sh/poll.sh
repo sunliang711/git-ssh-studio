@@ -9,7 +9,8 @@ if systemctl is-active --quiet "$UNIT" 2>/dev/null; then
 elif read -r pid began <"$D/pid" && [ -n "$pid" ] && [ "$(start_time "$pid")" = "$began" ]; then
   alive=yes
 fi
-[ -e "$D/started" ] || say unstarted
+# Without a pid the steps have not begun, even if job.sh is already there.
+[ -s "$D/pid" ] || say unstarted
 say "alive $alive"
 say "size $(($(wc -c <"$D/log")))"
 tail -c "+$(($1 + 1))" "$D/log" | head -c "$2" | emit log

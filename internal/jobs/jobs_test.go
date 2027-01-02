@@ -563,6 +563,29 @@ func TestResumeOfAJobThatNeverStarted(t *testing.T) {
 	nothingLeft(t, s, lab)
 }
 
+// A look right after the start must not take a job that is about to run for one that died.
+func TestPollWhileTheJobStarts(t *testing.T) {
+	s, _ := newLab(t)
+	catalog, err := s.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := catalog.Tool("demo")
+	ctx := context.Background()
+	conn := s.Probe.Dial(ctx, "box")
+	dir, err := (&work{tool: tool, action: tool.Action("set")}).upload(ctx, conn, "mark", "unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Remove(ctx, dir)
+	for _, name := range []string{"log", "result", "pid", "started"} {
+		write(t, filepath.Join(dir, name), "")
+	}
+	if p, err := poll(ctx, conn, dir, "mark", 0); err != nil || !p.Unstarted || p.Alive || p.Gone {
+		t.Errorf("got %+v %v", p, err)
+	}
+}
+
 func TestGoneAndForeignRecords(t *testing.T) {
 	s, _ := newLab(t)
 	for _, id := range []string{"", "..", "../home", "20270102-030405-abcdef"} {
