@@ -19,20 +19,15 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
 
   // 由 App 在打开页面和全局刷新时调用。
   const reload = useCallback(async () => {
-    try {
-      const [h, t, s, j] = await Promise.all([
-        remoteApi.listHosts(),
-        remoteApi.listTools(),
-        remoteApi.getSettings(),
-        remoteApi.listJobs(),
-      ]);
-      setHosts(h.hosts);
-      setCatalog(t);
-      setSettings(s);
-      setJobs(j.jobs);
-    } catch (err) {
-      onNotify('error', (err as Error).message);
-    }
+    // 各自更新：例如工具目录有问题时，仍然能打开设置去改。
+    const results = await Promise.allSettled([
+      remoteApi.listHosts().then((r) => setHosts(r.hosts)),
+      remoteApi.listTools().then(setCatalog),
+      remoteApi.getSettings().then(setSettings),
+      remoteApi.listJobs().then((r) => setJobs(r.jobs)),
+    ]);
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) onNotify('error', (failed.reason as Error).message);
   }, [onNotify]);
 
   const reloadHosts = useCallback(async () => setHosts((await remoteApi.listHosts()).hosts), []);

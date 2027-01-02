@@ -33,8 +33,10 @@ function useJob(id: string) {
         try {
           // 先取状态再取日志：状态显示已结束时，日志已经完整。
           const current = await remoteApi.getJob(id);
-          for (let more = true; more && !stale; ) {
+          for (let more = true; more; ) {
             const part = await remoteApi.getJobLog(id, offset);
+            // 已经换成别的任务，不能把日志接到它后面。
+            if (stale) return;
             offset = part.next;
             more = part.more;
             if (part.text) {
