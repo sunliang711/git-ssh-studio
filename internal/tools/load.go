@@ -168,13 +168,10 @@ func (r *root) read(name string) (string, error) {
 	return string(raw), nil
 }
 
-func (r *root) tool(name string) (*Tool, error) {
-	raw, err := r.read(name)
-	if err != nil {
-		return nil, err
-	}
-	t := &Tool{}
-	dec := yaml.NewDecoder(strings.NewReader(raw))
+// Parse reads the text of a manifest without the files it names.
+func Parse(text string) (*Tool, error) {
+	t := &Tool{Manifest: text}
+	dec := yaml.NewDecoder(strings.NewReader(text))
 	dec.KnownFields(true)
 	if err := dec.Decode(t); err != nil {
 		return nil, fmt.Errorf("格式不对: %w", err)
@@ -182,7 +179,16 @@ func (r *root) tool(name string) (*Tool, error) {
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return nil, errors.New("一个文件只能有一份说明书")
 	}
-	if err := t.validate(); err != nil {
+	return t, t.validate()
+}
+
+func (r *root) tool(name string) (*Tool, error) {
+	raw, err := r.read(name)
+	if err != nil {
+		return nil, err
+	}
+	t, err := Parse(raw)
+	if err != nil {
 		return nil, err
 	}
 	t.Contents = make(map[string]string)

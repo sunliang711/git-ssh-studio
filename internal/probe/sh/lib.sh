@@ -32,7 +32,7 @@ ok_row() {
   say "$row"
 }
 
-# run_probe ID SECONDS: run one probe on its own. What it prints goes through a file, so that a command it left
+# run_probe ID SECONDS [COMMAND...]: run one probe on its own, and report which of the commands are missing. What it prints goes through a file, so that a command it left
 # hanging does not keep the connection open.
 run_probe() {
   limit=
@@ -43,5 +43,9 @@ run_probe() {
   say "probe $1"
   cat "$D/$1.out"
   echo
+  shift 2
+  for name in "$@"; do
+    command -v "$name" >/dev/null 2>&1 || say "missing $name"
+  done
   say "exit $code $line"
 }

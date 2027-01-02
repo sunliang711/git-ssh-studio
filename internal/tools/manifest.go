@@ -28,6 +28,8 @@ type Tool struct {
 	Contents    map[string]string `yaml:"-" json:"-"`
 	ProbeScript string            `yaml:"-" json:"-"`
 	Interpreter []string          `yaml:"-" json:"-"`
+	// Manifest is the text this was read from.
+	Manifest string `yaml:"-" json:"-"`
 }
 
 // Requires lists what the computer must have.

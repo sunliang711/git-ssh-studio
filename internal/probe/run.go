@@ -4,7 +4,6 @@ package probe
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +14,8 @@ import (
 const (
 	runTimeout = 60 * time.Second
 	maxRows    = 500
+	// defaultTimeout applies to probes without a time limit of their own.
+	defaultTimeout = 10 * time.Second
 
 	commonID = "common"
 )
@@ -26,70 +27,99 @@ var (
 	commonScript string
 )
 
-// script is one probe. IDs are folder names on the other side.
-type script struct {
+// Common reads the facts every computer has.
+var Common = Script{ID: commonID, Content: commonScript, Timeout: 10 * time.Second}
+
+// Script is one probe. IDs are folder names on the other side.
+type Script struct {
 	ID      string
 	Content string
 	// Root probes read more as root, and run as the login user when that is not possible.
 	Root    bool
 	Timeout time.Duration
+	// Commands are looked for as well. The result names the missing ones.
+	Commands []string
 }
 
-// result is what one probe reported.
-type result struct {
-	Values map[string]string
-	Tables map[string]*table
-	// Err says why the probe did not finish. What it reported before is kept.
-	Err error
+// Result is what one probe reported.
+type Result struct {
+	Values map[string]string `json:"values"`
+	Tables map[string]*Table `json:"tables"`
+	// Missing lists the required commands that the computer does not have.
+	Missing []string `json:"missing"`
+	// Error says why the probe did not finish. What it reported before is kept.
+	Error string `json:"error,omitempty"`
 }
 
-type table struct {
-	Rows      [][]string
-	Truncated bool
+// Table holds the rows a probe reported.
+type Table struct {
+	Rows      [][]string `json:"rows"`
+	Truncated bool       `json:"truncated"`
 }
 
-// report is the outcome of all probes of one computer.
-type report struct {
+// Report is the outcome of all probes of one computer.
+type Report struct {
 	Privilege remote.Privilege
 	// Elevated tells whether the root probes ran as root.
 	Elevated bool
 	// SudoError says why the password did not help.
 	SudoError string
-	Results   map[string]*result
+	Results   map[string]*Result
 }
 
 // uploads puts the probes into files. Each one runs in its own shell, and the root probes share one sudo.
-func uploads(mark string, probes []script) []remote.File {
-	var asUser, asRoot strings.Builder
-	var files []remote.File
+func uploads(mark string, probes []Script) []remote.File {
+	var asUser, asRoot []Script
 	for _, p := range probes {
-		files = append(files, remote.File{Name: p.ID + "/probe.sh", Content: p.Content})
-		to := &asUser
 		if p.Root {
-			to = &asRoot
+			asRoot = append(asRoot, p)
+		} else {
+			asUser = append(asUser, p)
 		}
-		fmt.Fprintf(to, "run_probe %s %d\n", p.ID, int(p.Timeout.Seconds()))
 	}
 	const start = "D=${0%/*}\n. \"$D/lib.sh\"\n"
-	return append(files,
-		remote.File{Name: "lib.sh", Content: remote.Prelude(mark) + libScript + remote.ElevateFunction},
-		// The scripts of a probe see its own folder, and fail only for themselves.
-		remote.File{Name: "child.sh", Content: ". ../lib.sh\nfail() { echo \"$*\" >&2; exit 1; }\n. ./probe.sh\n"},
-		remote.File{Name: "root.sh", Content: start + asRoot.String()},
+	return append(Files(mark, probes),
+		remote.File{Name: "root.sh", Content: start + Commands(asRoot)},
 		remote.File{Name: "run.sh", Content: start + `trap 'cd / && rm -rf "$D"' EXIT
 trap 'exit 1' HUP INT TERM PIPE
-` + asUser.String() + `if elevate "$D/root.sh" "${1:-}"; then
+` + Commands(asUser) + `if elevate "$D/root.sh" "${1:-}"; then
   say elevated
 else
   :
-` + asRoot.String() + `fi
+` + Commands(asRoot) + `fi
 say done
 `},
 	)
 }
 
+// Files returns what Commands needs in the folder $D. Its lib.sh must be sourced first.
+func Files(mark string, probes []Script) []remote.File {
+	files := []remote.File{
+		{Name: "lib.sh", Content: remote.Prelude(mark) + libScript + remote.ElevateFunction},
+		// The scripts of a probe see its own folder, and fail only for themselves.
+		{Name: "child.sh", Content: ". ../lib.sh\nfail() { echo \"$*\" >&2; exit 1; }\n. ./probe.sh\n"},
+	}
+	for _, p := range probes {
+		files = append(files, remote.File{Name: p.ID + "/probe.sh", Content: p.Content})
+	}
+	return files
+}
+
+// Commands returns the shell commands that run probes, one after the other.
+func Commands(probes []Script) string {
+	var sb strings.Builder
+	for _, p := range probes {
+		fmt.Fprintf(&sb, "run_probe %s %d", p.ID, int(p.Timeout.Seconds()))
+		for _, c := range p.Commands {
+			sb.WriteString(" " + remote.Quote(c))
+		}
+		sb.WriteString("\n")
+	}
+	return sb.String()
+}
+
 // runProbes runs the probes on a computer. An empty password means none was given.
-func runProbes(ctx context.Context, conn *remote.Conn, probes []script, password string) (*report, error) {
+func runProbes(ctx context.Context, conn *remote.Conn, probes []Script, password string) (*Report, error) {
 	mark, err := remote.NewMark()
 	if err != nil {
 		return nil, err
@@ -110,8 +140,8 @@ func runProbes(ctx context.Context, conn *remote.Conn, probes []script, password
 	}
 	out, _, err := conn.Run(ctx, command, stdin)
 	if err == nil {
-		var rep *report
-		if rep, err = parseReport(out, mark); err == nil {
+		var rep *Report
+		if rep, err = Parse(out, mark); err == nil {
 			return rep, nil
 		}
 	}
@@ -121,9 +151,10 @@ func runProbes(ctx context.Context, conn *remote.Conn, probes []script, password
 	return nil, err
 }
 
-func parseReport(out, mark string) (*report, error) {
-	rep := &report{Results: make(map[string]*result)}
-	var current *result
+// Parse reads what the probes printed.
+func Parse(out, mark string) (*Report, error) {
+	rep := &Report{Results: make(map[string]*Result)}
+	var current *Result
 	err := remote.ParseOutput(out, mark, func(kind, rest string) {
 		switch kind {
 		case "privilege":
@@ -134,7 +165,7 @@ func parseReport(out, mark string) (*report, error) {
 			reason, detail, _ := strings.Cut(rest, " ")
 			rep.SudoError = sudoError(reason, detail)
 		case "probe":
-			current = &result{Values: make(map[string]string), Tables: make(map[string]*table), Err: errors.New("没有完成")}
+			current = &Result{Values: make(map[string]string), Tables: make(map[string]*Table), Missing: []string{}, Error: "没有完成"}
 			rep.Results[rest] = current
 		}
 		if current == nil {
@@ -148,7 +179,7 @@ func parseReport(out, mark string) (*report, error) {
 		case "row":
 			t := current.Tables[fields[0]]
 			if t == nil {
-				t = &table{}
+				t = &Table{}
 				current.Tables[fields[0]] = t
 			}
 			if len(t.Rows) < maxRows {
@@ -156,25 +187,27 @@ func parseReport(out, mark string) (*report, error) {
 			} else {
 				t.Truncated = true
 			}
+		case "missing":
+			current.Missing = append(current.Missing, rest)
 		case "exit":
 			code, message, _ := strings.Cut(rest, " ")
-			current.Err = exitError(code, message)
+			current.Error = exitError(code, message)
 			current = nil
 		}
 	}, func(string, string) {})
 	return rep, err
 }
 
-func exitError(code, message string) error {
+func exitError(code, message string) string {
 	switch {
 	case code == "0":
-		return nil
+		return ""
 	case code == "124", code == "143":
-		return errors.New("读取超时")
+		return "读取超时"
 	case message != "":
-		return errors.New(message)
+		return message
 	}
-	return errors.New("读取失败，退出码 " + code)
+	return "读取失败，退出码 " + code
 }
 
 func sudoError(reason, detail string) string {

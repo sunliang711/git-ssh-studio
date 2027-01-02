@@ -91,7 +91,7 @@ func TestPrivileges(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("needs a normal user")
 	}
-	probes := []script{
+	probes := []Script{
 		{ID: "plain", Content: `ok_set root "${ELEVATED:-no}"; ok_set ip "${SSH_CONNECTION%% *}"`, Timeout: 5 * time.Second},
 		{ID: "one", Root: true, Content: `ok_set root "${ELEVATED:-no}"; ok_set stdin "$(cat)"`, Timeout: 5 * time.Second},
 		{ID: "two", Root: true, Content: `ok_set root "${ELEVATED:-no}"`, Timeout: 5 * time.Second},
@@ -126,7 +126,7 @@ func TestPrivileges(t *testing.T) {
 				root = "1"
 			}
 			for id, want := range map[string]string{"plain": "no", "one": root, "two": root} {
-				if r := rep.Results[id]; r == nil || r.Err != nil || r.Values["root"] != want {
+				if r := rep.Results[id]; r == nil || r.Error != "" || r.Values["root"] != want {
 					t.Errorf("%s: got %+v, want root=%s", id, r, want)
 				}
 			}
@@ -155,25 +155,29 @@ func TestPrivileges(t *testing.T) {
 
 func TestProbesAreIndependent(t *testing.T) {
 	_, tmp := box(t, "ask")
-	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []script{
+	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []Script{
 		{ID: "broken", Content: "ok_set before 1\nfail 'no such thing'\nok_set after 1", Timeout: 5 * time.Second},
 		{ID: "syntax", Content: "if", Timeout: 5 * time.Second},
 		{ID: "noisy", Content: "echo 'set fake\t1'\necho noise >&2\nok_set text \"a\tb\nc\"\nok_row bans sshd \"x\ty\" ''\nok_set empty ''", Timeout: 5 * time.Second},
+		{ID: "needs", Content: "ok_set a 1", Commands: []string{"sh", "no-such-command", "no-other"}, Timeout: 5 * time.Second},
 		{ID: "long", Content: fmt.Sprintf("i=0; while [ $i -lt %d ]; do ok_row t $i; i=$((i+1)); done", maxRows+5), Timeout: 20 * time.Second},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := rep.Results["broken"]; r.Err == nil || r.Err.Error() != "no such thing" || r.Values["before"] != "1" || len(r.Values) != 1 {
+	if r := rep.Results["broken"]; r.Error != "no such thing" || r.Values["before"] != "1" || len(r.Values) != 1 {
 		t.Errorf("broken: %+v", r)
 	}
-	if r := rep.Results["syntax"]; r.Err == nil {
+	if r := rep.Results["syntax"]; r.Error == "" {
 		t.Errorf("syntax: %+v", r)
 	}
 	noisy := rep.Results["noisy"]
-	if noisy.Err != nil || len(noisy.Values) != 2 || noisy.Values["text"] != "a b c" ||
+	if noisy.Error != "" || len(noisy.Values) != 2 || noisy.Values["text"] != "a b c" ||
 		fmt.Sprintf("%q", noisy.Tables["bans"].Rows) != `[["sshd" "x y" ""]]` {
 		t.Errorf("noisy: %+v %+v", noisy, noisy.Tables["bans"])
+	}
+	if r := rep.Results["needs"]; r.Error != "" || fmt.Sprint(r.Missing) != "[no-such-command no-other]" {
+		t.Errorf("needs: %+v", r)
 	}
 	if long := rep.Results["long"].Tables["t"]; len(long.Rows) != maxRows || !long.Truncated {
 		t.Errorf("long: %d rows, truncated %v", len(long.Rows), long.Truncated)
@@ -189,17 +193,17 @@ func TestProbeTimeout(t *testing.T) {
 	}
 	box(t, "ask")
 	start := time.Now()
-	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []script{
+	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []Script{
 		{ID: "slow", Content: "ok_set a 1; sleep 30", Timeout: time.Second},
 		{ID: "next", Content: "ok_set a 1", Timeout: time.Second},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := rep.Results["slow"]; r.Err == nil || r.Err.Error() != "读取超时" || r.Values["a"] != "1" {
+	if r := rep.Results["slow"]; r.Error != "读取超时" || r.Values["a"] != "1" {
 		t.Errorf("slow: %+v", r)
 	}
-	if rep.Results["next"].Err != nil || time.Since(start) > 15*time.Second {
+	if rep.Results["next"].Error != "" || time.Since(start) > 15*time.Second {
 		t.Errorf("next: %+v after %s", rep.Results["next"], time.Since(start))
 	}
 }

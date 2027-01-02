@@ -144,6 +144,7 @@ type Issue struct {
 	Level   string `json:"level"`
 	Message string `json:"message"`
 	hide    bool
+	unknown bool
 }
 
 // Levels of issues.
@@ -159,17 +160,21 @@ func (t *Tool) Check(a *Action, env Env) []Issue {
 		if env.Params == nil && (strings.HasPrefix(c.Left, "param.") || strings.HasPrefix(c.Right, "param.")) {
 			continue
 		}
-		if t.test(a, env, c.Left, c.Op, c.Right, c.Value) != yes {
-			out = append(out, Issue{Level: c.Level, Message: c.Message, hide: c.Hide})
+		if got := t.test(a, env, c.Left, c.Op, c.Right, c.Value); got != yes {
+			out = append(out, Issue{Level: c.Level, Message: c.Message, hide: c.Hide, unknown: got == unknown})
 		}
 	}
 	return out
 }
 
-// Offer tells whether to offer an action, and why it cannot be used right now.
+// Offer tells whether to offer an action, and why it cannot be used right now. Without root, what could not be read
+// does not count: the action asks for the password and is checked again.
 func (t *Tool) Offer(a *Action, env Env) (offered bool, reason string) {
 	env.Params = nil
 	for _, issue := range t.Check(a, env) {
+		if issue.unknown && !env.Elevated {
+			continue
+		}
 		if issue.hide {
 			return false, ""
 		}

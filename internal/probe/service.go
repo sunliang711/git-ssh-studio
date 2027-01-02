@@ -54,8 +54,10 @@ type Status struct {
 	Host      *Host            `json:"host,omitempty"`
 	Privilege remote.Privilege `json:"privilege,omitempty"`
 	// Elevated tells whether the values that need root were read as root.
-	Elevated bool     `json:"elevated"`
-	Failure  *Failure `json:"failure,omitempty"`
+	Elevated bool `json:"elevated"`
+	// Tools holds what the probes of the tools reported, by tool.
+	Tools   map[string]*Result `json:"tools,omitempty"`
+	Failure *Failure           `json:"failure,omitempty"`
 	// SudoError answers the password of this request only and is not saved.
 	SudoError string `json:"sudo_error,omitempty"`
 }
@@ -63,6 +65,8 @@ type Status struct {
 // Service probes computers and remembers the results.
 type Service struct {
 	Paths *paths.Paths
+	// Tools returns the probes to run besides the common one. It may be nil.
+	Tools func() []Script
 
 	slots chan struct{}
 	// saving serialises changes to the files, which a rename touches as well.
@@ -90,8 +94,11 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 	// Once connected, finish and save the result even if the page is closed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runTimeout)
 	defer cancel()
-	conn := remote.Dial(ctx, alias, filepath.Join(s.Paths.StateDir, "ssh"))
-	rep, err := runProbes(ctx, conn, []script{{ID: commonID, Content: commonScript, Timeout: 10 * time.Second}}, sudoPassword)
+	probes := []Script{Common}
+	if s.Tools != nil {
+		probes = append(probes, s.Tools()...)
+	}
+	rep, err := runProbes(ctx, s.Dial(ctx, alias), probes, sudoPassword)
 
 	s.saving.Lock()
 	defer s.saving.Unlock()
@@ -113,6 +120,8 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 			return nil, errors.New("对方没有返回基本信息")
 		}
 		status.Host = hostFacts(common.Values)
+		delete(rep.Results, commonID)
+		status.Tools = rep.Results
 	}
 	if err := s.save(status); err != nil {
 		return nil, err
@@ -121,6 +130,11 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 		status.SudoError = rep.SudoError
 	}
 	return status, nil
+}
+
+// Dial prepares a connection that is shared with the probes.
+func (s *Service) Dial(ctx context.Context, alias string) *remote.Conn {
+	return remote.Dial(ctx, alias, filepath.Join(s.Paths.StateDir, "ssh"))
 }
 
 func hostFacts(values map[string]string) *Host {
@@ -142,6 +156,21 @@ func hostFacts(values map[string]string) *Host {
 		h.Container = &container
 	}
 	return h
+}
+
+// UpdateTool saves the state of a tool that was read after an action, so that the next look at the host shows it.
+func (s *Service) UpdateTool(alias, tool string, result *Result) error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	status, err := s.load(alias)
+	if err != nil || status.ProbedAt == nil {
+		return err
+	}
+	if status.Tools == nil {
+		status.Tools = make(map[string]*Result)
+	}
+	status.Tools[tool] = result
+	return s.save(status)
 }
 
 // Cached returns what is known about a host without connecting to it.
