@@ -125,10 +125,6 @@ func (a *App) hosts() ([]hostStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := a.catalog()
-	if err != nil {
-		return nil, err
-	}
 	settings, err := localsettings.Load(a.Paths)
 	if err != nil {
 		return nil, err
@@ -139,7 +135,7 @@ func (a *App) hosts() ([]hostStatus, error) {
 		if err != nil {
 			return nil, err
 		}
-		host := newHostStatus(st, catalog)
+		host := newHostStatus(st, a.Jobs.Tools)
 		host.Group, host.HostName = h.Group, h.HostName
 		host.Hidden = slices.Contains(settings.HiddenHosts, h.PrimaryAlias)
 		hosts = append(hosts, host)
@@ -162,12 +158,7 @@ func (a *App) handleHostProbe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	catalog, err := a.catalog()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, newHostStatus(st, catalog))
+	writeJSON(w, http.StatusOK, newHostStatus(st, a.Jobs.Tools))
 }
 
 // forgetHost drops what is saved about a deleted host, so that a later one with the same name starts afresh. A name

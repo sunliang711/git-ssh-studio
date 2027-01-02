@@ -65,8 +65,8 @@ type Status struct {
 // Service probes computers and remembers the results.
 type Service struct {
 	Paths *paths.Paths
-	// Tools returns the probes to run besides the common one. It may be nil.
-	Tools func() []Script
+	// Tools are the probes to run besides the common one.
+	Tools []Script
 
 	slots chan struct{}
 	// saving serialises changes to the files, which a rename touches as well.
@@ -93,10 +93,7 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	probes := []Script{Common}
-	if s.Tools != nil {
-		probes = append(probes, s.Tools()...)
-	}
+	probes := append([]Script{Common}, s.Tools...)
 	// The probes run one after the other, and a slow one must not cost the results of the others.
 	limit := overhead
 	for _, p := range probes {

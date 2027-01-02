@@ -2,12 +2,12 @@ package tools
 
 import (
 	"encoding/json"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // manifest uses every feature of the format, with the limits of the three real tools.
@@ -88,29 +88,21 @@ actions:
       - {table: bans, lacks: {jail: row.jail, ip: row.ip}}
 `
 
-func writeTool(t *testing.T, dir, text string) {
-	t.Helper()
-	for name, content := range map[string]string{
-		"demo.sh": "#!/usr/bin/env bash\n", "lib/common.sh": "# shared\n",
-		"manifests/demo/tool.yaml": text, "manifests/demo/probe.sh": "ok_set used 1\n",
-	} {
-		file := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+// folder is a tools folder with one manifest.
+func folder(text string) fstest.MapFS {
+	return fstest.MapFS{
+		"demo.sh":                  {Data: []byte("#!/usr/bin/env bash\n")},
+		"lib/common.sh":            {Data: []byte("# shared\n")},
+		"manifests/demo/tool.yaml": {Data: []byte(text)},
+		"manifests/demo/probe.sh":  {Data: []byte("ok_set used 1\n")},
 	}
 }
 
 func demo(t *testing.T) *Tool {
 	t.Helper()
-	dir := t.TempDir()
-	writeTool(t, dir, manifest)
-	c := Load(dir)
-	if len(c.Errors) != 0 || len(c.Tools) != 1 {
-		t.Fatalf("got %+v", c.Errors)
+	c, err := Load(folder(manifest))
+	if err != nil || len(c.Tools) != 1 {
+		t.Fatalf("got %+v %v", c, err)
 	}
 	return c.Tools[0]
 }
@@ -142,9 +134,9 @@ func TestLoadRejects(t *testing.T) {
 		"double action":        {"id: unban", "id: apply", "重复"},
 		"risk":                 {"risk: change", "risk: disconnect", "断开 SSH"},
 		"danger warning":       {"    warning: data is lost\n", "", "warning"},
-		"outside":              {"lib/common.sh]", "../secret]", "相对路径"},
-		"absolute":             {"lib/common.sh]", "/etc/passwd]", "相对路径"},
-		"missing file":         {"lib/common.sh]", "nothing.sh]", "找不到文件"},
+		"outside":              {"lib/common.sh]", "../secret]", "读不到文件"},
+		"absolute":             {"lib/common.sh]", "/etc/passwd]", "读不到文件"},
+		"missing file":         {"lib/common.sh]", "nothing.sh]", "读不到文件"},
 		"probe path":           {"script: probe.sh", "script: ../demo/probe.sh", "probe.script"},
 		"entry":                {"entry: demo.sh", "entry: other.sh", "entry"},
 		"reference":            {"left: host.container", "left: host.nothing", "host.nothing"},
@@ -161,63 +153,23 @@ func TestLoadRejects(t *testing.T) {
 		"second document":      {"schema: 1", "---\nschema: 1\n---\nschema: 1", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
 			if !strings.Contains(manifest, tc.old) {
 				t.Fatalf("%q is not in the manifest", tc.old)
 			}
-			writeTool(t, dir, strings.Replace(manifest, tc.old, tc.new, 1))
-			c := Load(dir)
-			if len(c.Tools) != 0 || len(c.Errors) != 1 || !strings.Contains(c.Errors[0].Message, tc.want) ||
-				c.Errors[0].File != "manifests/demo/tool.yaml" {
-				t.Errorf("got %d tools, %+v", len(c.Tools), c.Errors)
+			_, err := Load(folder(strings.Replace(manifest, tc.old, tc.new, 1)))
+			if err == nil || !strings.HasPrefix(err.Error(), "manifests/demo/tool.yaml: ") || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v", err)
 			}
 		})
 	}
 }
 
-func TestLoadTrustsOnlyOwnFiles(t *testing.T) {
-	outside := filepath.Join(t.TempDir(), "other.sh")
-	if err := os.WriteFile(outside, []byte("#!/bin/sh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for name, change := range map[string]func(dir string) error{
-		"writable file":     func(dir string) error { return os.Chmod(filepath.Join(dir, "demo.sh"), 0o666) },
-		"writable folder":   func(dir string) error { return os.Chmod(filepath.Join(dir, "lib"), 0o775) },
-		"writable manifest": func(dir string) error { return os.Chmod(filepath.Join(dir, "manifests/demo"), 0o777) },
-		"link to outside": func(dir string) error {
-			file := filepath.Join(dir, "demo.sh")
-			if err := os.Remove(file); err != nil {
-				return err
-			}
-			return os.Symlink(outside, file)
-		},
-		"writable root":       func(dir string) error { return os.Chmod(dir, 0o777) },
-		"parent of a group":   func(dir string) error { return os.Chmod(filepath.Dir(dir), 0o775) },
-		"parent of everybody": func(dir string) error { return os.Chmod(filepath.Dir(dir), 0o757) },
-		"no folder":           os.RemoveAll,
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "tools")
-			writeTool(t, dir, manifest)
-			if err := change(dir); err != nil {
-				t.Fatal(err)
-			}
-			if c := Load(dir); len(c.Tools) != 0 || len(c.Errors) != 1 {
-				t.Errorf("got %d tools, %+v", len(c.Tools), c.Errors)
-			}
-		})
-	}
-	// A broken manifest leaves the others alone.
-	dir := t.TempDir()
-	writeTool(t, dir, manifest)
-	if err := os.MkdirAll(filepath.Join(dir, "manifests/broken"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "manifests/linked")); err != nil {
-		t.Fatal(err)
-	}
-	if c := Load(dir); len(c.Tools) != 1 || len(c.Errors) != 2 {
-		t.Errorf("got %d tools, %+v", len(c.Tools), c.Errors)
+func TestLoadRejectsTheSameIDTwice(t *testing.T) {
+	files := folder(manifest)
+	files["manifests/other/tool.yaml"] = files["manifests/demo/tool.yaml"]
+	files["manifests/other/probe.sh"] = files["manifests/demo/probe.sh"]
+	if _, err := Load(files); err == nil || !strings.Contains(err.Error(), "重复") {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -440,18 +392,24 @@ func TestGuardsAndRows(t *testing.T) {
 	}
 }
 
-// TestRealTools checks the manifests of the init repository when OPSCTL_TEST_TOOLS names its tools folder.
-func TestRealTools(t *testing.T) {
-	dir := os.Getenv("OPSCTL_TEST_TOOLS")
-	if dir == "" {
-		t.Skip("OPSCTL_TEST_TOOLS is not set")
+func TestBuiltin(t *testing.T) {
+	var ids []string
+	for _, tool := range Builtin().Tools {
+		ids = append(ids, tool.ID)
 	}
-	c := Load(dir)
-	for _, e := range c.Errors {
-		t.Errorf("%s: %s", e.File, e.Message)
+	if want := []string{"fail2ban", "journald-limit", "swap"}; !slices.Equal(ids, want) {
+		t.Errorf("got %v, want %v", ids, want)
 	}
-	if len(c.Tools) == 0 {
-		t.Error("no tools")
+}
+
+// TestLinuxSwapScript runs the script against a simulated kernel.
+func TestLinuxSwapScript(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if runtime.GOOS != "linux" || err != nil {
+		t.Skip("needs Linux and Python")
+	}
+	if out, err := exec.Command(python, "testdata/linux_swap_test.py").CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 

@@ -310,7 +310,7 @@ const PlanView: React.FC<{ plan: Plan; children: React.ReactNode }> = ({ plan, c
           <CodeBlock className="max-h-64">{plan.preview.output || '没有输出'}</CodeBlock>
         </section>
       )}
-      <ScriptVersion files={plan.files} revision={plan.revision} />
+      <ScriptVersion files={plan.files} />
       {children}
     </>
   );

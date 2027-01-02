@@ -54,10 +54,9 @@ type Job struct {
 	Notice string `json:"notice,omitempty"`
 
 	// Input holds the parameters and the chosen row. Secrets only show that they were given.
-	Input    []Value        `json:"input"`
-	Commands []string       `json:"commands"`
-	Files    []FileHash     `json:"files"`
-	Revision tools.Revision `json:"revision"`
+	Input    []Value    `json:"input"`
+	Commands []string   `json:"commands"`
+	Files    []FileHash `json:"files"`
 
 	CreatedAt      time.Time  `json:"created_at"`
 	FinishedAt     *time.Time `json:"finished_at,omitempty"`

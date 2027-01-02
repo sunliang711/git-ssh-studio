@@ -1,0 +1,109 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+# 只管理脚本默认的 /var/swap.img，其他 swap 只显示。
+schema: 1
+id: swap
+title: Swap
+category: 系统调优
+files: [linuxSwap.sh]
+entry: linuxSwap.sh
+requires:
+  commands: [bash, mkswap, swapon, swapoff]
+
+probe:
+  script: probe.sh
+  timeout: 20s
+
+status:
+  fields:
+    - {key: total, label: 总量, type: bytes, compare: true}
+    - {key: used, label: 已用, type: bytes, compare: true}
+    - {key: swappiness, label: swappiness, type: int}
+    - {key: default_file, label: /var/swap.img, type: text, guard: true}
+    - {key: file_size, label: 文件大小, type: size, guard: true}
+    - {key: others, label: 其他来源, type: int, guard: true}
+    - {key: disk_free, label: /var 可用空间, type: bytes}
+    - {key: filesystem, label: /var 文件系统, type: text}
+    - {key: vault, label: 运行 Vault, type: bool}
+  tables:
+    - key: sources
+      label: 全部来源
+      id: [path]
+      columns:
+        - {key: path, label: 位置, type: text}
+        - {key: type, label: 类型, type: text}
+        - {key: size, label: 大小, type: bytes}
+        - {key: used, label: 已用, type: bytes}
+        - {key: active, label: 正在使用, type: bool}
+        - {key: boot, label: 开机启用, type: bool}
+        - {key: managed, label: 由脚本管理, type: bool}
+  rules:
+    - {level: warn, key: default_file, op: equals, value: 存在但不是swap, message: /var/swap.img 存在，但没有作为 swap 使用}
+
+actions:
+  - id: create
+    title: 创建
+    risk: change
+    root: true
+    timeout: 30m
+    conditions:
+      - {left: status.default_file, op: equals, value: 没有, hide: true, message: /var/swap.img 已经存在}
+      - {left: host.container, op: equals, value: false, message: 容器中不能管理 swap}
+      - {left: status.filesystem, op: not_equals, value: btrfs, message: btrfs 上不支持 swap 文件}
+      - {left: status.filesystem, op: not_equals, value: zfs, message: zfs 上不支持 swap 文件}
+      - {left: param.size, op: lt, right: status.disk_free, message: 磁盘空间不够}
+      - {left: status.others, op: equals, value: 0, level: warn, message: 已有其他 swap，创建后会同时使用}
+      - {left: status.vault, op: equals, value: false, level: warn, message: 这台机器运行着 Vault，未加密的 swap 可能使密钥写入磁盘}
+    params:
+      - {name: size, label: 大小, type: size, default: 2G, required: true, min: 64M}
+    steps: [[create, {param: size, flag: --size}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: default_file, op: equals, value: 由脚本管理}
+      - {key: file_size, equals_param: size}
+
+  - id: resize
+    title: 调整大小
+    risk: danger
+    warning: 调整期间 swap 会短暂停用，其中的内容会移回内存
+    root: true
+    timeout: 30m
+    conditions:
+      - {left: status.default_file, op: equals, value: 由脚本管理, hide: true, message: /var/swap.img 不由脚本管理}
+      - {left: host.container, op: equals, value: false, message: 容器中不能管理 swap}
+      - {left: param.size, op: not_equals, right: status.file_size, message: 大小没有变化}
+    params:
+      - {name: size, label: 大小, type: size, current: file_size, required: true, min: 64M}
+    steps: [[resize, {param: size, flag: --size}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: default_file, op: equals, value: 由脚本管理}
+      - {key: file_size, equals_param: size}
+
+  - id: remove
+    title: 移除
+    risk: danger
+    warning: swap 中的内容会移回内存，随后删除 /var/swap.img，开机后也不再启用
+    root: true
+    timeout: 30m
+    conditions:
+      - {left: status.default_file, op: equals, value: 由脚本管理, hide: true, message: /var/swap.img 不由脚本管理}
+      - {left: host.container, op: equals, value: false, message: 容器中不能管理 swap}
+    steps: [[remove]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: default_file, op: equals, value: 没有}
+
+  - id: adopt
+    title: 纳入管理
+    risk: change
+    root: true
+    timeout: 1m
+    conditions:
+      - {left: status.default_file, op: equals, value: 未纳入管理, hide: true, message: /var/swap.img 不需要纳入管理}
+      - {left: host.container, op: equals, value: false, message: 容器中不能管理 swap}
+      - {left: status.filesystem, op: not_equals, value: btrfs, message: btrfs 上不支持 swap 文件}
+      - {left: status.filesystem, op: not_equals, value: zfs, message: zfs 上不支持 swap 文件}
+    steps: [[adopt]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: default_file, op: equals, value: 由脚本管理}

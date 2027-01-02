@@ -512,13 +512,6 @@ POST /api/hosts/{alias}/probe: object
     values: map of string
 
 GET /api/tools: object
-  dir: string
-  errors: []object
-    file: string
-    message: string
-  revision: object
-    commit?: string
-    dirty: bool
   tools: []object
     actions: []object
       id: string
@@ -592,9 +585,6 @@ POST /api/plans: object
   preview?: object
     exit_code: number
     output: string
-  revision: object
-    commit?: string
-    dirty: bool
   risk: string
   warning?: string
 
@@ -628,9 +618,6 @@ POST /api/jobs: object
   log_size: number
   log_truncated: bool
   notice?: string
-  revision: object
-    commit?: string
-    dirty: bool
   risk: string
   state: string
   timeout_seconds: number
@@ -668,9 +655,6 @@ GET /api/jobs: object
     log_size: number
     log_truncated: bool
     notice?: string
-    revision: object
-      commit?: string
-      dirty: bool
     risk: string
     state: string
     timeout_seconds: number
@@ -687,9 +671,7 @@ GET /api/jobs/{id}/log: object
 DELETE /api/jobs/{id}: same as GET /api/session
 
 GET /api/settings: object
-  default_tools_dir: string
   hidden_hosts: []string
-  tools_dir: string
 
 PUT /api/settings: same as GET /api/settings
 

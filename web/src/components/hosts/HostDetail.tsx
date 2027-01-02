@@ -14,7 +14,7 @@ import type { Remote } from './useRemote';
 /** 打开详情时，比这更早的内容会自动重新读取。 */
 const FRESH_MS = 5 * 60_000;
 
-/** 刚读过的不再自动读取，除非工具目录里多了没读过的工具。用密码读到的内容也保留，否则要再输入一次密码。 */
+/** 刚读过的不再自动读取，除非有还没读过的工具。用密码读到的内容也保留，否则要再输入一次密码。 */
 function isStale(h: HostStatus, tools: Tool[]): boolean {
   if (h.privilege === 'password' && h.elevated) return false;
   if (!h.failure && tools.some((t) => !h.tools[t.id])) return true;

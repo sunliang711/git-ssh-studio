@@ -51,16 +51,8 @@ export interface Tool {
   actions: ToolAction[];
 }
 
-export interface Revision {
-  commit?: string;
-  dirty: boolean;
-}
-
 export interface ToolCatalog {
-  dir: string;
   tools: Tool[];
-  errors: { file: string; message: string }[];
-  revision: Revision;
 }
 
 export interface Issue {
@@ -154,7 +146,6 @@ export interface Plan {
   changes: ValueChange[];
   commands: string[];
   files: { name: string; sha256: string }[];
-  revision: Revision;
   preview?: { output: string; exit_code: number };
   needs_password: boolean;
 }
@@ -182,7 +173,6 @@ export interface Job {
   input: LabeledValue[];
   commands: string[];
   files: { name: string; sha256: string }[];
-  revision: Revision;
   created_at: string;
   finished_at?: string;
   timeout_seconds: number;
@@ -200,7 +190,5 @@ export interface JobLogPart {
 }
 
 export interface RemoteSettings {
-  tools_dir: string;
-  default_tools_dir: string;
   hidden_hosts: string[];
 }

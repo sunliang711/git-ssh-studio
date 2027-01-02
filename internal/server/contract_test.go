@@ -222,7 +222,7 @@ func TestAPIContract(t *testing.T) {
 	c.call("GET", "/api/ssh/resolve/box", "", new(sshcfg.ResolveResult))
 	c.call("POST", "/api/ssh/probe/box", "", new(sshcfg.ProbeResult))
 	c.call("POST", "/api/hosts/box/probe", `{}`, new(hostStatus))
-	callToolEndpoints(t, c)
+	callToolEndpoints(t, app, c)
 	c.call("GET", "/api/hosts", "", new(struct {
 		Hosts []hostStatus `json:"hosts"`
 	}))

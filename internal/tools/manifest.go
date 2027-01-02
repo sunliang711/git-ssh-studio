@@ -1,4 +1,4 @@
-// Package tools reads the manifests that describe the scripts of the init repository: what they show about a
+// Package tools holds the scripts for other computers and the manifests that describe them: what they show about a
 // computer, what they can change, and when that is allowed. It never runs anything itself.
 package tools
 

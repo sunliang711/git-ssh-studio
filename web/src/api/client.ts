@@ -130,7 +130,7 @@ export const remoteApi = {
   deleteJob: (id: string) => request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getSettings: () => request<RemoteSettings>('/api/settings'),
   /** 只修改给出的项。 */
-  saveSettings: (payload: { tools_dir?: string; hidden_hosts?: string[] }) =>
+  saveSettings: (payload: { hidden_hosts: string[] }) =>
     request<RemoteSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 };
 

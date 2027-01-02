@@ -1,42 +1,42 @@
 package tools
 
 import (
-	"bytes"
-	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
-	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
+	"sync"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
 
-const (
-	manifestDir = "manifests"
-	maxFileSize = 1 << 20
-)
+const manifestDir = "manifests"
 
-// Catalog is the content of a tools folder. A broken manifest does not affect the others.
+//go:embed builtin
+var builtin embed.FS
+
+// Builtin returns the tools that are part of opsctl. A test makes sure that they load.
+var Builtin = sync.OnceValue(func() *Catalog {
+	files, err := fs.Sub(builtin, "builtin")
+	if err != nil {
+		panic(err)
+	}
+	c, err := Load(files)
+	if err != nil {
+		panic(err)
+	}
+	return c
+})
+
+// Catalog is a set of tools.
 type Catalog struct {
-	Dir    string      `json:"dir"`
-	Tools  []*Tool     `json:"tools"`
-	Errors []LoadError `json:"errors"`
-}
-
-// LoadError says what is wrong with a manifest.
-type LoadError struct {
-	File    string `json:"file"`
-	Message string `json:"message"`
+	Tools []*Tool `json:"tools"`
 }
 
 // Tool returns the tool with an ID.
@@ -49,131 +49,24 @@ func (c *Catalog) Tool(id string) *Tool {
 	return nil
 }
 
-// Load reads all manifests below a tools folder, and the files they name.
-func Load(dir string) *Catalog {
-	c := &Catalog{Dir: dir, Tools: []*Tool{}, Errors: []LoadError{}}
-	fail := func(file string, err error) {
-		c.Errors = append(c.Errors, LoadError{File: file, Message: err.Error()})
-	}
-	root, err := openRoot(dir)
+// Load reads all manifests of a tools folder, and the files they name.
+func Load(files fs.FS) (*Catalog, error) {
+	c := &Catalog{Tools: []*Tool{}}
+	names, err := fs.Glob(files, manifestDir+"/*/tool.yaml")
 	if err != nil {
-		fail(dir, err)
-		return c
+		return nil, err
 	}
-	entries, err := os.ReadDir(filepath.Join(root.dir, manifestDir))
-	if err != nil {
-		fail(filepath.Join(dir, manifestDir), errors.New("没有找到说明书目录"))
-		return c
-	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) {
-			continue
-		}
-		name := path.Join(manifestDir, e.Name(), "tool.yaml")
-		t, err := root.tool(name)
+	for _, name := range names {
+		t, err := load(files, name)
 		if err == nil && c.Tool(t.ID) != nil {
 			err = fmt.Errorf("编号 %s 与另一份说明书重复", t.ID)
 		}
 		if err != nil {
-			fail(name, err)
-			continue
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		c.Tools = append(c.Tools, t)
 	}
-	return c
-}
-
-// root is a folder whose files are trusted: they can run as root on other computers, so nobody else may be able
-// to change them.
-type root struct{ dir string }
-
-func openRoot(dir string) (*root, error) {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return nil, errors.New("找不到工具目录")
-	}
-	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() {
-		return nil, errors.New("工具目录不是文件夹")
-	}
-	// Whoever can write to a folder above could replace the whole tools folder.
-	for d := filepath.Dir(real); ; d = filepath.Dir(d) {
-		info, err := os.Stat(d)
-		if err != nil {
-			return nil, err
-		}
-		// In a folder like /tmp, others cannot replace what is not theirs.
-		if info.Mode()&fs.ModeSticky != 0 {
-			info = withoutWrite{info}
-		}
-		if err := trusted("上级目录 "+d, info); err != nil {
-			return nil, err
-		}
-		if d == filepath.Dir(d) {
-			break
-		}
-	}
-	return &root{dir: real}, trusted(real, info)
-}
-
-type withoutWrite struct{ fs.FileInfo }
-
-func (i withoutWrite) Mode() fs.FileMode { return i.FileInfo.Mode() &^ 0o022 }
-
-func trusted(name string, info fs.FileInfo) error {
-	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid != 0 && int(st.Uid) != os.Getuid() {
-		return fmt.Errorf("%s 属于其他用户", name)
-	}
-	if info.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%s 可以被其他用户修改，请运行 chmod go-w", name)
-	}
-	return nil
-}
-
-// read returns a file below the root. Links may not lead out of it.
-func (r *root) read(name string) (string, error) {
-	if name == "" || path.IsAbs(name) || path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") {
-		return "", fmt.Errorf("文件 %q 必须写成工具目录内的相对路径", name)
-	}
-	real, err := filepath.EvalSymlinks(filepath.Join(r.dir, filepath.FromSlash(name)))
-	if err != nil {
-		return "", fmt.Errorf("找不到文件 %s", name)
-	}
-	if !strings.HasPrefix(real, r.dir+string(filepath.Separator)) {
-		return "", fmt.Errorf("文件 %s 指向工具目录之外", name)
-	}
-	for p := filepath.Dir(real); p != r.dir; p = filepath.Dir(p) {
-		info, err := os.Stat(p)
-		if err != nil {
-			return "", err
-		}
-		if err := trusted(p, info); err != nil {
-			return "", err
-		}
-	}
-	f, err := os.Open(real)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("%s 不是普通文件", name)
-	}
-	if err := trusted(name, info); err != nil {
-		return "", err
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
-	if err != nil {
-		return "", err
-	}
-	if len(raw) > maxFileSize {
-		return "", fmt.Errorf("文件 %s 太大", name)
-	}
-	return string(raw), nil
+	return c, nil
 }
 
 // Parse reads the text of a manifest without the files it names.
@@ -208,8 +101,15 @@ func fill[T any](list *[]T) {
 	}
 }
 
-func (r *root) tool(name string) (*Tool, error) {
-	raw, err := r.read(name)
+func load(files fs.FS, name string) (*Tool, error) {
+	read := func(name string) (string, error) {
+		raw, err := fs.ReadFile(files, name)
+		if err != nil {
+			return "", fmt.Errorf("读不到文件 %q", name)
+		}
+		return string(raw), nil
+	}
+	raw, err := read(name)
 	if err != nil {
 		return nil, err
 	}
@@ -219,14 +119,14 @@ func (r *root) tool(name string) (*Tool, error) {
 	}
 	t.Contents = make(map[string]string)
 	for _, file := range t.Files {
-		if t.Contents[file], err = r.read(file); err != nil {
+		if t.Contents[file], err = read(file); err != nil {
 			return nil, err
 		}
 	}
 	if t.Interpreter, err = interpreter(t.Contents[t.Entry]); err != nil {
 		return nil, fmt.Errorf("%s: %w", t.Entry, err)
 	}
-	if t.ProbeScript, err = r.read(path.Join(path.Dir(name), t.Probe.Script)); err != nil {
+	if t.ProbeScript, err = read(path.Join(path.Dir(name), t.Probe.Script)); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -245,28 +145,6 @@ func interpreter(script string) ([]string, error) {
 		return nil, errors.New("第一行应写明用什么程序运行，例如 #!/usr/bin/env bash")
 	}
 	return words, nil
-}
-
-// Revision is the state of the repository that holds the tools.
-type Revision struct {
-	Commit string `json:"commit,omitempty"`
-	// Dirty tells that files below the tools folder differ from the commit.
-	Dirty bool `json:"dirty"`
-}
-
-// ReadRevision returns an empty revision for a folder outside of a repository.
-func ReadRevision(ctx context.Context, dir string) Revision {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	git := func(args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...).Output()
-	}
-	commit, err := git("rev-parse", "--short=12", "HEAD")
-	if err != nil {
-		return Revision{}
-	}
-	changes, err := git("status", "--porcelain", "--", ".")
-	return Revision{Commit: string(bytes.TrimSpace(commit)), Dirty: err != nil || len(changes) > 0}
 }
 
 var (

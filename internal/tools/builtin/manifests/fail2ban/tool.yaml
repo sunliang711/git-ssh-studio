@@ -1,0 +1,120 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+schema: 1
+id: fail2ban
+title: fail2ban
+category: 安全
+files: [fail2ban-manager.sh]
+entry: fail2ban-manager.sh
+requires:
+  commands: [bash]
+
+probe:
+  script: probe.sh
+  root: optional
+  timeout: 60s
+
+status:
+  fields:
+    - {key: installed, label: 已安装, type: bool, guard: true}
+    - {key: running, label: 正在运行, type: bool, compare: true}
+    - {key: jails, label: 运行中的 jail, type: int, root: true}
+    - {key: banned, label: 封禁中的 IP, type: int, compare: true, root: true}
+  tables:
+    - key: jails
+      label: jail
+      id: [jail]
+      root: true
+      columns:
+        - {key: jail, label: 名称, type: text}
+        - {key: active, label: 运行中, type: bool}
+        - {key: enabled, label: 已启用, type: bool, guard: true}
+        - {key: failed, label: 当前失败, type: int}
+        - {key: total_failed, label: 累计失败, type: int}
+        - {key: banned, label: 当前封禁, type: int}
+        - {key: total_banned, label: 累计封禁, type: int}
+        - {key: managed, label: 由脚本管理, type: bool, guard: true}
+    - key: banned
+      label: 封禁的 IP
+      id: [jail, ip]
+      root: true
+      columns:
+        - {key: jail, label: jail, type: text}
+        - {key: ip, label: IP, type: ip}
+  rules:
+    - {level: warn, key: running, op: equals, value: false, message: 已安装但没有运行}
+
+actions:
+  - id: reload
+    title: 重新加载
+    risk: change
+    root: true
+    timeout: 2m
+    conditions:
+      - {left: status.installed, op: equals, value: true, hide: true, message: 没有安装 fail2ban}
+      - {left: status.running, op: equals, value: true, message: fail2ban 没有运行}
+    steps: [[service, reload]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: running, op: equals, value: true}
+
+  - id: ban
+    title: 封禁 IP
+    risk: danger
+    warning: 这个地址会立即无法访问受保护的端口
+    root: true
+    timeout: 1m
+    row: jails
+    conditions:
+      - {left: row.active, op: equals, value: true, hide: true, message: 这个 jail 没有运行}
+      - {left: param.ip, op: not_equals, right: host.ssh_client_ip, message: 这是当前 SSH 连接的来源地址，封禁后会无法登录}
+    params:
+      - {name: ip, label: IP 地址, type: ip, required: true}
+    steps: [[ban, add, {row: jail}, {param: ip}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: banned, has: {jail: row.jail, ip: param.ip}}
+
+  - id: unban
+    title: 解封
+    risk: change
+    root: true
+    timeout: 1m
+    row: banned
+    steps: [[ban, remove, {row: jail}, {row: ip}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: banned, lacks: {jail: row.jail, ip: row.ip}}
+
+  - id: enable
+    title: 启用
+    risk: change
+    root: true
+    timeout: 2m
+    row: jails
+    conditions:
+      - {left: row.managed, op: equals, value: true, hide: true, message: 只能启停由管理脚本创建的 jail}
+      - {left: row.enabled, op: equals, value: false, hide: true, message: 这个 jail 已经启用}
+      - {left: status.running, op: equals, value: true, message: fail2ban 没有运行}
+    steps:
+      - [jail, enable, {row: jail}]
+      - [service, reload]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: jails, has: {jail: row.jail, active: true, enabled: true}}
+
+  - id: disable
+    title: 停用
+    risk: change
+    root: true
+    timeout: 2m
+    row: jails
+    conditions:
+      - {left: row.managed, op: equals, value: true, hide: true, message: 只能启停由管理脚本创建的 jail}
+      - {left: row.enabled, op: equals, value: true, hide: true, message: 这个 jail 已经停用}
+      - {left: status.running, op: equals, value: true, message: fail2ban 没有运行}
+    steps:
+      - [jail, disable, {row: jail}]
+      - [service, reload]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: jails, has: {jail: row.jail, active: false, enabled: false}}

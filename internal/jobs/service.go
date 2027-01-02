@@ -50,8 +50,7 @@ func (e *Error) Error() string { return e.Message }
 // Service plans and runs actions.
 type Service struct {
 	Probe *probe.Service
-	// Catalog reads the tools as they are now.
-	Catalog func() (*tools.Catalog, error)
+	Tools *tools.Catalog
 
 	store store
 	now   func() time.Time
@@ -70,9 +69,9 @@ type Service struct {
 }
 
 // NewService returns a service that keeps its records in the state folder.
-func NewService(p *paths.Paths, pr *probe.Service, catalog func() (*tools.Catalog, error)) *Service {
+func NewService(p *paths.Paths, pr *probe.Service, catalog *tools.Catalog) *Service {
 	return &Service{
-		Probe: pr, Catalog: catalog, store: store{dir: filepath.Join(p.StateDir, "jobs")},
+		Probe: pr, Tools: catalog, store: store{dir: filepath.Join(p.StateDir, "jobs")},
 		now: time.Now, wait: time.Second, retry: 30 * time.Second,
 		plans: make(map[string]*plan), busy: make(map[string]string), locks: make(map[string]func()), active: make(map[string]*Job),
 	}
@@ -86,7 +85,6 @@ type plan struct {
 	machine   string
 	params    map[string]string
 	row       map[string]string
-	revision  tools.Revision
 	guards    map[string]string
 	warnings  []tools.Issue
 	values    map[string]string
@@ -117,7 +115,6 @@ type Plan struct {
 	Changes   []Change       `json:"changes"`
 	Commands  []string       `json:"commands"`
 	Files     []FileHash     `json:"files"`
-	Revision  tools.Revision `json:"revision"`
 	Preview   *previewResult `json:"preview,omitempty"`
 	// NeedsPassword tells that running it takes the sudo password once more.
 	NeedsPassword bool `json:"needs_password"`
@@ -165,13 +162,9 @@ func (s *Service) CreatePlan(ctx context.Context, req Request) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := s.Catalog()
-	if err != nil {
-		return nil, err
-	}
-	t := catalog.Tool(req.Tool)
+	t := s.Tools.Tool(req.Tool)
 	if t == nil {
-		return nil, fmt.Errorf("没有工具 %q，或者它的说明书有错误", req.Tool)
+		return nil, fmt.Errorf("没有工具 %q", req.Tool)
 	}
 	a := t.Action(req.Action)
 	if a == nil {
@@ -193,7 +186,7 @@ func (s *Service) CreatePlan(ctx context.Context, req Request) (*Plan, error) {
 	}
 	p := &plan{
 		work: work{tool: t, action: a}, host: host, machine: machineOf(status), params: params, row: env.Row,
-		revision: tools.ReadRevision(ctx, catalog.Dir), guards: t.Guards(a, env), warnings: t.Check(a, env),
+		guards: t.Guards(a, env), warnings: t.Check(a, env),
 		values: env.Values, privilege: status.Privilege, expires: s.now().Add(planLifetime),
 	}
 	if p.run, p.shown, err = a.Commands(params, env.Row); err != nil {
@@ -225,7 +218,7 @@ func (s *Service) CreatePlan(ctx context.Context, req Request) (*Plan, error) {
 func (p *plan) view() *Plan {
 	v := &Plan{
 		ExpiresAt: p.expires, Host: p.host, Risk: p.action.Risk, Warning: p.action.Warning, Issues: p.warnings,
-		Input: p.input(), Changes: p.changes(), Commands: p.commands(), Files: p.hashes(), Revision: p.revision,
+		Input: p.input(), Changes: p.changes(), Commands: p.commands(), Files: p.hashes(),
 		NeedsPassword: p.action.Root && p.privilege == remote.PrivilegePassword,
 	}
 	if v.Issues == nil {
@@ -349,7 +342,7 @@ func (s *Service) Start(ctx context.Context, planID, confirm, password string) (
 	job := &Job{
 		ID: s.now().Format("20060102-150405-") + id, Host: p.host, Tool: p.tool.ID, ToolTitle: p.tool.Title,
 		Action: p.action.ID, ActionTitle: p.action.Title, Risk: p.action.Risk, State: Preparing,
-		Input: p.input(), Commands: p.commands(), Files: p.hashes(), Revision: p.revision, CreatedAt: s.now(),
+		Input: p.input(), Commands: p.commands(), Files: p.hashes(), CreatedAt: s.now(),
 		TimeoutSeconds: int(p.action.Timeout.Duration(10 * time.Minute).Seconds()),
 		Changes:        []Change{}, Checks: []tools.Result{},
 	}

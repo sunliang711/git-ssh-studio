@@ -203,10 +203,10 @@ func TestProbeKeepsALaterState(t *testing.T) {
 	s := newService(t)
 	box(t, "ask")
 	dir := t.TempDir()
-	s.Tools = func() []Script {
-		return []Script{{ID: "demo", Timeout: 10 * time.Second,
-			Content: "ok_set a before; : >'" + dir + "/begun'; while [ ! -e '" + dir + "/go' ]; do sleep 0.05; done"}}
-	}
+	s.Tools = []Script{{
+		ID: "demo", Timeout: 10 * time.Second,
+		Content: "ok_set a before; : >'" + dir + "/begun'; while [ ! -e '" + dir + "/go' ]; do sleep 0.05; done",
+	}}
 	touch := func(name string) {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)

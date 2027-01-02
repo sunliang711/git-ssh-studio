@@ -1,4 +1,4 @@
-import type { HostStatus, JobState, Revision, ValueType } from '../../types/remote';
+import type { HostStatus, JobState, ValueType } from '../../types/remote';
 
 /** 1536 显示为 1.5 KiB。 */
 export function formatBytes(n: number): string {
@@ -28,9 +28,6 @@ export function formatSeconds(s: number): string {
   if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
   return minutes > 0 ? `${minutes} 分 ${s % 60} 秒` : `${s} 秒`;
 }
-
-export const formatRevision = (r: Revision) =>
-  r.commit ? `${r.commit}${r.dirty ? '（含未提交的修改）' : ''}` : '不在 Git 仓库中';
 
 const PRIVILEGE: Record<NonNullable<HostStatus['privilege']>, string> = {
   root: 'root 登录',

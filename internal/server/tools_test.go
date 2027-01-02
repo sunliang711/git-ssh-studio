@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"ops-studio/internal/jobs"
@@ -56,16 +57,20 @@ actions:
     steps: [[off, {row: name}]]
 `
 
-// writeDemoTool creates a tools folder with one tool, which keeps its state next to the script.
-func writeDemoTool(t *testing.T) string {
+// useDemoTool replaces the tools with one that keeps its state in a file.
+func useDemoTool(t *testing.T, app *App) {
 	t.Helper()
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, "value"), "500M\n", 0o644)
-	writeTestFile(t, filepath.Join(dir, "demo.sh"), fmt.Sprintf("#!/bin/sh\necho \"$*\"\ncase $* in *--dry-run) exit ;; esac\necho \"$2\" >'%s/value'\n", dir), 0o644)
-	writeTestFile(t, filepath.Join(dir, "manifests/demo/tool.yaml"), demoManifest, 0o644)
-	writeTestFile(t, filepath.Join(dir, "manifests/demo/probe.sh"),
-		fmt.Sprintf("ok_set value \"$(cat '%s/value')\"\nok_row rows a true\nok_row rows b false\n", dir), 0o644)
-	return dir
+	value := filepath.Join(t.TempDir(), "value")
+	writeTestFile(t, value, "500M\n", 0o644)
+	catalog, err := tools.Load(fstest.MapFS{
+		"demo.sh":                  {Data: fmt.Appendf(nil, "#!/bin/sh\necho \"$*\"\ncase $* in *--dry-run) exit ;; esac\necho \"$2\" >'%s'\n", value)},
+		"manifests/demo/tool.yaml": {Data: []byte(demoManifest)},
+		"manifests/demo/probe.sh":  {Data: fmt.Appendf(nil, "ok_set value \"$(cat '%s')\"\nok_row rows a true\nok_row rows b false\n", value)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.useTools(catalog)
 }
 
 // localSSH makes every SSH host reach this computer.
@@ -79,13 +84,13 @@ func localSSH(t *testing.T) {
 }
 
 // callToolEndpoints goes through the endpoints for tools in the order a page would.
-func callToolEndpoints(t *testing.T, c *contract) {
-	dir := writeDemoTool(t)
+func callToolEndpoints(t *testing.T, app *App, c *contract) {
+	useDemoTool(t, app)
 	before := os.Getenv("PATH")
 	localSSH(t)
-	c.call("PUT", "/api/settings", fmt.Sprintf(`{"tools_dir": %q, "hidden_hosts": ["other"]}`, dir), new(remoteSettings))
+	c.call("PUT", "/api/settings", `{"hidden_hosts": ["other"]}`, new(remoteSettings))
 	c.call("GET", "/api/settings", "", new(remoteSettings))
-	c.call("GET", "/api/tools", "", new(toolList))
+	c.call("GET", "/api/tools", "", new(tools.Catalog))
 	c.call("POST", "/api/hosts/box/probe", `{}`, new(hostStatus))
 	var plan jobs.Plan
 	c.call("POST", "/api/plans", `{"host": "box", "tool": "demo", "action": "set", "params": {"value": "2G"}}`, &plan)
@@ -150,19 +155,13 @@ func TestHostOffers(t *testing.T) {
 
 func TestToolErrorsCarryACode(t *testing.T) {
 	app := newTestApp(t)
-	dir := writeDemoTool(t)
+	useDemoTool(t, app)
 	localSSH(t)
 	h := signedIn(app)
 	send := func(method, path, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(method, "http://127.0.0.1:17890"+path, strings.NewReader(body)))
 		return rec
-	}
-	if rec := send("GET", "/api/tools", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "没有找到 init 仓库") {
-		t.Errorf("got %d %s", rec.Code, rec.Body)
-	}
-	if rec := send("PUT", "/api/settings", fmt.Sprintf(`{"tools_dir": %q}`, dir)); rec.Code != 200 {
-		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
 	for body, want := range map[string]string{
 		`{"host": "box", "tool": "demo", "action": "reset"}`:            `"code":"password_required"`,
@@ -191,31 +190,19 @@ func TestSettingsKeepWhatIsNotNamed(t *testing.T) {
 	if err := localsettings.Update(app.Paths, func(s *localsettings.Settings) { s.GitWorkDir = "~/git" }); err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{`{"tools_dir": "~/tools/"}`, `{"hidden_hosts": ["web", "db", "web"]}`} {
+	for _, body := range []string{`{"hidden_hosts": ["web", "db", "web"]}`, `{}`} {
 		if got := put(body); got != 200 {
 			t.Errorf("%s: %d", body, got)
 		}
 	}
-	for _, body := range []string{`{"tools_dir": "tools"}`, `{"hidden_hosts": ["-oX"]}`, `{"tools_dir": "/a\nb"}`} {
-		if got := put(body); got != 400 {
-			t.Errorf("%s: %d", body, got)
-		}
-	}
-	// A folder that was written by hand and makes no sense must not keep the pages from opening.
-	if err := localsettings.Update(app.Paths, func(s *localsettings.Settings) { s.ToolsDir = "tools" }); err != nil {
-		t.Fatal(err)
-	}
-	if c, err := app.catalog(); err != nil || len(c.Errors) != 1 || c.Tools == nil {
-		t.Errorf("got %+v %v", c, err)
-	}
-	if got := put(`{"tools_dir": "~/tools"}`); got != 200 {
-		t.Errorf("the folder cannot be put right: %d", got)
+	if got := put(`{"hidden_hosts": ["-oX"]}`); got != 400 {
+		t.Errorf("got %d", got)
 	}
 	if err := app.followHiddenHosts([]string{"web"}, "server"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := localsettings.Load(app.Paths)
-	if err != nil || s.GitWorkDir != "~/git" || s.ToolsDir != "~/tools" || !slices.Equal(s.HiddenHosts, []string{"db", "server"}) {
+	if err != nil || s.GitWorkDir != "~/git" || !slices.Equal(s.HiddenHosts, []string{"db", "server"}) {
 		t.Errorf("got %+v %v", s, err)
 	}
 }

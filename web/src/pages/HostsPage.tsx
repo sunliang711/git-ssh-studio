@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ChevronRight, EyeOff, RefreshCw, Settings } from 'lucide-react';
+import { ChevronRight, EyeOff, RefreshCw } from 'lucide-react';
 import { EmptyHint, inputClass, SmallButton } from '../components/controls';
 import { formatTime } from '../components/formatTime';
 import { HeaderActions } from '../components/HeaderActions';
@@ -28,14 +28,6 @@ export const HostsPage: React.FC<HostsPageProps> = ({ remote, selected, onSelect
   const host = hosts.find((h) => h.alias === selected);
   return (
     <>
-      {catalog.errors.length > 0 && (
-        <Notice tone="warn">
-          {catalog.tools.length === 0 ? '没有可用的工具' : '有工具没能加载'}: {catalog.errors[0].message}
-          <button type="button" onClick={onOpenSettings} className="ml-2 underline">
-            查看设置
-          </button>
-        </Notice>
-      )}
       {selected && !host && <Notice tone="warn">没有找到主机 {selected}，它可能已经改名、删除，或只用于 Git。</Notice>}
       {host ? (
         <HostDetail
@@ -174,14 +166,6 @@ const Comparison: React.FC<{
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
-        {catalog.tools.length === 0 && (
-          <div className="mt-3">
-            <SmallButton onClick={onOpenSettings}>
-              <Settings className="h-3.5 w-3.5" />
-              设置工具目录
-            </SmallButton>
           </div>
         )}
       </Card>

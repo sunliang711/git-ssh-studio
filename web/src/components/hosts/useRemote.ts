@@ -19,7 +19,7 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
 
   // 由 App 在打开页面和全局刷新时调用。
   const reload = useCallback(async () => {
-    // 各自更新：例如工具目录有问题时，仍然能打开设置去改。
+    // 各自更新，一项失败时其他页面仍然可用。
     const results = await Promise.allSettled([
       remoteApi.listHosts().then((r) => setHosts(r.hosts)),
       remoteApi.listTools().then(setCatalog),
@@ -85,7 +85,7 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
   }, [activeCount, reloadHosts, reloadJobs]);
 
   const saveSettings = useCallback(
-    async (change: { tools_dir?: string; hidden_hosts?: string[] }) => {
+    async (change: { hidden_hosts: string[] }) => {
       try {
         await remoteApi.saveSettings(change);
         await reload();
@@ -130,7 +130,6 @@ export function useRemote(onNotify: (tone: 'ok' | 'error', text: string) => void
     reload,
     reloadHosts,
     reloadJobs,
-    saveSettings,
     setHidden,
   };
 }

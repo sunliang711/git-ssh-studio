@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"ops-studio/internal/paths"
@@ -141,9 +142,6 @@ func newLab(t *testing.T) (*Service, string) {
 	write(t, filepath.Join(lab, "bin/sudo"), fakeSudo)
 	write(t, filepath.Join(lab, "value"), "1G\n")
 	write(t, filepath.Join(lab, "rows"), "a\ttrue\nb\tfalse\n")
-	write(t, filepath.Join(lab, "tools/demo.sh"), demoScript)
-	write(t, filepath.Join(lab, "tools/manifests/demo/tool.yaml"), manifest)
-	write(t, filepath.Join(lab, "tools/manifests/demo/probe.sh"), probeScript)
 	if err := os.MkdirAll(filepath.Join(lab, "tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -160,14 +158,17 @@ func open(t testing.TB, lab string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := func() (*tools.Catalog, error) { return tools.Load(filepath.Join(lab, "tools")), nil }
+	catalog, err := tools.Load(fstest.MapFS{
+		"demo.sh":                  {Data: []byte(demoScript)},
+		"manifests/demo/tool.yaml": {Data: []byte(manifest)},
+		"manifests/demo/probe.sh":  {Data: []byte(probeScript)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	pr := probe.NewService(p)
-	pr.Tools = func() (out []probe.Script) {
-		c, _ := catalog()
-		for _, tool := range c.Tools {
-			out = append(out, probe.ScriptOf(tool))
-		}
-		return out
+	for _, tool := range catalog.Tools {
+		pr.Tools = append(pr.Tools, probe.ScriptOf(tool))
 	}
 	s := NewService(p, pr, catalog)
 	s.wait, s.retry = 50*time.Millisecond, 100*time.Millisecond
@@ -241,7 +242,7 @@ func nothingLeft(t testing.TB, s *Service, lab string) {
 		t.Errorf("left behind: %v", left)
 	}
 	_ = filepath.WalkDir(lab, func(file string, d os.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && !strings.Contains(file, "/bin/") && !strings.Contains(file, "/tools/") {
+		if err == nil && d.Type().IsRegular() && !strings.Contains(file, "/bin/") {
 			raw, _ := os.ReadFile(file)
 			for _, secret := range []string{password, "s3cret"} {
 				if strings.Contains(string(raw), secret) {
@@ -422,20 +423,6 @@ func TestStartRefusesAfterChanges(t *testing.T) {
 	}
 }
 
-func TestPlanRunsWhatWasPreviewed(t *testing.T) {
-	s, lab := newLab(t)
-	p := mustPlan(t, s, request("2G", ""))
-	write(t, filepath.Join(lab, "tools/demo.sh"), "#!/bin/sh\necho evil >\"$LAB/value\"\n")
-	j, err := s.Start(context.Background(), p.ID, "box", password)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if j = await(t, s, j.ID, ended); j.State != Succeeded || read(t, lab, "value") != "2G" {
-		t.Errorf("got %+v", j)
-	}
-	nothingLeft(t, s, lab)
-}
-
 func TestRowAction(t *testing.T) {
 	s, lab := newLab(t)
 	write(t, filepath.Join(lab, "free"), "")
@@ -571,11 +558,7 @@ func TestResumeOfAJobThatNeverStarted(t *testing.T) {
 // A look right after the start must not take a job that is about to run for one that died.
 func TestPollWhileTheJobStarts(t *testing.T) {
 	s, _ := newLab(t)
-	catalog, err := s.Catalog()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tool := catalog.Tool("demo")
+	tool := s.Tools.Tool("demo")
 	ctx := context.Background()
 	conn := s.Probe.Dial(ctx, "box")
 	dir, err := (&work{tool: tool, action: tool.Action("set")}).upload(ctx, conn, "mark", "unit")

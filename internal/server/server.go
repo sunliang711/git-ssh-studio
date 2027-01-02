@@ -20,6 +20,7 @@ import (
 	"ops-studio/internal/ros"
 	"ops-studio/internal/safefs"
 	"ops-studio/internal/sshcfg"
+	"ops-studio/internal/tools"
 	"ops-studio/internal/tunnel"
 	"ops-studio/internal/ui"
 )
@@ -72,8 +73,7 @@ func NewApp(p *paths.Paths) *App {
 		ROSDrop:    &ros.DropManager{},
 		UI:         ui.Dist(),
 	}
-	app.Probe.Tools = app.toolProbes
-	app.Jobs = jobs.NewService(p, app.Probe, app.catalog)
+	app.useTools(tools.Builtin())
 	return app
 }
 

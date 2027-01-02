@@ -21,8 +21,6 @@ type Settings struct {
 	GitWorkDir string `json:"git_work_dir,omitempty"`
 	// GitTargets maps the machines of the Git profiles to the computers they stand for, as seen from here.
 	GitTargets map[string]GitTarget `json:"git_targets,omitempty"`
-	// ToolsDir holds the tools for remote computers. Empty means the one of the init repository.
-	ToolsDir string `json:"tools_dir,omitempty"`
 	// HiddenHosts are SSH hosts that are not shown as computers.
 	HiddenHosts []string `json:"hidden_hosts,omitempty"`
 }

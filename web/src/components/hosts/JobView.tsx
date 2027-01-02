@@ -4,7 +4,7 @@ import { remoteApi } from '../../api/client';
 import type { Job } from '../../types/remote';
 import { formatTime } from '../formatTime';
 import { StatusBadge } from '../StatusBadge';
-import { formatRevision, formatSeconds, formatValue, isActive, JOB_STATE } from './format';
+import { formatSeconds, formatValue, isActive, JOB_STATE } from './format';
 import { ChangeTable, CodeBlock, Notice, SubTitle } from './parts';
 
 const POLL_MS = 1000;
@@ -163,16 +163,15 @@ export const JobView: React.FC<{ id: string; onFinished?: () => void }> = ({ id,
             </dl>
           )}
           <CodeBlock>{job.commands.join('\n')}</CodeBlock>
-          <ScriptVersion files={job.files} revision={job.revision} />
+          <ScriptVersion files={job.files} />
         </div>
       </details>
     </div>
   );
 };
 
-export const ScriptVersion: React.FC<Pick<Job, 'files' | 'revision'>> = ({ files, revision }) => (
+export const ScriptVersion: React.FC<Pick<Job, 'files'>> = ({ files }) => (
   <div className="space-y-1 text-[12px] text-[var(--gs-text-3)]">
-    <div>工具目录版本: {formatRevision(revision)}</div>
     {files.map((f) => (
       <div key={f.name} className="font-mono break-all">
         {f.name} {f.sha256}

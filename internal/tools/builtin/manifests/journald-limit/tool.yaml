@@ -1,0 +1,71 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+schema: 1
+id: journald-limit
+title: 日志限额
+category: 系统调优
+files: [journald-limit.sh]
+entry: journald-limit.sh
+requires:
+  commands: [bash, systemctl, journalctl]
+
+probe:
+  script: probe.sh
+  root: optional
+  timeout: 20s
+
+status:
+  fields:
+    - {key: disk_bytes, label: 日志占用, type: bytes, compare: true, root: true}
+    - {key: max_use, label: 总上限, type: size, compare: true, guard: true}
+    - {key: max_file_size, label: 单文件上限, type: size, guard: true}
+    - {key: keep_free, label: 保留空间, type: size, guard: true}
+    - {key: retention, label: 保留时间, type: duration, guard: true}
+    - {key: runtime_max_use, label: 内存日志上限, type: size, guard: true}
+    - {key: managed, label: 由脚本管理, type: bool, guard: true}
+    - {key: systemd, label: 运行 systemd, type: bool}
+  rules:
+    - {level: warn, key: max_use, op: missing, message: 没有明确设置日志上限}
+
+actions:
+  - id: apply
+    title: 设置限额
+    risk: danger
+    warning: 超出限额的旧日志会立即删除，不能恢复
+    root: true
+    timeout: 5m
+    conditions:
+      - {left: status.systemd, op: equals, value: true, message: 这台机器没有运行 systemd}
+      - {left: host.container, op: equals, value: false, level: warn, message: 容器中的日志可能由宿主机管理}
+    params:
+      - {name: max_use, label: 总上限, type: size, current: max_use, default: 500M, required: true, min: 16M}
+      - {name: max_file_size, label: 单文件上限, type: size, current: max_file_size, none: none, min: 1M, help: 不能大于总上限}
+      - {name: keep_free, label: 保留空间, type: size, current: keep_free, none: none, help: 始终给其他程序留出的磁盘空间}
+      - {name: retention, label: 保留时间, type: duration, current: retention, none: none, help: 例如 14d 或 1month}
+      - {name: runtime_max_use, label: 内存日志上限, type: size, current: runtime_max_use, none: none}
+    steps:
+      - - apply
+        - {param: max_use, flag: --max-use}
+        - {param: max_file_size, flag: --max-file-size}
+        - {param: keep_free, flag: --keep-free}
+        - {param: retention, flag: --max-retention}
+        - {param: runtime_max_use, flag: --runtime-max-use}
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: max_use, equals_param: max_use}
+      - {key: max_file_size, equals_param: max_file_size}
+      - {key: keep_free, equals_param: keep_free}
+      - {key: retention, equals_param: retention}
+      - {key: runtime_max_use, equals_param: runtime_max_use}
+
+  - id: reset
+    title: 恢复系统默认
+    risk: change
+    root: true
+    timeout: 1m
+    conditions:
+      - {left: status.systemd, op: equals, value: true, message: 这台机器没有运行 systemd}
+      - {left: status.managed, op: equals, value: true, message: 没有由脚本写入的限额，不需要恢复}
+    steps: [[reset]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {key: managed, op: equals, value: false}
