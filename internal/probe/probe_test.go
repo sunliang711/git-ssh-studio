@@ -187,6 +187,60 @@ func TestProbesAreIndependent(t *testing.T) {
 	}
 }
 
+func TestReportingLeavesVariablesAlone(t *testing.T) {
+	box(t, "ask")
+	rep, err := runProbes(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), []Script{{
+		ID: "x", Timeout: 5 * time.Second,
+		Content: "line=a; row=b; value=c\nok_set k v\nok_row t 1 2\nok_set kept \"$line$row$value\"",
+	}}, "")
+	if err != nil || rep.Results["x"].Values["kept"] != "abc" {
+		t.Errorf("got %+v %v", rep, err)
+	}
+}
+
+// A job can end while the computer is being read. What was read before must not replace the state it left.
+func TestProbeKeepsALaterState(t *testing.T) {
+	s := newService(t)
+	box(t, "ask")
+	dir := t.TempDir()
+	s.Tools = func() []Script {
+		return []Script{{ID: "demo", Timeout: 10 * time.Second,
+			Content: "ok_set a before; : >'" + dir + "/begun'; while [ ! -e '" + dir + "/go' ]; do sleep 0.05; done"}}
+	}
+	touch := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe := func() string {
+		st, err := s.Probe(context.Background(), "box", "")
+		if err != nil || st.Tools["demo"] == nil {
+			t.Errorf("got %+v %v", st, err)
+			return ""
+		}
+		return st.Tools["demo"].Values["a"]
+	}
+	touch("go")
+	probe()
+	_ = os.Remove(filepath.Join(dir, "go"))
+	_ = os.Remove(filepath.Join(dir, "begun"))
+	got := make(chan string)
+	go func() { got <- probe() }()
+	for _, err := os.Stat(filepath.Join(dir, "begun")); err != nil; _, err = os.Stat(filepath.Join(dir, "begun")) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := s.UpdateTool("box", "demo", &Result{Values: map[string]string{"a": "after"}}); err != nil {
+		t.Fatal(err)
+	}
+	touch("go")
+	if a := <-got; a != "after" {
+		t.Errorf("got %q", a)
+	}
+	if a := probe(); a != "before" {
+		t.Errorf("a new look counts again: %q", a)
+	}
+}
+
 func TestProbeTimeout(t *testing.T) {
 	if _, err := exec.LookPath("timeout"); err != nil {
 		t.Skip("needs the timeout command, which every Linux has")

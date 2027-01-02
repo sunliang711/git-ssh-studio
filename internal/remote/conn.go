@@ -165,6 +165,10 @@ func (c *Conn) Upload(ctx context.Context, files []File) (dir string, err error)
 	if errors.As(err, &failure) {
 		return "", err
 	}
+	// A command that ran and failed is explained below.
+	if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
+		return "", err
+	}
 	for line := range strings.Lines(out) {
 		if dir, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), mark+" "); ok && strings.HasPrefix(dir, "/") {
 			return dir, nil

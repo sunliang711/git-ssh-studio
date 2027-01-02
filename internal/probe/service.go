@@ -71,11 +71,13 @@ type Service struct {
 	slots chan struct{}
 	// saving serialises changes to the files, which a rename touches as well.
 	saving sync.Mutex
+	// reread holds when the state of a tool was last read after an action, by alias and tool.
+	reread map[[2]string]time.Time
 }
 
 // NewService returns a service that probes a few computers at a time.
 func NewService(p *paths.Paths) *Service {
-	return &Service{Paths: p, slots: make(chan struct{}, maxConcurrent)}
+	return &Service{Paths: p, slots: make(chan struct{}, maxConcurrent), reread: make(map[[2]string]time.Time)}
 }
 
 // Probe connects to a host and reads its state. The sudo password is optional and is not kept. A host that
@@ -91,13 +93,19 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	// Once connected, finish and save the result even if the page is closed.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runTimeout)
-	defer cancel()
 	probes := []Script{Common}
 	if s.Tools != nil {
 		probes = append(probes, s.Tools()...)
 	}
+	// The probes run one after the other, and a slow one must not cost the results of the others.
+	limit := overhead
+	for _, p := range probes {
+		limit += p.Timeout
+	}
+	// Once connected, finish and save the result even if the page is closed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancel()
+	began := time.Now()
 	rep, err := runProbes(ctx, s.Dial(ctx, alias), probes, sudoPassword)
 
 	s.saving.Lock()
@@ -122,6 +130,16 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 		status.Host = hostFacts(common.Values)
 		delete(rep.Results, commonID)
 		status.Tools = rep.Results
+		// A job that ended in the meantime has left a later state than the one read here.
+		old, err := s.load(alias)
+		if err != nil {
+			return nil, err
+		}
+		for id, r := range old.Tools {
+			if status.Tools[id] != nil && s.reread[[2]string{alias, id}].After(began) {
+				status.Tools[id] = r
+			}
+		}
 	}
 	if err := s.save(status); err != nil {
 		return nil, err
@@ -170,6 +188,7 @@ func (s *Service) UpdateTool(alias, tool string, result *Result) error {
 		status.Tools = make(map[string]*Result)
 	}
 	status.Tools[tool] = result
+	s.reread[[2]string{alias, tool}] = time.Now()
 	return s.save(status)
 }
 

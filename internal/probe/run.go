@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	runTimeout = 60 * time.Second
-	maxRows    = 500
+	// overhead is the time for connecting, uploading and sudo.
+	overhead = 30 * time.Second
+	maxRows  = 500
 	// defaultTimeout applies to probes without a time limit of their own.
 	defaultTimeout = 10 * time.Second
 
@@ -109,7 +110,8 @@ func Files(mark string, probes []Script) []remote.File {
 func Commands(probes []Script) string {
 	var sb strings.Builder
 	for _, p := range probes {
-		fmt.Fprintf(&sb, "run_probe %s %d", p.ID, int(p.Timeout.Seconds()))
+		// A limit of 0 would mean none.
+		fmt.Fprintf(&sb, "run_probe %s %d", p.ID, max(1, int(p.Timeout.Seconds())))
 		for _, c := range p.Commands {
 			sb.WriteString(" " + remote.Quote(c))
 		}
