@@ -75,74 +75,79 @@ func (a *App) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// Doctor & backups
-	mux.HandleFunc("GET /api/doctor", a.handleDoctor)
-	mux.HandleFunc("GET /api/backups", a.handleListBackups)
-	mux.HandleFunc("POST /api/backups/{id}/restore", a.handleRestoreBackup)
-
-	// Git
-	mux.HandleFunc("GET /api/git", a.handleGitOverview)
-	mux.HandleFunc("POST /api/git/simulate", a.handleGitSimulate)
-
-	// Git profiles shared between machines
-	mux.HandleFunc("GET /api/git/profiles", a.handleGitProfileState)
-	mux.HandleFunc("POST /api/git/profiles/work-dir", gitProfileHandler(a.GitProfile.SetWorkDir))
-	mux.HandleFunc("POST /api/git/profiles/layer", gitProfileHandler(a.GitProfile.SaveLayer))
-	mux.HandleFunc("POST /api/git/profiles/file", gitProfileHandler(a.GitProfile.SaveFile))
-	mux.HandleFunc("POST /api/git/profiles/settings", gitProfileHandler(a.GitProfile.SaveSettings))
-	mux.HandleFunc("POST /api/git/profiles/machines", gitProfileHandler(a.GitProfile.CreateMachine))
-	mux.HandleFunc("POST /api/git/profiles/machines/rename", gitProfileHandler(a.GitProfile.RenameMachine))
-	mux.HandleFunc("DELETE /api/git/profiles/machines/{name}", a.handleGitProfileDeleteMachine)
-	mux.HandleFunc("GET /api/git/profiles/import", a.handleGitProfileImportPreview)
-	mux.HandleFunc("POST /api/git/profiles/import", gitProfileHandler(a.GitProfile.Import))
-	mux.HandleFunc("GET /api/git/profiles/export", a.handleGitProfileExport)
-	mux.HandleFunc("POST /api/git/profiles/target", gitProfileHandler(a.GitProfile.SetTarget))
-	mux.HandleFunc("POST /api/git/profiles/apply", a.handleGitProfileApply)
-
-	// SSH
-	mux.HandleFunc("GET /api/ssh", a.handleSSHOverview)
-	mux.HandleFunc("GET /api/ssh/resolve/{alias}", a.handleSSHResolve)
-	mux.HandleFunc("POST /api/ssh/probe/{alias}", a.handleSSHProbe)
-	mux.HandleFunc("POST /api/ssh/hosts", a.handleSSHUpsertHost)
-	mux.HandleFunc("DELETE /api/ssh/hosts", a.handleSSHDeleteHost)
-	mux.HandleFunc("POST /api/ssh/hosts/move", a.handleSSHMoveHost)
-	mux.HandleFunc("POST /api/ssh/enable-orbstack", a.handleSSHEnableOrbStack)
-	mux.HandleFunc("POST /api/ssh/migrate-legacy-local", a.handleSSHMigrateLegacyLocal)
-	mux.HandleFunc("POST /api/ssh/known-hosts/scan", a.handleSSHScanKnownHosts)
-	mux.HandleFunc("POST /api/ssh/known-hosts/clean", a.handleSSHCleanKnownHost)
-
-	// Tunnels (sshTunnel)
-	mux.HandleFunc("GET /api/tunnels", a.handleTunnelList)
-	mux.HandleFunc("POST /api/tunnels", a.handleTunnelStart)
-	mux.HandleFunc("DELETE /api/tunnels/{name}", a.handleTunnelDelete)
-	mux.HandleFunc("POST /api/tunnels/{name}/reconnect", a.handleTunnelReconnect)
-	mux.HandleFunc("POST /api/tunnels/{name}/stop", a.handleTunnelStop)
-	mux.HandleFunc("GET /api/tunnels/{name}/log", a.handleTunnelLog)
-
-	// RouterOS (portMapping & ros-setup)
-	mux.HandleFunc("POST /api/ros/port-mapping", a.handleROSPortMapping)
-	mux.HandleFunc("POST /api/ros/setup", a.handleROSSetup)
-	mux.HandleFunc("POST /api/ros/setup/snippet", a.handleROSSetupSnippet)
-	mux.HandleFunc("POST /api/ros/setup/drop", a.handleROSStartDrop)
-	mux.HandleFunc("GET /api/ros/setup/drop", a.handleROSGetDrop)
-	mux.HandleFunc("DELETE /api/ros/setup/drop", a.handleROSRevokeDrop)
-	mux.HandleFunc("POST /api/ros/setup/push", a.handleROSSSHPush)
-	mux.HandleFunc("GET /api/ros/profiles", a.handleROSListProfiles)
-	mux.HandleFunc("POST /api/ros/profiles", a.handleROSSaveProfile)
-	mux.HandleFunc("POST /api/ros/profiles/work-dir", a.handleROSSetProfileWorkDir)
-	mux.HandleFunc("POST /api/ros/profiles/unlock", a.handleROSUnlockProfile)
-	mux.HandleFunc("POST /api/ros/profiles/rename", a.handleROSRenameProfile)
-	mux.HandleFunc("DELETE /api/ros/profiles/{name}", a.handleROSDeleteProfile)
-
-	// Local directory browser (for ros-setup profile work_dir)
-	mux.HandleFunc("GET /api/fs/dirs", a.handleFSBrowseDirs)
-	mux.HandleFunc("POST /api/fs/mkdir", a.handleFSMkdir)
-	mux.HandleFunc("POST /api/fs/pick-dir", a.handleFSPickDir)
+	a.apiRoutes(mux.HandleFunc)
 
 	// Embedded React SPA
 	mux.Handle("/", a.spaHandler())
 
 	return securityMiddleware(mux, a.ListenHost)
+}
+
+// apiRoutes registers every API endpoint. It is the only list of them, so that tests can go through all.
+func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWriter, *http.Request))) {
+	// Doctor & backups
+	handle("GET /api/doctor", a.handleDoctor)
+	handle("GET /api/backups", a.handleListBackups)
+	handle("POST /api/backups/{id}/restore", a.handleRestoreBackup)
+
+	// Git
+	handle("GET /api/git", a.handleGitOverview)
+	handle("POST /api/git/simulate", a.handleGitSimulate)
+
+	// Git profiles shared between machines
+	handle("GET /api/git/profiles", a.handleGitProfileState)
+	handle("POST /api/git/profiles/work-dir", gitProfileHandler(a.GitProfile.SetWorkDir))
+	handle("POST /api/git/profiles/layer", gitProfileHandler(a.GitProfile.SaveLayer))
+	handle("POST /api/git/profiles/file", gitProfileHandler(a.GitProfile.SaveFile))
+	handle("POST /api/git/profiles/settings", gitProfileHandler(a.GitProfile.SaveSettings))
+	handle("POST /api/git/profiles/machines", gitProfileHandler(a.GitProfile.CreateMachine))
+	handle("POST /api/git/profiles/machines/rename", gitProfileHandler(a.GitProfile.RenameMachine))
+	handle("DELETE /api/git/profiles/machines/{name}", a.handleGitProfileDeleteMachine)
+	handle("GET /api/git/profiles/import", a.handleGitProfileImportPreview)
+	handle("POST /api/git/profiles/import", gitProfileHandler(a.GitProfile.Import))
+	handle("GET /api/git/profiles/export", a.handleGitProfileExport)
+	handle("POST /api/git/profiles/target", gitProfileHandler(a.GitProfile.SetTarget))
+	handle("POST /api/git/profiles/apply", a.handleGitProfileApply)
+
+	// SSH
+	handle("GET /api/ssh", a.handleSSHOverview)
+	handle("GET /api/ssh/resolve/{alias}", a.handleSSHResolve)
+	handle("POST /api/ssh/probe/{alias}", a.handleSSHProbe)
+	handle("POST /api/ssh/hosts", a.handleSSHUpsertHost)
+	handle("DELETE /api/ssh/hosts", a.handleSSHDeleteHost)
+	handle("POST /api/ssh/hosts/move", a.handleSSHMoveHost)
+	handle("POST /api/ssh/enable-orbstack", a.handleSSHEnableOrbStack)
+	handle("POST /api/ssh/migrate-legacy-local", a.handleSSHMigrateLegacyLocal)
+	handle("POST /api/ssh/known-hosts/scan", a.handleSSHScanKnownHosts)
+	handle("POST /api/ssh/known-hosts/clean", a.handleSSHCleanKnownHost)
+
+	// Tunnels (sshTunnel)
+	handle("GET /api/tunnels", a.handleTunnelList)
+	handle("POST /api/tunnels", a.handleTunnelStart)
+	handle("DELETE /api/tunnels/{name}", a.handleTunnelDelete)
+	handle("POST /api/tunnels/{name}/reconnect", a.handleTunnelReconnect)
+	handle("POST /api/tunnels/{name}/stop", a.handleTunnelStop)
+	handle("GET /api/tunnels/{name}/log", a.handleTunnelLog)
+
+	// RouterOS (portMapping & ros-setup)
+	handle("POST /api/ros/port-mapping", a.handleROSPortMapping)
+	handle("POST /api/ros/setup", a.handleROSSetup)
+	handle("POST /api/ros/setup/snippet", a.handleROSSetupSnippet)
+	handle("POST /api/ros/setup/drop", a.handleROSStartDrop)
+	handle("GET /api/ros/setup/drop", a.handleROSGetDrop)
+	handle("DELETE /api/ros/setup/drop", a.handleROSRevokeDrop)
+	handle("POST /api/ros/setup/push", a.handleROSSSHPush)
+	handle("GET /api/ros/profiles", a.handleROSListProfiles)
+	handle("POST /api/ros/profiles", a.handleROSSaveProfile)
+	handle("POST /api/ros/profiles/work-dir", a.handleROSSetProfileWorkDir)
+	handle("POST /api/ros/profiles/unlock", a.handleROSUnlockProfile)
+	handle("POST /api/ros/profiles/rename", a.handleROSRenameProfile)
+	handle("DELETE /api/ros/profiles/{name}", a.handleROSDeleteProfile)
+
+	// Local directory browser (for ros-setup profile work_dir)
+	handle("GET /api/fs/dirs", a.handleFSBrowseDirs)
+	handle("POST /api/fs/mkdir", a.handleFSMkdir)
+	handle("POST /api/fs/pick-dir", a.handleFSPickDir)
 }
 
 func securityMiddleware(next http.Handler, listenHost string) http.Handler {
