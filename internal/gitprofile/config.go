@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 // setting groups every value of one key; most keys have a single value.

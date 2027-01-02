@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"git-ssh-studio/internal/localsettings"
-	"git-ssh-studio/internal/sshcfg"
+	"ops-studio/internal/localsettings"
+	"ops-studio/internal/sshcfg"
 )
 
 // Target statuses: how the stored profile compares with what the computer has.

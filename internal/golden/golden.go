@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/safefs"
 )
 
 var update = flag.Bool("update", false, "rewrite the files under testdata")

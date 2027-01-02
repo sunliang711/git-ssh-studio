@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 func setupTestSSHEnv(t *testing.T) (*paths.Paths, *Reader, *Editor) {

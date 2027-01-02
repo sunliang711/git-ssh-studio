@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"git-ssh-studio/internal/doctor"
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/gitprofile"
-	"git-ssh-studio/internal/golden"
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/ros"
-	"git-ssh-studio/internal/safefs"
-	"git-ssh-studio/internal/sshcfg"
-	"git-ssh-studio/internal/tunnel"
+	"ops-studio/internal/doctor"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/gitprofile"
+	"ops-studio/internal/golden"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/ros"
+	"ops-studio/internal/safefs"
+	"ops-studio/internal/sshcfg"
+	"ops-studio/internal/tunnel"
 )
 
 // fakeSSH stands in for ssh and scp: it describes a host nobody listens on, and accepts every command.

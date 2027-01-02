@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 func TestTunnelMetadataCompatibilityAndDryRun(t *testing.T) {

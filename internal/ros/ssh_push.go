@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/sshcfg"
+	"ops-studio/internal/sshcfg"
 )
 
 // SSHPushRequest pushes a standalone RouterOS snippet to an existing router via SSH config alias.

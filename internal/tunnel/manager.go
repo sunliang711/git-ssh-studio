@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 const (

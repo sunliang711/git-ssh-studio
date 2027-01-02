@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 func encryptLegacyRawSetupForTest(name, password string, cfg SetupConfig) (string, int, string, string, error) {

@@ -1,3 +1,3 @@
-module git-ssh-studio
+module ops-studio
 
 go 1.26

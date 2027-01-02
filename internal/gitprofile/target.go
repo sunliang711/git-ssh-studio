@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 const targetTimeout = 60 * time.Second

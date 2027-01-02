@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/safefs"
 )
 
 // ApplyRequest previews or installs the profile of a machine on the computer that SetTarget chose.

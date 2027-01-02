@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 const ignoreRef = fileRefPrefix + "gitignore_global"

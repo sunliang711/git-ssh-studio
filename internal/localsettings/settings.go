@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 // Settings is the content of settings.json. Every feature shares this one struct, because saving

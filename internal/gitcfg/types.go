@@ -1,7 +1,7 @@
 // Package gitcfg inspects and edits local Git configuration, includeIf profiles, SSH signing, and allowed_signers.
 package gitcfg
 
-import "git-ssh-studio/internal/safefs"
+import "ops-studio/internal/safefs"
 
 // Overview captures the full read-only snapshot of Git configuration on the machine.
 type Overview struct {

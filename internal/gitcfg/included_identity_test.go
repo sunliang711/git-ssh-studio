@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 func TestOverviewReadsIdentityAndSigningFromIncludedFile(t *testing.T) {

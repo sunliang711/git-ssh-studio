@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/safefs"
 )
 
 // LayerSettings holds the edits of one layer. Signing is a whole mode, applied after the single settings.

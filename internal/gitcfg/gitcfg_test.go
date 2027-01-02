@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 func setupTestGitEnv(t *testing.T) (*paths.Paths, *Reader) {

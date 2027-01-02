@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 // Reader inspects Git configuration files and runtime state without mutating disk.

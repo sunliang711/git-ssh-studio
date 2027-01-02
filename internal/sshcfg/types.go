@@ -2,8 +2,8 @@
 package sshcfg
 
 import (
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 // Overview captures all SSH config layers, hosts, keys, and unlinked files.

@@ -12,15 +12,15 @@ import (
 	"path"
 	"strings"
 
-	"git-ssh-studio/internal/doctor"
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/gitprofile"
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/ros"
-	"git-ssh-studio/internal/safefs"
-	"git-ssh-studio/internal/sshcfg"
-	"git-ssh-studio/internal/tunnel"
-	"git-ssh-studio/internal/ui"
+	"ops-studio/internal/doctor"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/gitprofile"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/ros"
+	"ops-studio/internal/safefs"
+	"ops-studio/internal/sshcfg"
+	"ops-studio/internal/tunnel"
+	"ops-studio/internal/ui"
 )
 
 // App wires together all backend services for HTTP handling.

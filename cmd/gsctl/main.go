@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/server"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/server"
 )
 
 var version = "v0.1.0"

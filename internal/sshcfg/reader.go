@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 // Reader inspects layered SSH config files, Host entries, orphan files, and effective resolution.

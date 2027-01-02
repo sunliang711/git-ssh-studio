@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/localsettings"
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/localsettings"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 func newService(t *testing.T) *Service {

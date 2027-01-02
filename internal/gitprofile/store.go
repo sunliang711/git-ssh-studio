@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/localsettings"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/localsettings"
+	"ops-studio/internal/safefs"
 )
 
 const (

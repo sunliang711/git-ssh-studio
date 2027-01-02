@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"git-ssh-studio/internal/gitprofile"
+	"ops-studio/internal/gitprofile"
 )
 
 func writeGitProfileResult(w http.ResponseWriter, res any, err error) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/golden"
+	"ops-studio/internal/golden"
 )
 
 // signingHome adds a shared signing setup and an identity per repository owner to sampleHome.

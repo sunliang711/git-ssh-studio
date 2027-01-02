@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/localsettings"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/localsettings"
 )
 
 // targetsOf summarises the links as "machine=alias:status".

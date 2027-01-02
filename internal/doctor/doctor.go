@@ -6,10 +6,10 @@ import (
 	"os"
 	"strings"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/sshcfg"
-	"git-ssh-studio/internal/tunnel"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/sshcfg"
+	"ops-studio/internal/tunnel"
 )
 
 // CheckItem represents a single diagnostic check in the doctor report.

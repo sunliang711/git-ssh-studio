@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"git-ssh-studio/internal/ros"
-	"git-ssh-studio/internal/sshcfg"
-	"git-ssh-studio/internal/tunnel"
+	"ops-studio/internal/ros"
+	"ops-studio/internal/sshcfg"
+	"ops-studio/internal/tunnel"
 )
 
 func (a *App) handleDoctor(w http.ResponseWriter, r *http.Request) {

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 const (

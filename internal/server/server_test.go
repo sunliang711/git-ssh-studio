@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git-ssh-studio/internal/paths"
+	"ops-studio/internal/paths"
 )
 
 func TestServerSecurityAndEndpoints(t *testing.T) {

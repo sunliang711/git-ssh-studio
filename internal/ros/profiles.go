@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"git-ssh-studio/internal/localsettings"
+	"ops-studio/internal/localsettings"
 )
 
 const (

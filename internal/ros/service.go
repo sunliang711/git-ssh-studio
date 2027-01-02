@@ -1,8 +1,8 @@
 package ros
 
 import (
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 // Service orchestrates RouterOS profile storage and path resolution.

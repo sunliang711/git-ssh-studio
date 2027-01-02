@@ -7,9 +7,9 @@ import (
 	"path"
 	"sync"
 
-	"git-ssh-studio/internal/gitcfg"
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/gitcfg"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 // Install locations on every target computer, relative to its home directory.

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"git-ssh-studio/internal/paths"
-	"git-ssh-studio/internal/safefs"
+	"ops-studio/internal/paths"
+	"ops-studio/internal/safefs"
 )
 
 // Editor safely modifies layered SSH configuration files with diff preview and ssh -G verification.

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 // Overlap kinds: how a setting already in the target's ~/.gitconfig relates to the profile.

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"git-ssh-studio/internal/gitcfg"
+	"ops-studio/internal/gitcfg"
 )
 
 // Layer choices offered when importing a setting.
