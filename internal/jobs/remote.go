@@ -231,12 +231,13 @@ type progress struct {
 	Result string
 }
 
-func poll(ctx context.Context, conn *remote.Conn, dir, mark string, offset int64) (*progress, error) {
+// poll looks at a job and fetches up to limit bytes of its output from an offset on.
+func poll(ctx context.Context, conn *remote.Conn, dir, mark string, offset, limit int64) (*progress, error) {
 	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
 	defer cancel()
 	script := remote.Quote(dir + "/poll.sh")
 	command := fmt.Sprintf("[ -f %s ] || { echo %s gone; echo %s done; exit; }; exec sh %s %d %d",
-		script, mark, mark, script, offset, pollLimit)
+		script, mark, mark, script, offset, limit)
 	out, _, err := conn.Run(ctx, "sh -c "+remote.Quote(command), nil)
 	if err != nil {
 		return nil, err
@@ -261,6 +262,16 @@ func poll(ctx context.Context, conn *remote.Conn, dir, mark string, offset int64
 		}
 	})
 	return p, err
+}
+
+// withdraw keeps an uploaded job from starting and deletes it. It is false when the job may have started, which
+// job.sh marks with the same file.
+func withdraw(ctx context.Context, conn *remote.Conn, dir string) bool {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	d := remote.Quote(dir)
+	_, _, err := conn.Run(ctx, "sh -c "+remote.Quote("(set -C; : >"+d+"/started) 2>/dev/null && rm -rf "+d), nil)
+	return err == nil
 }
 
 // outcome is the result a job left behind.

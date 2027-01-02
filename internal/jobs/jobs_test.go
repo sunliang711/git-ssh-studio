@@ -472,6 +472,11 @@ func TestOneJobPerComputer(t *testing.T) {
 	if err := s.Delete(j.ID); err == nil {
 		t.Error("a running job must not be deleted")
 	}
+	other := open(t, lab)
+	plan := mustPlan(t, other, request("3G", ""))
+	if _, err := other.Start(context.Background(), plan.ID, "box", password); code(err) != CodeBusy {
+		t.Errorf("another process: got %v", err)
+	}
 	write(t, filepath.Join(lab, "go"), "")
 	await(t, s, j.ID, ended)
 	s.done.Wait()
@@ -581,8 +586,66 @@ func TestPollWhileTheJobStarts(t *testing.T) {
 	for _, name := range []string{"log", "result", "pid", "started"} {
 		write(t, filepath.Join(dir, name), "")
 	}
-	if p, err := poll(ctx, conn, dir, "mark", 0); err != nil || !p.Unstarted || p.Alive || p.Gone {
+	if p, err := poll(ctx, conn, dir, "mark", 0, pollLimit); err != nil || !p.Unstarted || p.Alive || p.Gone {
 		t.Errorf("got %+v %v", p, err)
+	}
+}
+
+func TestWithdraw(t *testing.T) {
+	s, lab := newLab(t)
+	ctx := context.Background()
+	conn := s.Probe.Dial(ctx, "box")
+	for _, started := range []bool{false, true} {
+		dir := filepath.Join(lab, "tmp", "it's a job")
+		write(t, filepath.Join(dir, "steps.sh"), "")
+		if started {
+			write(t, filepath.Join(dir, "started"), "")
+		}
+		_, err := os.Stat(dir)
+		if got := withdraw(ctx, conn, dir); got == started || err != nil {
+			t.Errorf("started %v: got %v %v", started, got, err)
+		}
+		if _, err := os.Stat(dir); os.IsNotExist(err) == started {
+			t.Errorf("started %v: %v", started, err)
+		}
+	}
+}
+
+// Other users cannot always look at a process of root. The shell stands in for start_time and kill then.
+func TestRunning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		want   bool
+	}{
+		"same process":     {`running $$ "$(start_time $$)"`, true},
+		"later process":    {`running $$ earlier`, false},
+		"ended":            {`sh -c : & p=$!; wait $p; running $p x`, false},
+		"hidden":           {`start_time() { :; }; kill() { echo "kill: Operation not permitted" >&2; return 1; }; running 1 x`, true},
+		"hidden and ended": {`start_time() { :; }; kill() { echo "kill: No such process" >&2; return 1; }; running 1 x`, false},
+	} {
+		err := exec.Command("sh", "-c", jobFunctions+tc.script).Run()
+		if (err == nil) != tc.want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestReadLogKeepsCutCharacters(t *testing.T) {
+	s := store{dir: t.TempDir()}
+	const id, text = "20270102-030405-abcdef", "中"
+	for _, part := range []string{"", text[:2]} {
+		if err := errors.Join(os.MkdirAll(filepath.Join(s.dir, id), 0o700), s.appendLog(id, part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.readLog(id, 0, false); err != nil || *got != (LogPart{}) {
+		t.Errorf("half a character has to wait: %+v %v", got, err)
+	}
+	if err := s.appendLog(id, text[2:]); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.readLog(id, 0, false); err != nil || *got != (LogPart{Text: text, Next: 3}) {
+		t.Errorf("got %+v %v", got, err)
 	}
 }
 
@@ -596,7 +659,7 @@ func TestGoneAndForeignRecords(t *testing.T) {
 			t.Errorf("%q must not be deleted", id)
 		}
 	}
-	p, err := poll(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), "/no/such/folder", "mark", 0)
+	p, err := poll(context.Background(), remote.Dial(context.Background(), "box", t.TempDir()), "/no/such/folder", "mark", 0, pollLimit)
 	if err != nil || !p.Gone {
 		t.Errorf("got %+v %v", p, err)
 	}

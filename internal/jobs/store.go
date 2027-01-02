@@ -3,6 +3,8 @@
 package jobs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -178,8 +180,19 @@ func (s store) follow(id string) (*follow, error) {
 }
 
 // lock makes one process responsible for a job. It is given up when the process ends.
-func (s store) lock(id string) (release func(), ok bool) {
-	f, err := os.OpenFile(s.path(id, lockFile), os.O_CREATE|os.O_RDWR, 0o600)
+func (s store) lock(id string) (release func(), ok bool) { return lock(s.path(id, lockFile)) }
+
+// lockMachine keeps other processes from changing the same computer.
+func (s store) lockMachine(machine string) (release func(), ok bool) {
+	sum := sha256.Sum256([]byte(machine))
+	return lock(s.path("machines", hex.EncodeToString(sum[:8])))
+}
+
+func lock(file string) (release func(), ok bool) {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return nil, false
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, false
 	}
@@ -233,7 +246,7 @@ func (s store) readLog(id string, offset int64, ended bool) (*LogPart, error) {
 	buf = buf[:n]
 	// Keep a character that is cut in two for the next part.
 	if !ended || offset+int64(n) < info.Size() {
-		for cut := 1; cut < utf8.UTFMax && cut < len(buf); cut++ {
+		for cut := 1; cut < utf8.UTFMax && cut <= len(buf); cut++ {
 			if tail := buf[len(buf)-cut:]; utf8.RuneStart(tail[0]) {
 				if !utf8.FullRune(tail) {
 					buf = buf[:len(buf)-cut]
@@ -243,5 +256,5 @@ func (s store) readLog(id string, offset int64, ended bool) (*LogPart, error) {
 		}
 	}
 	next := offset + int64(len(buf))
-	return &LogPart{Text: strings.ToValidUTF8(string(buf), "�"), Next: next, More: next < info.Size()}, nil
+	return &LogPart{Text: strings.ToValidUTF8(string(buf), "�"), Next: next, More: len(buf) > 0 && next < info.Size()}, nil
 }

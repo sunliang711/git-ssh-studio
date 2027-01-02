@@ -62,6 +62,8 @@ type Service struct {
 	plans map[string]*plan
 	// busy maps a computer to the job or plan that is using it.
 	busy map[string]string
+	// locks tell other processes about the computers in use.
+	locks map[string]func()
 	// active holds the jobs this process follows.
 	active map[string]*Job
 	done   sync.WaitGroup
@@ -72,7 +74,7 @@ func NewService(p *paths.Paths, pr *probe.Service, catalog func() (*tools.Catalo
 	return &Service{
 		Probe: pr, Catalog: catalog, store: store{dir: filepath.Join(p.StateDir, "jobs")},
 		now: time.Now, wait: time.Second, retry: 30 * time.Second,
-		plans: make(map[string]*plan), busy: make(map[string]string), active: make(map[string]*Job),
+		plans: make(map[string]*plan), busy: make(map[string]string), locks: make(map[string]func()), active: make(map[string]*Job),
 	}
 }
 
@@ -312,7 +314,12 @@ func (s *Service) Start(ctx context.Context, planID, confirm, password string) (
 		s.mu.Unlock()
 		return nil, &Error{CodeBusy, "这台机器正在执行另一个任务，请等它结束后再试"}
 	}
-	s.busy[p.machine] = planID
+	unlock, ok := s.store.lockMachine(p.machine)
+	if !ok {
+		s.mu.Unlock()
+		return nil, &Error{CodeBusy, "另一个 opsctl 正在这台机器上执行任务，请等它结束后再试"}
+	}
+	s.busy[p.machine], s.locks[p.machine] = planID, unlock
 	s.mu.Unlock()
 	started := false
 	defer func() {
@@ -354,12 +361,14 @@ func (s *Service) Start(ctx context.Context, planID, confirm, password string) (
 			delete(f.Params, param.Name)
 		}
 	}
-	if err := errors.Join(s.store.write(job.ID, followFile, f), s.store.write(job.ID, recordFile, job)); err != nil {
-		return nil, err
-	}
+	// Another process that looks for unfinished jobs must not find one without an owner.
 	release, ok := s.store.lock(job.ID)
 	if !ok {
 		return nil, errors.New("无法锁定执行记录")
+	}
+	if err := errors.Join(s.store.write(job.ID, followFile, f), s.store.write(job.ID, recordFile, job)); err != nil {
+		release()
+		return nil, err
 	}
 	started = true
 	view := *job
@@ -412,6 +421,10 @@ func (s *Service) release(machine string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.busy, machine)
+	if unlock := s.locks[machine]; unlock != nil {
+		unlock()
+		delete(s.locks, machine)
+	}
 }
 
 func (s *Service) adopt(job *Job, machine string) {
@@ -470,8 +483,7 @@ func (s *Service) begin(ctx context.Context, id string, w *work, f *follow, pass
 	var lost *remote.Error
 	if err != nil && !errors.As(err, &lost) {
 		// Ask the computer whether it started after all.
-		if p, pollErr := poll(ctx, conn, dir, f.Mark, 0); pollErr == nil && p.Unstarted {
-			s.remove(ctx, conn, dir)
+		if p, pollErr := poll(ctx, conn, dir, f.Mark, 0, 0); pollErr == nil && p.Unstarted && withdraw(ctx, conn, dir) {
 			s.finish(id, Failed, "没有执行: "+err.Error())
 			return
 		}
@@ -498,7 +510,7 @@ func (s *Service) follow(ctx context.Context, id string, t *tools.Tool, a *tools
 			host, conn = now, s.Probe.Dial(ctx, now)
 		}
 		offset, full := s.logPosition(id)
-		p, err := poll(ctx, conn, f.Dir, f.Mark, offset)
+		p, err := poll(ctx, conn, f.Dir, f.Mark, offset, min(pollLimit, max(0, maxLog-offset)))
 		if err != nil {
 			if s.now().Sub(contact) > giveUpAfter {
 				s.finish(id, Interrupted, "一天都没有连上这台机器，结果未知。请重新读取状态")
@@ -534,10 +546,10 @@ func (s *Service) follow(ctx context.Context, id string, t *tools.Tool, a *tools
 			s.finish(id, Interrupted, "对方机器上的任务文件不见了，可能重启过，结果未知。请重新读取状态")
 			return
 		case p.Unstarted && !p.Alive && s.now().Sub(began) < startGrace:
-		case p.Unstarted && !p.Alive:
-			s.remove(ctx, conn, f.Dir)
+		case p.Unstarted && !p.Alive && withdraw(ctx, conn, f.Dir):
 			s.finish(id, Failed, "没有执行，任务没有启动")
 			return
+		case p.Unstarted && !p.Alive && s.now().Sub(began) < 2*startGrace:
 		case !p.Alive:
 			s.remove(ctx, conn, f.Dir)
 			s.finish(id, Interrupted, "任务中途停止，没有留下结果。请重新读取状态")
@@ -618,6 +630,12 @@ func (s *Service) Resume(ctx context.Context) error {
 			machine = f.MachineID
 		}
 		s.adopt(job, machine)
+		// A job that runs already is followed even if another process uses the computer for a new one.
+		if unlock, ok := s.store.lockMachine(machine); ok {
+			s.mu.Lock()
+			s.locks[machine] = unlock
+			s.mu.Unlock()
+		}
 		if err != nil || f.Dir == "" || t.Action(job.Action) == nil {
 			state, message := Failed, "没有执行，opsctl 在启动任务之前退出了"
 			if err != nil {
@@ -682,6 +700,8 @@ func (s *Service) FollowRename(from []string, to string) error {
 		}
 		if active := s.active[job.ID]; active != nil {
 			job = active
+		} else if job, err = s.store.job(job.ID); err != nil {
+			continue // it was deleted after the list was read
 		}
 		job.Host = to
 		if err := s.store.write(job.ID, recordFile, job); err != nil {
