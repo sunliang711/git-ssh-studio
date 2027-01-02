@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"ops-studio/internal/remote"
 )
 
 // requirement is something a profile needs on the target to work as intended. It can be checked against
@@ -75,7 +77,7 @@ func needOS(name string) requirement {
 }
 
 func needHome(dir string) requirement {
-	return requirement{met: func(snap *snapshot) bool { return snap.Home == dir }, shell: `[ "$HOME" = ` + shellQuote(dir) + " ]"}
+	return requirement{met: func(snap *snapshot) bool { return snap.Home == dir }, shell: `[ "$HOME" = ` + remote.Quote(dir) + " ]"}
 }
 
 func needGit(wantMajor, wantMinor int) requirement {

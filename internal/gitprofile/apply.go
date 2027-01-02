@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ops-studio/internal/remote"
 	"ops-studio/internal/safefs"
 )
 
@@ -154,9 +155,9 @@ put() {
 // applyScript writes the changes on a remote computer. It validates staged copies first, keeps
 // originals in a backup folder that a opsctl installed there can also restore, and puts everything
 // back when any step fails.
-func applyScript(nonce, home, summary string, changes []safefs.FileChange) (script, backupID string, err error) {
+func applyScript(mark, home, summary string, changes []safefs.FileChange) (script, backupID string, err error) {
 	now := time.Now()
-	id := now.Format("20060102-150405") + "-" + nonce[len(nonce)-6:]
+	id := now.Format("20060102-150405") + "-" + mark[len(mark)-6:]
 	rec := safefs.BackupRecord{ID: id, Summary: summary, CreatedAt: now}
 	for i, c := range changes {
 		meta := safefs.BackupFileMeta{Path: c.Path, DisplayPath: c.DisplayPath, Existed: c.ExistsBefore, Mode: 0o600}
@@ -171,19 +172,19 @@ func applyScript(nonce, home, summary string, changes []safefs.FileChange) (scri
 	}
 
 	var sb strings.Builder
-	fmt.Fprintf(&sb, scriptPrelude, nonce)
+	sb.WriteString(scriptStart(mark))
 	writeFile := func(target, content string) error {
-		if strings.Contains(content, nonce) {
+		if strings.Contains(content, mark) {
 			return errors.New("内容与临时标记冲突，请重试")
 		}
-		fmt.Fprintf(&sb, "cat > %s <<'%s' || fail \"写入临时文件失败\"\n%s%s\n", target, nonce, withFinalNewline(content), nonce)
+		fmt.Fprintf(&sb, "cat > %s <<'%s' || fail \"写入临时文件失败\"\n%s%s\n", target, mark, withFinalNewline(content), mark)
 		return nil
 	}
 	backupDir := path.Join(home, backupDirRel, id)
 	sb.WriteString(putFunction + `main() {
 cd / || fail "无法访问目标目录"
 `)
-	fmt.Fprintf(&sb, "B=%s\n", shellQuote(backupDir))
+	fmt.Fprintf(&sb, "B=%s\n", remote.Quote(backupDir))
 	sb.WriteString(`mkdir -p "$B" || fail "无法创建备份目录"
 T=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXX") || fail "无法创建临时目录"
 trap 'rm -rf "$T"' EXIT
@@ -198,14 +199,14 @@ trap 'rm -rf "$T"' EXIT
 			return "", "", err
 		}
 		if strings.HasSuffix(c.Path, "gitconfig") {
-			fmt.Fprintf(&sb, "git config --file %s --list </dev/null >/dev/null 2>&1 || fail %s\n", staged, shellQuote(c.DisplayPath+" 没有通过 git 校验，未做任何修改"))
+			fmt.Fprintf(&sb, "git config --file %s --list </dev/null >/dev/null 2>&1 || fail %s\n", staged, remote.Quote(c.DisplayPath+" 没有通过 git 校验，未做任何修改"))
 		}
 	}
 	// Files that were absent in the preview must still be absent; existing ones are backed up.
 	for i, c := range changes {
-		target := shellQuote(c.Path)
+		target := remote.Quote(c.Path)
 		if !c.ExistsBefore {
-			fmt.Fprintf(&sb, "[ ! -e %s ] || fail %s\n", target, shellQuote(c.DisplayPath+" 刚刚被改动，请重新预览"))
+			fmt.Fprintf(&sb, "[ ! -e %s ] || fail %s\n", target, remote.Quote(c.DisplayPath+" 刚刚被改动，请重新预览"))
 			continue
 		}
 		fmt.Fprintf(&sb, "cp -p %s \"$B/file-%d.bak\" || fail \"备份失败，未做任何修改\"\n", target, i)
@@ -215,7 +216,7 @@ trap 'rm -rf "$T"' EXIT
 	}
 	sb.WriteString("rollback() {\n")
 	for i, c := range changes {
-		target := shellQuote(c.Path)
+		target := remote.Quote(c.Path)
 		if c.ExistsBefore {
 			fmt.Fprintf(&sb, "put %s \"$B/file-%d.bak\"\n", target, i)
 		} else {
@@ -224,24 +225,24 @@ trap 'rm -rf "$T"' EXIT
 	}
 	sb.WriteString("fail \"$1，已恢复原样\"\n}\n")
 	for i, c := range changes {
-		target := shellQuote(c.Path)
+		target := remote.Quote(c.Path)
 		if c.Remove {
 			fmt.Fprintf(&sb, "rm -f %s || rollback \"删除文件失败\"\n", target)
 		} else {
 			fmt.Fprintf(&sb, "put %s \"$T/%d\" || rollback \"写入文件失败\"\n", target, i)
 		}
 	}
-	fmt.Fprintf(&sb, "git config --file %s --includes --list </dev/null >/dev/null 2>&1 || rollback \"写入后校验失败\"\n", shellQuote(path.Join(home, mainConfigRel)))
+	fmt.Fprintf(&sb, "git config --file %s --includes --list </dev/null >/dev/null 2>&1 || rollback \"写入后校验失败\"\n", remote.Quote(path.Join(home, mainConfigRel)))
 	sb.WriteString("say done\n}\nmain\n")
 	return sb.String(), id, nil
 }
 
-func applyRemote(ctx context.Context, run scriptRunner, summary, home string, changes []safefs.FileChange) (string, error) {
-	nonce, err := newNonce()
+func applyRemote(ctx context.Context, run remote.Runner, summary, home string, changes []safefs.FileChange) (string, error) {
+	mark, err := remote.NewMark()
 	if err != nil {
 		return "", err
 	}
-	script, id, err := applyScript(nonce, home, summary, changes)
+	script, id, err := applyScript(mark, home, summary, changes)
 	if err != nil {
 		return "", err
 	}
@@ -249,7 +250,7 @@ func applyRemote(ctx context.Context, run scriptRunner, summary, home string, ch
 	if err != nil {
 		return "", err
 	}
-	if err := parseScriptOutput(out, nonce, func(string, string) {}, func(string, string) {}); err != nil {
+	if err := remote.ParseOutput(out, mark, func(string, string) {}, func(string, string) {}); err != nil {
 		return "", err
 	}
 	return id, nil

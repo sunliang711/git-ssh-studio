@@ -14,6 +14,7 @@ import (
 	"ops-studio/internal/gitcfg"
 	"ops-studio/internal/localsettings"
 	"ops-studio/internal/paths"
+	"ops-studio/internal/remote"
 	"ops-studio/internal/safefs"
 )
 
@@ -85,11 +86,11 @@ func initRepo(t *testing.T, dir string) string {
 
 // remoteTo makes every SSH alias reach the given home directory on this computer.
 func remoteTo(s *Service, shell, home string) {
-	s.remote = func(string) scriptRunner {
+	s.remote = func(string) remote.Runner {
 		return func(ctx context.Context, script string) (string, error) {
 			cmd := exec.CommandContext(ctx, shell, "-s")
 			cmd.Env = gitEnv(home)
-			out, err := runScript(cmd, script)
+			out, err := remote.Run(cmd, script)
 			return "Welcome to the box\n" + out, err
 		}
 	}

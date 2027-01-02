@@ -7,6 +7,7 @@ import (
 
 	"ops-studio/internal/gitcfg"
 	"ops-studio/internal/paths"
+	"ops-studio/internal/remote"
 	"ops-studio/internal/safefs"
 )
 
@@ -27,7 +28,7 @@ type Service struct {
 	SafeFS *safefs.Manager
 
 	// remote overrides how scripts reach an SSH host in tests.
-	remote func(alias string) scriptRunner
+	remote func(alias string) remote.Runner
 }
 
 // LayerFile is a text file (ignore rules, allowed_signers, an identity file) carried by a layer.

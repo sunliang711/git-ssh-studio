@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"ops-studio/internal/remote"
 	"ops-studio/internal/sshcfg"
 )
 
@@ -77,7 +78,7 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 	}
 
 	runSSH := func(cmd string) (string, error) {
-		c := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", alias, cmd)
+		c := exec.CommandContext(ctx, "ssh", append(remote.Options(remote.ConnectTimeout), alias, cmd)...)
 		out, runErr := c.CombinedOutput()
 		return strings.TrimSpace(string(out)), runErr
 	}
@@ -101,11 +102,12 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 	}
 
 	// 3. Upload snippet via scp.
-	scpCmd := exec.CommandContext(ctx, "scp", "-O", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", tmpPath, alias+":"+remoteFile)
+	scpArgs := append(remote.Options(remote.ConnectTimeout), tmpPath, alias+":"+remoteFile)
+	scpCmd := exec.CommandContext(ctx, "scp", append([]string{"-O"}, scpArgs...)...)
 	scpOut, scpErr := scpCmd.CombinedOutput()
 	if scpErr != nil {
 		// Retry without -O in case target prefers SFTP subsystem (RouterOS 7 supports both).
-		scpCmd2 := exec.CommandContext(ctx, "scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", tmpPath, alias+":"+remoteFile)
+		scpCmd2 := exec.CommandContext(ctx, "scp", scpArgs...)
 		scpOut2, scpErr2 := scpCmd2.CombinedOutput()
 		if scpErr2 != nil {
 			res.Error = fmt.Sprintf("上传临时脚本失败: %s / %s", strings.TrimSpace(string(scpOut)), strings.TrimSpace(string(scpOut2)))
@@ -117,7 +119,7 @@ func PushSnippetViaSSH(ctx context.Context, req SSHPushRequest) (*SSHPushResult,
 	defer func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanCancel()
-		c := exec.CommandContext(cleanCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, fmt.Sprintf(`/file remove [find name="%s"]`, remoteFile))
+		c := exec.CommandContext(cleanCtx, "ssh", append(remote.Options(5*time.Second), alias, fmt.Sprintf(`/file remove [find name="%s"]`, remoteFile))...)
 		_ = c.Run()
 	}()
 	logBuf.WriteString("=== 上传临时脚本 ===\n")

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"ops-studio/internal/remote"
 )
 
 // ExportFile is one file of an exported profile.
@@ -75,14 +77,14 @@ func installScript(b *bundle) string {
 		if id == "include.path" || isMultiValued(id) {
 			continue
 		}
-		line := "compare " + shellQuote(id)
+		line := "compare " + remote.Quote(id)
 		if _, masks := identity[id]; masks {
 			line += " identity"
 		}
 		settings.WriteString(line + "\n  ")
 	}
 	for _, r := range requirements(b) {
-		needs.WriteString(r.shell + " || warn " + shellQuote(r.message) + "\n  ")
+		needs.WriteString(r.shell + " || warn " + remote.Quote(r.message) + "\n  ")
 	}
 	return strings.NewReplacer(
 		"@dir@", b.At.dir,
