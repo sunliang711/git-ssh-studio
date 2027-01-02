@@ -52,15 +52,25 @@ func (w *workset) updateConfig(req UpdateConfigRequest) error {
 		return err
 	}
 
-	updated := target.content
-	for _, op := range req.Ops {
+	updated, err := ApplyOps(target.content, req.Ops)
+	if err != nil {
+		return err
+	}
+	target.content = updated
+	return nil
+}
+
+// ApplyOps applies structured edits to the text of a Git config file and keeps comments and layout.
+func ApplyOps(content string, ops []ConfigOp) (string, error) {
+	updated := content
+	for _, op := range ops {
 		sec := strings.TrimSpace(op.Section)
 		key := strings.TrimSpace(op.Key)
 		if sec == "" || key == "" {
-			return errors.New("section 和 key 不能为空")
+			return "", errors.New("section 和 key 不能为空")
 		}
 		if strings.ContainsAny(sec, " \t\r\n[]\"") || strings.ContainsAny(key, " \t\r\n=[]") {
-			return fmt.Errorf("无效的配置键名: %s.%s", sec, key)
+			return "", fmt.Errorf("无效的配置键名: %s.%s", sec, key)
 		}
 		header := formatIniSectionHeader(sec, op.Subsection)
 
@@ -76,11 +86,27 @@ func (w *workset) updateConfig(req UpdateConfigRequest) error {
 			}
 			updated = replaceAllIniKey(updated, header, key, formatted)
 		default:
-			return fmt.Errorf("不支持的操作类型: %q", op.Action)
+			return "", fmt.Errorf("不支持的操作类型: %q", op.Action)
 		}
 	}
-	target.content = updated
-	return nil
+	return updated, nil
+}
+
+// RenderEntries writes parsed entries back as Git config text, in the given order.
+func RenderEntries(entries []ConfigEntry) string {
+	var sb strings.Builder
+	current := ""
+	for _, e := range entries {
+		if header := formatIniSectionHeader(e.Section, e.Subsection); header != current {
+			if current != "" {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString("[" + header + "]\n")
+			current = header
+		}
+		sb.WriteString(strings.TrimRight("\t"+e.Key+" = "+formatGitConfigValue(e.Value), " ") + "\n")
+	}
+	return sb.String()
 }
 
 func (e *Editor) resolveWritableGitConfig(rawTarget string) (string, os.FileMode, error) {

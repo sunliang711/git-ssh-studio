@@ -14,6 +14,7 @@ import (
 
 	"git-ssh-studio/internal/doctor"
 	"git-ssh-studio/internal/gitcfg"
+	"git-ssh-studio/internal/gitprofile"
 	"git-ssh-studio/internal/paths"
 	"git-ssh-studio/internal/ros"
 	"git-ssh-studio/internal/safefs"
@@ -28,6 +29,7 @@ type App struct {
 	SafeFS     *safefs.Manager
 	GitReader  *gitcfg.Reader
 	GitEditor  *gitcfg.Editor
+	GitProfile *gitprofile.Service
 	SSHReader  *sshcfg.Reader
 	SSHEditor  *sshcfg.Editor
 	Tunnel     *tunnel.Manager
@@ -53,17 +55,18 @@ func NewApp(p *paths.Paths) *App {
 	rs := &ros.Service{Paths: p, SafeFS: sfs}
 
 	return &App{
-		Paths:     p,
-		SafeFS:    sfs,
-		GitReader: gr,
-		GitEditor: ge,
-		SSHReader: sr,
-		SSHEditor: se,
-		Tunnel:    tm,
-		Doctor:    dr,
-		ROS:       rs,
-		ROSDrop:   &ros.DropManager{},
-		UI:        ui.Dist(),
+		Paths:      p,
+		SafeFS:     sfs,
+		GitReader:  gr,
+		GitEditor:  ge,
+		GitProfile: &gitprofile.Service{Paths: p, SafeFS: sfs},
+		SSHReader:  sr,
+		SSHEditor:  se,
+		Tunnel:     tm,
+		Doctor:     dr,
+		ROS:        rs,
+		ROSDrop:    &ros.DropManager{},
+		UI:         ui.Dist(),
 	}
 }
 
@@ -92,6 +95,20 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/git/includeif", a.handleGitDeleteIncludeIf)
 	mux.HandleFunc("POST /api/git/allowed-signers", a.handleGitAllowedSigners)
 	mux.HandleFunc("POST /api/git/credential-helpers", a.handleGitCredentialHelpers)
+
+	// Git profiles shared between machines
+	mux.HandleFunc("GET /api/git/profiles", a.handleGitProfileState)
+	mux.HandleFunc("POST /api/git/profiles/work-dir", gitProfileHandler(a.GitProfile.SetWorkDir))
+	mux.HandleFunc("POST /api/git/profiles/layer", gitProfileHandler(a.GitProfile.SaveLayer))
+	mux.HandleFunc("POST /api/git/profiles/file", gitProfileHandler(a.GitProfile.SaveFile))
+	mux.HandleFunc("POST /api/git/profiles/move", gitProfileHandler(a.GitProfile.Move))
+	mux.HandleFunc("POST /api/git/profiles/machines", gitProfileHandler(a.GitProfile.CreateMachine))
+	mux.HandleFunc("POST /api/git/profiles/machines/rename", gitProfileHandler(a.GitProfile.RenameMachine))
+	mux.HandleFunc("DELETE /api/git/profiles/machines/{name}", a.handleGitProfileDeleteMachine)
+	mux.HandleFunc("GET /api/git/profiles/import", a.handleGitProfileImportPreview)
+	mux.HandleFunc("POST /api/git/profiles/import", gitProfileHandler(a.GitProfile.Import))
+	mux.HandleFunc("GET /api/git/profiles/export", a.handleGitProfileExport)
+	mux.HandleFunc("POST /api/git/profiles/apply", a.handleGitProfileApply)
 
 	// SSH
 	mux.HandleFunc("GET /api/ssh", a.handleSSHOverview)
