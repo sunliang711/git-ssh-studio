@@ -429,6 +429,7 @@ GET /api/hosts: object
       kind: string
       message: string
     group?: string
+    hidden: bool
     host?: object
       arch?: string
       container?: bool
@@ -448,6 +449,22 @@ GET /api/hosts: object
     privilege?: string
     probed_at?: time
     sudo_error?: string
+    tools: map of object
+      actions: []object
+        id: string
+        reason?: string
+      alerts: []object
+        level: string
+        message: string
+      error?: string
+      missing: []string
+      row_actions: map of [][]object
+        id: string
+        reason?: string
+      tables: map of object
+        rows: [][]string
+        truncated: bool
+      values: map of string
 
 POST /api/hosts/{alias}/probe: object
   alias: string
@@ -456,6 +473,8 @@ POST /api/hosts/{alias}/probe: object
     at: time
     kind: string
     message: string
+  group?: string
+  hidden: bool
   host?: object
     arch?: string
     container?: bool
@@ -471,9 +490,208 @@ POST /api/hosts/{alias}/probe: object
     system?: string
     uptime_seconds?: number
     user?: string
+  host_name?: string
   privilege?: string
   probed_at?: time
   sudo_error?: string
+  tools: map of object
+    actions: []object
+      id: string
+      reason?: string
+    alerts: []object
+      level: string
+      message: string
+    error?: string
+    missing: []string
+    row_actions: map of [][]object
+      id: string
+      reason?: string
+    tables: map of object
+      rows: [][]string
+      truncated: bool
+    values: map of string
+
+GET /api/tools: object
+  dir: string
+  errors: []object
+    file: string
+    message: string
+  revision: object
+    commit?: string
+    dirty: bool
+  tools: []object
+    actions: []object
+      id: string
+      params: []object
+        current?: string
+        default?: string
+        help?: string
+        label: string
+        max?: string
+        min?: string
+        name: string
+        none?: string
+        options?: []object
+          label: string
+          value: string
+        required: bool
+        secret?: bool
+        type: string
+      risk: string
+      root: bool
+      row?: string
+      title: string
+      warning?: string
+    category: string
+    entry: string
+    files: []string
+    id: string
+    requires: object
+      commands: []string
+    status: object
+      fields: []object
+        compare: bool
+        key: string
+        label: string
+        root: bool
+        type: string
+      tables: []object
+        columns: []object
+          compare: bool
+          key: string
+          label: string
+          root: bool
+          type: string
+        id: []string
+        key: string
+        label: string
+        root: bool
+    title: string
+
+POST /api/plans: object
+  changes: []object
+    after: string
+    before: string
+    label: string
+    type: string
+  commands: []string
+  expires_at: time
+  files: []object
+    name: string
+    sha256: string
+  host: string
+  id?: string
+  input: []object
+    label: string
+    type: string
+    value: string
+  issues: []object
+    level: string
+    message: string
+  needs_password: bool
+  preview?: object
+    exit_code: number
+    output: string
+  revision: object
+    commit?: string
+    dirty: bool
+  risk: string
+  warning?: string
+
+POST /api/jobs: object
+  action: string
+  action_title: string
+  changes: []object
+    after: string
+    before: string
+    label: string
+    type: string
+  checks: []object
+    got: string
+    label: string
+    passed: bool
+    want: string
+  commands: []string
+  created_at: time
+  error?: string
+  exit_code?: number
+  files: []object
+    name: string
+    sha256: string
+  finished_at?: time
+  host: string
+  id: string
+  input: []object
+    label: string
+    type: string
+    value: string
+  log_size: number
+  log_truncated: bool
+  notice?: string
+  revision: object
+    commit?: string
+    dirty: bool
+  risk: string
+  state: string
+  timeout_seconds: number
+  tool: string
+  tool_title: string
+
+GET /api/jobs: object
+  jobs: []object
+    action: string
+    action_title: string
+    changes: []object
+      after: string
+      before: string
+      label: string
+      type: string
+    checks: []object
+      got: string
+      label: string
+      passed: bool
+      want: string
+    commands: []string
+    created_at: time
+    error?: string
+    exit_code?: number
+    files: []object
+      name: string
+      sha256: string
+    finished_at?: time
+    host: string
+    id: string
+    input: []object
+      label: string
+      type: string
+      value: string
+    log_size: number
+    log_truncated: bool
+    notice?: string
+    revision: object
+      commit?: string
+      dirty: bool
+    risk: string
+    state: string
+    timeout_seconds: number
+    tool: string
+    tool_title: string
+
+GET /api/jobs/{id}: same as POST /api/jobs
+
+GET /api/jobs/{id}/log: object
+  more: bool
+  next: number
+  text: string
+
+DELETE /api/jobs/{id}: same as GET /api/session
+
+GET /api/settings: object
+  default_tools_dir: string
+  hidden_hosts: []string
+  tools_dir: string
+
+PUT /api/settings: same as GET /api/settings
 
 GET /api/tunnels: object
   tunnels: []object

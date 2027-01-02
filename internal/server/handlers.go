@@ -142,6 +142,9 @@ func (a *App) followHostRename(r *sshcfg.HostRename, dryRun bool) string {
 	if !dryRun {
 		// The saved status is only a cache: when it cannot follow, the host is probed again.
 		_ = a.Probe.FollowRename(r.From, r.To)
+		// The rest is not worth undoing the rename for, and can be put right on the pages.
+		_ = a.Jobs.FollowRename(r.From, r.To)
+		_ = a.followHiddenHosts(r.From, r.To)
 	}
 	machine, err := a.GitProfile.FollowRename(r.From, r.To, dryRun)
 	switch {

@@ -193,6 +193,10 @@ func runServe(args []string) {
 	}
 	fmt.Println("按 Ctrl+C 退出")
 
+	if err := app.Jobs.Resume(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "没能接着跟踪上次的任务: %v\n", err)
+	}
+
 	srv := &http.Server{
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,

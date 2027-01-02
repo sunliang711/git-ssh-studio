@@ -14,6 +14,7 @@ import (
 	"ops-studio/internal/doctor"
 	"ops-studio/internal/gitcfg"
 	"ops-studio/internal/gitprofile"
+	"ops-studio/internal/jobs"
 	"ops-studio/internal/paths"
 	"ops-studio/internal/probe"
 	"ops-studio/internal/ros"
@@ -33,6 +34,7 @@ type App struct {
 	SSHEditor  *sshcfg.Editor
 	Tunnel     *tunnel.Manager
 	Probe      *probe.Service
+	Jobs       *jobs.Service
 	Doctor     *doctor.Runner
 	ROS        *ros.Service
 	ROSDrop    *ros.DropManager
@@ -56,7 +58,7 @@ func NewApp(p *paths.Paths) *App {
 	dr := &doctor.Runner{Paths: p, Git: gr, SSH: sr, Tunnel: tm}
 	rs := &ros.Service{Paths: p, SafeFS: sfs}
 
-	return &App{
+	app := &App{
 		Paths:      p,
 		SafeFS:     sfs,
 		GitReader:  gr,
@@ -70,6 +72,9 @@ func NewApp(p *paths.Paths) *App {
 		ROSDrop:    &ros.DropManager{},
 		UI:         ui.Dist(),
 	}
+	app.Probe.Tools = app.toolProbes
+	app.Jobs = jobs.NewService(p, app.Probe, app.catalog)
+	return app
 }
 
 // Handler returns the HTTP handler with local-origin security guards and SPA fallback.
@@ -135,6 +140,17 @@ func (a *App) apiRoutes(handle func(pattern string, handler func(http.ResponseWr
 	// State of remote computers
 	handle("GET /api/hosts", a.handleHosts)
 	handle("POST /api/hosts/{alias}/probe", a.handleHostProbe)
+
+	// Tools for remote computers
+	handle("GET /api/tools", a.handleTools)
+	handle("POST /api/plans", a.handleCreatePlan)
+	handle("POST /api/jobs", a.handleStartJob)
+	handle("GET /api/jobs", a.handleJobs)
+	handle("GET /api/jobs/{id}", a.handleJob)
+	handle("GET /api/jobs/{id}/log", a.handleJobLog)
+	handle("DELETE /api/jobs/{id}", a.handleDeleteJob)
+	handle("GET /api/settings", a.handleSettings)
+	handle("PUT /api/settings", a.handleSaveSettings)
 
 	// Tunnels (sshTunnel)
 	handle("GET /api/tunnels", a.handleTunnelList)
