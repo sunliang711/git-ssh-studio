@@ -1,6 +1,6 @@
 import React from 'react';
 import type { GitOverview } from '../../types/api';
-import { getModuleDef, type GitModuleId } from '../git/catalog';
+import { getModuleDef, type GitModuleId } from './catalog';
 import { UnifiedAllowedSignersCard } from './UnifiedAllowedSignersCard';
 import { UnifiedFieldsCard, type UnifiedCardContext } from './UnifiedFieldList';
 import {

@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import type { GitFieldDef, GitModuleDef } from '../git/catalog';
-import type { GitDrafts } from '../git/draftTypes';
-import { savedFields, withField } from '../git/fieldModel';
-import { FieldRow } from '../git/FieldRow';
-import type { PendingChange } from '../git/pending';
-import { SettingsCard } from '../git/SettingsCard';
-import type { GitTarget } from '../git/targets';
-import type { GitDraftsController } from '../git/useGitDrafts';
+import type { GitFieldDef, GitModuleDef } from './catalog';
+import type { GitDrafts } from './draftTypes';
+import { savedFields, withField } from './fieldModel';
+import { FieldRow } from './FieldRow';
+import type { PendingChange } from './pending';
+import { SettingsCard } from './SettingsCard';
+import type { GitTarget } from './targets';
+import type { GitDraftsController } from './useGitDrafts';
 import { FileSelectPill } from './FileSelectPill';
 import { ProfileFileButton } from './ProfileFileButton';
 import {

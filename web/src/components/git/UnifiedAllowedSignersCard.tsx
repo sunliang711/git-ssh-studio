@@ -1,10 +1,10 @@
 import React from 'react';
 import type { GitOverview } from '../../types/api';
 import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from '../controls';
-import type { GitModuleDef } from '../git/catalog';
-import { parseSigners, type SignerRow } from '../git/listModels';
-import { SettingsCard } from '../git/SettingsCard';
-import { useListDraft } from '../git/useListDraft';
+import type { GitModuleDef } from './catalog';
+import { parseSigners, type SignerRow } from './listModels';
+import { SettingsCard } from './SettingsCard';
+import { useListDraft } from './useListDraft';
 import type { UnifiedCardContext } from './UnifiedFieldList';
 
 interface UnifiedAllowedSignersCardProps {

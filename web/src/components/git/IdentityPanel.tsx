@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { GitOverview } from '../../types/api';
 import { AddButton } from '../controls';
-import type { FileChoice } from '../gitnew/FileSelectPill';
+import type { FileChoice } from './FileSelectPill';
 import { Card, CountBadge } from '../ui/primitives';
 import { fieldValue, savedFields } from './fieldModel';
 import { nextListDraft, newRowId } from './listModels';

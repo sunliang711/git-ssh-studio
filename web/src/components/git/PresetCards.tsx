@@ -1,8 +1,8 @@
 import React from 'react';
 import { Check, Sparkles } from 'lucide-react';
 import { SmallButton } from '../controls';
-import { findField, GIT_PRESETS } from '../git/catalog';
-import { savedFields, withField } from '../git/fieldModel';
+import { findField, GIT_PRESETS } from './catalog';
+import { savedFields, withField } from './fieldModel';
 import type { UnifiedCardContext } from './UnifiedFieldList';
 import { getTargetMeta, resolveFieldAcrossScope } from './unifiedModel';
 

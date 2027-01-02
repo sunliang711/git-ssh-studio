@@ -3,7 +3,7 @@ import type { GitOverview } from '../../types/api';
 import { ComboInput, type ComboOption } from '../ComboInput';
 import { collapseHome } from '../collapseHome';
 import { AddButton, EmptyHint, inputClass, Labeled, RemoveButton, SmallButton } from '../controls';
-import { POPULAR_ALIASES, type GitModuleDef } from '../git/catalog';
+import { POPULAR_ALIASES, type GitModuleDef } from './catalog';
 import {
   aliasModel,
   credentialModel,
@@ -19,10 +19,10 @@ import {
   type HostRuleRow,
   type ListModel,
   type UrlRow,
-} from '../git/listModels';
-import { customEntriesOf } from '../git/pending';
-import { SettingsCard } from '../git/SettingsCard';
-import { homeOf, type GitTarget } from '../git/targets';
+} from './listModels';
+import { customEntriesOf } from './pending';
+import { SettingsCard } from './SettingsCard';
+import { homeOf, type GitTarget } from './targets';
 import { Select } from '../Select';
 import { FileSelectPill, type FileChoice } from './FileSelectPill';
 import { PathPickerButton } from './PathPickerButton';

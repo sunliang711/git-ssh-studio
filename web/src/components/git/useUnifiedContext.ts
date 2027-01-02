@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import type { GitOverview } from '../../types/api';
-import type { PendingChange } from '../git/pending';
-import type { GitTarget } from '../git/targets';
-import type { GitDraftsController } from '../git/useGitDrafts';
+import type { PendingChange } from './pending';
+import type { GitTarget } from './targets';
+import type { GitDraftsController } from './useGitDrafts';
 import type { ProfileCardOptions, UnifiedCardContext } from './UnifiedFieldList';
 import { getScopeTargets } from './unifiedModel';
 

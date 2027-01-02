@@ -8,12 +8,12 @@ import {
   searchModule,
   type GitCategoryId,
   type GitModuleId,
-} from '../git/catalog';
-import { CategoryNav } from '../git/CategoryNav';
-import { IdentityPanel } from '../git/IdentityPanel';
-import { SaveBar } from '../git/SaveBar';
-import { SIGNING_MODE_LABELS } from '../git/signingOptions';
-import type { GitTarget } from '../git/targets';
+} from './catalog';
+import { CategoryNav } from './CategoryNav';
+import { IdentityPanel } from './IdentityPanel';
+import { SaveBar } from './SaveBar';
+import { SIGNING_MODE_LABELS } from './signingOptions';
+import type { GitTarget } from './targets';
 import { scrollToElement } from '../scrollTo';
 import { Card, IconBox, SecondaryButton } from '../ui/primitives';
 import { PresetCards } from './PresetCards';

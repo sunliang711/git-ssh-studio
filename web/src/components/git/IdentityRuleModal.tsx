@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { inputClass, Labeled, SmallButton } from '../controls';
-import { FileSelectPill, type FileChoice } from '../gitnew/FileSelectPill';
+import { FileSelectPill, type FileChoice } from './FileSelectPill';
 import { Modal } from '../Modal';
 import { isEmail } from './fieldModel';
 import {

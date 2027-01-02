@@ -1,10 +1,10 @@
 import type { GitOverview } from '../../types/api';
-import type { FileDraft, GitDrafts, ListDraft } from '../git/draftTypes';
-import { fieldValue, savedFields, withField } from '../git/fieldModel';
-import { newRowId, nextListDraft, type ListModel } from '../git/listModels';
-import { mergeSigning, parseSigning, withSigning, type SigningValues } from '../git/signingModel';
-import { stackPaths, type GitTarget } from '../git/targets';
-import type { GitDraftsController } from '../git/useGitDrafts';
+import type { FileDraft, GitDrafts, ListDraft } from './draftTypes';
+import { fieldValue, savedFields, withField } from './fieldModel';
+import { newRowId, nextListDraft, type ListModel } from './listModels';
+import { mergeSigning, parseSigning, withSigning, type SigningValues } from './signingModel';
+import { stackPaths, type GitTarget } from './targets';
+import type { GitDraftsController } from './useGitDrafts';
 import type { FileChoice } from './FileSelectPill';
 
 export type ListDraftKey = 'alias' | 'urls' | 'hostRules' | 'credentials' | 'safeDirs' | 'custom';

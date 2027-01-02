@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import type { GitOverview } from '../../types/api';
 import { ComboInput } from '../ComboInput';
 import { inputClass, Labeled } from '../controls';
-import type { GitModuleDef } from '../git/catalog';
-import { SettingsCard } from '../git/SettingsCard';
+import type { GitModuleDef } from './catalog';
+import { SettingsCard } from './SettingsCard';
 import {
   mergeSigning,
   parseSigning,
@@ -11,8 +11,8 @@ import {
   withSigningKey,
   type SigningDraft,
   type SigningMode,
-} from '../git/signingModel';
-import { SIGNING_MODE_LABELS, signingKeyOptions } from '../git/signingOptions';
+} from './signingModel';
+import { SIGNING_MODE_LABELS, signingKeyOptions } from './signingOptions';
 import { FileSelectPill } from './FileSelectPill';
 import { PathPickerButton } from './PathPickerButton';
 import {

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { GitOverview } from '../../types/api';
 import { ComboInput } from '../ComboInput';
-import { FileSelectPill, type FileChoice } from '../gitnew/FileSelectPill';
+import { FileSelectPill, type FileChoice } from './FileSelectPill';
 import { StatusBadge } from '../StatusBadge';
 import { inputClass, Labeled } from '../controls';
 import type { FileDraft } from './draftTypes';
