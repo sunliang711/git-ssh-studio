@@ -1,0 +1,167 @@
+package remote
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Failure says why a computer could not be used, for callers that offer a way out.
+type Failure string
+
+const (
+	HostKeyUnknown Failure = "host_key_unknown"
+	HostKeyChanged Failure = "host_key_changed"
+	AuthFailed     Failure = "auth"
+	Unreachable    Failure = "unreachable"
+	// Unsupported means the computer answered, but not with a usable POSIX shell.
+	Unsupported Failure = "unsupported"
+)
+
+// Error is a failure to use a computer. Anything that goes wrong in a script is not one.
+type Error struct {
+	Kind    Failure
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Conn runs commands on one SSH host. Commands within a minute of each other share a connection, so that a key
+// agent asks only once.
+type Conn struct {
+	alias string
+	args  []string
+}
+
+// A socket path may have 104 bytes on macOS and 108 on Linux, with the final zero. While connecting, ssh appends
+// a dot and 16 characters to it.
+const maxSocketPath = 103 - 17
+
+// Dial prepares a connection to the host with the given alias, which must have been validated. Sockets of
+// shared connections are kept in socketDir. Nothing is sent before the first command.
+func Dial(alias, socketDir string) *Conn {
+	args := append([]string{"-T"}, Options(ConnectTimeout)...)
+	args = append(args,
+		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+		// Unknown and changed host keys are for the user to judge, whatever the SSH config says.
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+		"-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no",
+	)
+	// %C is a hash of 40 characters over the address, port, user and jump host.
+	socket := filepath.Join(socketDir, "%C")
+	if len(socket)-len("%C")+40 <= maxSocketPath && os.MkdirAll(socketDir, 0o700) == nil {
+		// Percent signs in the folder name are not placeholders.
+		socket = filepath.Join(strings.ReplaceAll(socketDir, "%", "%%"), "%C")
+		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+quoteOption(socket), "-o", "ControlPersist=60")
+	} else {
+		args = append(args, "-o", "ControlMaster=no", "-o", "ControlPath=none")
+	}
+	return &Conn{alias: alias, args: args}
+}
+
+// quoteOption keeps an option value with spaces in one piece.
+func quoteOption(v string) string {
+	if strings.ContainsAny(v, " \t") {
+		return `"` + v + `"`
+	}
+	return v
+}
+
+// Run executes a command with the login shell of the other side and returns what it printed. A command that
+// fails is an *exec.ExitError, a connection that fails an *Error. stdin may carry a password: it is passed on
+// and nothing else is done with it.
+func (c *Conn) Run(ctx context.Context, command string, stdin io.Reader) (stdout, stderr string, err error) {
+	var out, errOut bytes.Buffer
+	cmd := exec.CommandContext(ctx, "ssh", append(append([]string{}, c.args...), c.alias, command)...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, &out, &errOut
+	// A shared connection that stays in the background must not keep this waiting.
+	cmd.WaitDelay = 2 * time.Second
+	err = cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		err = &Error{Unreachable, fmt.Sprintf("连接 %s 超时", c.alias)}
+	case !errors.As(err, &exit):
+		err = fmt.Errorf("运行 ssh 失败: %w", err)
+	case exit.ExitCode() == 255:
+		err = c.explain(errOut.String())
+	}
+	return out.String(), errOut.String(), err
+}
+
+func (c *Conn) explain(stderr string) *Error {
+	has := func(s string) bool { return strings.Contains(stderr, s) }
+	switch {
+	case has("REMOTE HOST IDENTIFICATION HAS CHANGED"):
+		return &Error{HostKeyChanged, fmt.Sprintf("%s 的主机指纹和以前记录的不一样，请先在「SSH 主机」里核对", c.alias)}
+	case has("Host key verification failed"):
+		return &Error{HostKeyUnknown, fmt.Sprintf("还没有确认过 %s 的主机指纹，请先在终端里连接一次并核对", c.alias)}
+	case has("Permission denied"), has("Too many authentication failures"):
+		return &Error{AuthFailed, fmt.Sprintf("%s 拒绝登录，需要能免密登录", c.alias)}
+	}
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	return &Error{Unreachable, fmt.Sprintf("连不上 %s: %s", c.alias, strings.TrimSpace(lines[len(lines)-1]))}
+}
+
+// File is a file to upload. The name may contain folders.
+type File struct {
+	Name    string
+	Content string
+}
+
+// Upload puts files into a new temporary folder that only the login user can read, and returns its path. The
+// caller removes the folder.
+func (c *Conn) Upload(ctx context.Context, files []File) (dir string, err error) {
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	for _, f := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: 0o600, Size: int64(len(f.Content))}); err != nil {
+			return "", err
+		}
+		if _, err := io.WriteString(tw, f.Content); err != nil {
+			return "", err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return "", err
+	}
+	mark, err := NewMark()
+	if err != nil {
+		return "", err
+	}
+	// One line without backslashes, because the login shell may be csh or fish.
+	script := `umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/opsctl.XXXXXXXXXX") || exit 1; ` +
+		`if tar -xof - -C "$d"; then echo "` + mark + ` $d"; else rm -rf "$d"; exit 1; fi`
+	out, stderr, err := c.Run(ctx, "sh -c "+Quote(script), &archive)
+	var failure *Error
+	if errors.As(err, &failure) {
+		return "", err
+	}
+	for line := range strings.Lines(out) {
+		if dir, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), mark+" "); ok && strings.HasPrefix(dir, "/") {
+			return dir, nil
+		}
+	}
+	if strings.Contains(stderr, "mktemp:") || strings.Contains(stderr, "tar:") {
+		return "", fmt.Errorf("无法在 %s 上创建临时文件: %s", c.alias, strings.TrimSpace(stderr))
+	}
+	return "", &Error{Unsupported, fmt.Sprintf("%s 没有标准的命令行环境，不支持查看状态", c.alias)}
+}
+
+// Remove deletes a folder made by Upload. It is a second try for when the script in it could not do so itself.
+func (c *Conn) Remove(ctx context.Context, dir string) {
+	_, _, _ = c.Run(ctx, "rm -rf "+Quote(dir), nil)
+}
