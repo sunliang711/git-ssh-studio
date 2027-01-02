@@ -22,6 +22,12 @@ type Reader struct {
 // Overview gathers global Git settings, includeIf rules, signing readiness, and credential helpers.
 func (r *Reader) Overview() (*Overview, error) {
 	globalVals := r.readGitFileAll(r.Paths.GitConfig)
+	// Identity and signing may live entirely in an included file, for example an applied Git profile.
+	for key, values := range r.readIncludedValues() {
+		if len(globalVals[key]) == 0 {
+			globalVals[key] = values
+		}
+	}
 
 	ov := &Overview{
 		GlobalUser: UserIdentity{
@@ -313,15 +319,32 @@ func (r *Reader) resolveConfigPathFrom(baseFile, rawPath string) string {
 }
 
 func (r *Reader) readGitFileAll(path string) map[string][]string {
-	result := make(map[string][]string)
 	if !fileExists(path) {
-		return result
+		return make(map[string][]string)
 	}
 	out, err := r.gitCmd("", "config", "--file", path, "--list").Output()
 	if err != nil {
-		return result
+		return make(map[string][]string)
 	}
-	scanner := bufio.NewScanner(strings.NewReader(string(out)))
+	return parseKeyValues(string(out))
+}
+
+// readIncludedValues lists ~/.gitconfig with plain includes followed. It runs from the root folder so
+// that per-directory conditions of the current repository do not leak into the global view.
+func (r *Reader) readIncludedValues() map[string][]string {
+	if !fileExists(r.Paths.GitConfig) {
+		return nil
+	}
+	out, err := r.gitCmd("/", "config", "--file", r.Paths.GitConfig, "--includes", "--list").Output()
+	if err != nil {
+		return nil
+	}
+	return parseKeyValues(string(out))
+}
+
+func parseKeyValues(out string) map[string][]string {
+	result := make(map[string][]string)
+	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
 		k, v, ok := strings.Cut(scanner.Text(), "=")
 		if !ok {
