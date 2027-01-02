@@ -1,6 +1,7 @@
 package sshcfg
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -190,5 +191,86 @@ exit 255
 	}
 	if !inspFinal.HasExisting || !inspFinal.ExistingMatch || inspFinal.ExistingFingerprint != fp2 {
 		t.Fatalf("expected final match with fp2, got %+v", inspFinal)
+	}
+}
+
+func TestProbeHostDetectsOSAndRouterOS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	bin := t.TempDir()
+	fakeSSH := `#!/bin/sh
+last=""
+for arg in "$@"; do
+  last="$arg"
+done
+for arg in "$@"; do
+  if [ "$arg" = -G ]; then
+    printf 'hostname 127.0.0.1\nuser demo\nport %s\n' "` + port + `"
+    exit 0
+  fi
+done
+case "$last" in
+  *"uname -s"*)
+    # Previous argument is the alias.
+    alias=""
+    prev=""
+    for arg in "$@"; do
+      alias="$prev"
+      prev="$arg"
+    done
+    if [ "$alias" = "shros" ]; then
+      echo "bad command name sh (line 1 column 1)"
+      exit 1
+    fi
+    printf 'Linux\nDebian GNU/Linux 12 (bookworm)\n'
+    exit 0
+    ;;
+  "/system resource print")
+    printf 'version: 7.25.3\nboard-name: RB450Gx4\narchitecture-name: arm\nplatform: MikroTik\n'
+    exit 0
+    ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fakeSSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	home := t.TempDir()
+	p, err := paths.Discover(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Reader{Paths: p}
+
+	linuxRes, err := r.ProbeHost("linux-box")
+	if err != nil {
+		t.Fatalf("ProbeHost linux-box failed: %v", err)
+	}
+	if !linuxRes.SSHAuthOK || linuxRes.Unsupported || linuxRes.RemoteOS != "Debian GNU/Linux 12 (bookworm)" {
+		t.Fatalf("unexpected linux probe: %+v", linuxRes)
+	}
+
+	rosRes, err := r.ProbeHost("shros")
+	if err != nil {
+		t.Fatalf("ProbeHost shros failed: %v", err)
+	}
+	if !rosRes.SSHAuthOK || !rosRes.Unsupported || rosRes.RemoteOS != "MikroTik RouterOS 7.25.3 (RB450Gx4)" {
+		t.Fatalf("unexpected RouterOS probe: %+v", rosRes)
 	}
 }

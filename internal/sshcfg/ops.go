@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ops-studio/internal/remote"
 )
 
 func sshCmdWithConfig(homeDir, sshConfig string, args ...string) *exec.Cmd {
@@ -79,16 +81,17 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 		res.TCPReachable = true
 	}
 
-	// Non-interactive SSH auth check with strict timeout.
+	// Non-interactive SSH auth check with strict timeout, also inspecting the remote OS in the same session.
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
+	const osProbeCmd = `sh -c 'uname -s; if [ -r /etc/os-release ]; then . /etc/os-release; printf "%s\n" "${PRETTY_NAME:-$NAME}"; elif command -v sw_vers >/dev/null 2>&1; then printf "macOS %s\n" "$(sw_vers -productVersion)"; fi'`
 	probeArgs := []string{
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=5",
 		"-o", "NumberOfPasswordPrompts=0",
 	}
 	probeArgs = append(probeArgs, r.knownHostsOverrideArgs(resolved)...)
-	probeArgs = append(probeArgs, alias, "true")
+	probeArgs = append(probeArgs, alias, osProbeCmd)
 	cmd := sshCmdWithConfigContext(ctx, r.Paths.HomeDir, r.Paths.SSHConfig, probeArgs...)
 	out, sshErr := cmd.CombinedOutput()
 	txt := strings.TrimSpace(string(out))
@@ -103,13 +106,33 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 
 	if sshErr == nil {
 		res.SSHAuthOK = true
+		res.RemoteOS = parsePOSIXProbeOS(txt)
 		res.Message = "SSH 免密认证与连通性正常"
 		return res, nil
 	}
 	// GitLab/GitHub SSH servers reject shell execution ("Hi ... You've successfully authenticated" or "Welcome to GitLab").
 	if strings.Contains(txt, "successfully authenticated") || strings.Contains(txt, "Welcome to GitLab") {
 		res.SSHAuthOK = true
+		res.Unsupported = true
+		res.RemoteOS = "Git 服务"
 		res.Message = "Git SSH 认证成功（服务端禁用交互 Shell 属正常现象）"
+		return res, nil
+	}
+	if strings.Contains(txt, "bad command name") {
+		res.SSHAuthOK = true
+		res.Unsupported = true
+		res.RemoteOS = "RouterOS"
+		res.Message = "非标准 Linux Shell（RouterOS），SSH 登录正常但不支持远程工具"
+		rosCtx, rosCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer rosCancel()
+		rosArgs := append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "NumberOfPasswordPrompts=0"}, r.knownHostsOverrideArgs(resolved)...)
+		rosArgs = append(rosArgs, alias, "/system resource print")
+		if rosOut, rosErr := sshCmdWithConfigContext(rosCtx, r.Paths.HomeDir, r.Paths.SSHConfig, rosArgs...).CombinedOutput(); rosErr == nil {
+			if parsed, ok := remote.ParseRouterOSResource(string(rosOut)); ok {
+				res.RemoteOS = parsed.DisplayOS()
+				res.Message = fmt.Sprintf("检测到 %s，SSH 登录正常，但不支持 Linux 远程工具", parsed.DisplayOS())
+			}
+		}
 		return res, nil
 	}
 	defaultKH := filepath.Join(r.Paths.SSHDir, "known_hosts")
@@ -139,6 +162,26 @@ func (r *Reader) ProbeHost(alias string) (*ProbeResult, error) {
 	}
 	res.Message = txt
 	return res, nil
+}
+
+func parsePOSIXProbeOS(out string) string {
+	var lines []string
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if lines[0] != "Linux" && lines[0] != "Darwin" {
+		return ""
+	}
+	if len(lines) >= 2 {
+		return lines[1]
+	}
+	return lines[0]
 }
 
 const maxKnownHostScanWorkers = 32

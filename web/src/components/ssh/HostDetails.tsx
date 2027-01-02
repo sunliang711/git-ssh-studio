@@ -59,11 +59,12 @@ export const HostDetails: React.FC<HostDetailsProps> = ({
   return (
     <div className="space-y-4 border-t border-slate-800/70 bg-slate-950/40 px-4 py-4">
       {host.note && <p className="text-xs whitespace-pre-line text-slate-300">{host.note}</p>}
-      {probe && !probe.ssh_auth_ok && (
+      {probe && (!probe.ssh_auth_ok || probe.unsupported) && (
         <div className="space-y-2 text-xs">
           <p className="text-slate-200">{probeStatus(probe).hint}</p>
           <p className="font-mono text-[11px] break-words text-slate-500">
-            {probe.resolved_to} · {probe.message}
+            {probe.resolved_to}
+            {probe.remote_os ? ` · ${probe.remote_os}` : ''} · {probe.message}
           </p>
           {onTrustFingerprint &&
             (probeKind(probe) === 'host_key_unknown' || probeKind(probe) === 'host_key_changed') && (

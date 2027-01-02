@@ -367,10 +367,12 @@ POST /api/ssh/probe/{alias}: object
   message: string
   offending_key_type?: string
   remote_fingerprint?: string
+  remote_os?: string
   resolved_to: string
   ssh_auth_ok: bool
   tcp_millis: number
   tcp_reachable: bool
+  unsupported?: bool
 
 POST /api/ssh/hosts: object
   backup_id?: string

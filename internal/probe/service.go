@@ -115,7 +115,16 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 		if status, err = s.load(alias); err != nil {
 			return nil, err
 		}
-		status.Failure = &Failure{Kind: failure.Kind, Message: failure.Message, At: now}
+		msg := failure.Message
+		if failure.Kind == remote.Unsupported {
+			if rosHost, ok := probeRouterOS(ctx, s.Dial(ctx, alias)); ok {
+				status.Host = rosHost
+				status.ProbedAt = &now
+				status.Tools = nil
+				msg = fmt.Sprintf("检测到 %s，暂不支持 Linux 远程工具（请到「RouterOS 脚本」页面管理）", rosHost.OS)
+			}
+		}
+		status.Failure = &Failure{Kind: failure.Kind, Message: msg, At: now}
 	case err != nil:
 		return nil, err
 	default:
@@ -150,6 +159,30 @@ func (s *Service) Probe(ctx context.Context, alias, sudoPassword string) (*Statu
 // Dial prepares a connection that is shared with the probes.
 func (s *Service) Dial(ctx context.Context, alias string) *remote.Conn {
 	return remote.Dial(ctx, alias, filepath.Join(s.Paths.StateDir, "ssh"))
+}
+
+func probeRouterOS(ctx context.Context, conn *remote.Conn) (*Host, bool) {
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, _, err := conn.Run(probeCtx, "/system resource print", nil)
+	if err != nil {
+		return nil, false
+	}
+	res, ok := remote.ParseRouterOSResource(out)
+	if !ok {
+		return nil, false
+	}
+	return &Host{
+		System:          "RouterOS",
+		OS:              res.DisplayOS(),
+		Arch:            res.Arch,
+		UptimeSeconds:   res.UptimeSeconds,
+		CPUs:            res.CPUs,
+		MemoryTotal:     res.MemoryTotal,
+		MemoryAvailable: res.MemoryAvailable,
+		DiskTotal:       res.DiskTotal,
+		DiskFree:        res.DiskFree,
+	}, true
 }
 
 func hostFacts(values map[string]string) *Host {

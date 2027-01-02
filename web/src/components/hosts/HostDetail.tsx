@@ -112,9 +112,9 @@ export const HostDetail: React.FC<{
         </div>
         {host.failure && (
           <div className="mt-3 space-y-2">
-            <Notice tone="error">
+            <Notice tone={host.failure.kind === 'unsupported' ? 'info' : 'error'}>
               {host.failure.message}
-              {host.host && '。下面是上次读到的内容'}
+              {host.host && host.failure.kind !== 'unsupported' && '。下面是上次读到的内容'}
             </Notice>
             {(host.failure.kind === 'host_key_unknown' || host.failure.kind === 'host_key_changed') && (
               <div>

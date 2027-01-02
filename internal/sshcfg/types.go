@@ -86,6 +86,8 @@ type ProbeResult struct {
 	TCPReachable      bool   `json:"tcp_reachable"`
 	TCPMillis         int64  `json:"tcp_millis"`
 	SSHAuthOK         bool   `json:"ssh_auth_ok"`
+	Unsupported       bool   `json:"unsupported,omitempty"`
+	RemoteOS          string `json:"remote_os,omitempty"`
 	KnownHostOK       bool   `json:"known_host_ok"`
 	KnownHostConflict bool   `json:"known_host_conflict"`
 	KnownHostTarget   string `json:"known_host_target,omitempty"`

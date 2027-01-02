@@ -397,8 +397,27 @@ func TestBuiltin(t *testing.T) {
 	for _, tool := range Builtin().Tools {
 		ids = append(ids, tool.ID)
 	}
-	if want := []string{"fail2ban", "journald-limit", "swap"}; !slices.Equal(ids, want) {
+	if want := []string{"fail2ban", "journald-limit", "sudo", "swap"}; !slices.Equal(ids, want) {
 		t.Errorf("got %v, want %v", ids, want)
+	}
+	sudoTool := Builtin().Tool("sudo")
+	grant := sudoTool.Action("grant")
+	if grant == nil || len(grant.Params) != 1 || grant.Params[0].Name != "username" || grant.Params[0].Current != "current_user" {
+		t.Fatalf("unexpected sudo grant action: %+v", grant)
+	}
+	env := Env{
+		State: State{
+			Read:   true,
+			Values: map[string]string{"installed": "true", "visudo": "true", "current_user": "alice"},
+		},
+		Params: map[string]string{"username": "root"},
+	}
+	if issues := sudoTool.Check(grant, env); len(issues) == 0 {
+		t.Fatal("expected root username to be blocked by condition")
+	}
+	env.Params["username"] = "deploy"
+	if issues := sudoTool.Check(grant, env); len(issues) != 0 {
+		t.Fatalf("expected custom non-root username to pass conditions, got %+v", issues)
 	}
 }
 

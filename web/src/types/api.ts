@@ -287,6 +287,8 @@ export interface SSHProbeResult {
   tcp_reachable: boolean;
   tcp_millis: number;
   ssh_auth_ok: boolean;
+  unsupported?: boolean;
+  remote_os?: string;
   known_host_ok: boolean;
   known_host_conflict: boolean;
   known_host_target?: string;

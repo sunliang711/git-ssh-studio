@@ -148,7 +148,7 @@ export function useHostChecks(onNotify: (tone: 'ok' | 'error', text: string) => 
 
 export type HostChecks = ReturnType<typeof useHostChecks>;
 
-export type ProbeKind = 'ok' | 'unreachable' | 'host_key_unknown' | 'host_key_changed' | 'auth';
+export type ProbeKind = 'ok' | 'unsupported' | 'unreachable' | 'host_key_unknown' | 'host_key_changed' | 'auth';
 
 export interface ProbeStatus {
   kind: ProbeKind;
@@ -161,6 +161,7 @@ export interface ProbeStatus {
 const UNREACHABLE = /refused|timed out|timeout|no route|could not resolve|unreachable|connection closed/i;
 
 export function probeKind(res: SSHProbeResult): ProbeKind {
+  if (res.ssh_auth_ok && res.unsupported) return 'unsupported';
   if (res.ssh_auth_ok) return 'ok';
   if (res.known_host_conflict) return 'host_key_changed';
   if (!res.tcp_reachable || UNREACHABLE.test(res.message)) return 'unreachable';
@@ -173,6 +174,13 @@ export function probeStatus(res: SSHProbeResult): ProbeStatus {
   switch (kind) {
     case 'ok':
       return { kind, tone: 'ok', label: '可以登录', hint: '' };
+    case 'unsupported':
+      return {
+        kind,
+        tone: 'warn',
+        label: '不支持',
+        hint: res.message || (res.remote_os ? `${res.remote_os}：SSH 可以登录，但不支持 Linux 远程工具。` : 'SSH 可以登录，但不支持 Linux 远程工具。'),
+      };
     case 'host_key_changed':
       return {
         kind,

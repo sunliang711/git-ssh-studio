@@ -1,0 +1,62 @@
+# ops-studio 的工具说明书：声明页面显示什么、能执行什么、什么情况下不许执行。
+schema: 1
+id: sudo
+title: 免密 sudo
+category: 安全
+files: [enableSudo.sh]
+entry: enableSudo.sh
+requires:
+  commands: [bash, sudo, visudo]
+
+probe:
+  script: probe.sh
+  root: optional
+  timeout: 15s
+
+status:
+  fields:
+    - {key: installed, label: 已安装 sudo, type: bool, guard: true}
+    - {key: visudo, label: 支持 visudo 校验, type: bool, guard: true}
+    - {key: current_user, label: 当前登录用户, type: text}
+    - {key: current_nopasswd, label: 当前用户已免密, type: bool, compare: true}
+    - {key: managed_count, label: 已配置免密用户数, type: int, root: true, guard: true}
+  tables:
+    - key: users
+      label: 免密 sudo 用户
+      id: [username]
+      root: true
+      columns:
+        - {key: username, label: 用户名, type: text}
+        - {key: file, label: 规则文件, type: text}
+        - {key: managed, label: 由脚本管理, type: bool, guard: true}
+
+actions:
+  - id: grant
+    title: 开启免密 sudo
+    risk: danger
+    warning: 开启后指定用户执行 sudo 不再需要密码，请确保其 SSH 私钥安全。
+    root: true
+    timeout: 1m
+    conditions:
+      - {left: status.installed, op: equals, value: true, message: 这台机器没有安装 sudo}
+      - {left: status.visudo, op: equals, value: true, message: 这台机器缺少 visudo，无法校验配置}
+      - {left: param.username, op: not_equals, value: root, message: root 用户无需配置免密 sudo}
+    params:
+      - {name: username, label: 目标用户名, type: text, current: current_user, required: true, help: 默认填当前登录用户，也可以指定其他已存在的 Linux 用户}
+    steps: [[grant, {param: username, flag: --user}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: users, has: {username: param.username, managed: true}}
+
+  - id: revoke
+    title: 撤销免密
+    risk: change
+    root: true
+    timeout: 1m
+    row: users
+    conditions:
+      - {left: row.managed, op: equals, value: true, hide: true, message: 只能撤销由本工具创建的免密规则}
+    steps: [[revoke, --user, {row: username}]]
+    preview: {append: [--dry-run]}
+    expect:
+      - {table: users, lacks: {username: row.username}}

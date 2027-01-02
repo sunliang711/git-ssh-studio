@@ -333,3 +333,36 @@ func TestProbeRejectsBadInput(t *testing.T) {
 		t.Error("nothing should have run")
 	}
 }
+
+func TestProbeRouterOSFallback(t *testing.T) {
+	s := newService(t)
+	bin := t.TempDir()
+	fakeSSH := `#!/bin/sh
+last=""
+for arg in "$@"; do last="$arg"; done
+if [ "$last" = "/system resource print" ]; then
+  printf 'uptime: 21h45m14s\nversion: 7.25.3\nfree-memory: 932.6MiB\ntotal-memory: 1024.0MiB\ncpu-count: 4\nfree-hdd-space: 421.7MiB\ntotal-hdd-space: 512.0MiB\narchitecture-name: arm\nboard-name: RB450Gx4\nplatform: MikroTik\n'
+  exit 0
+fi
+echo "bad command name sh (line 1 column 1)"
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fakeSSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	st, err := s.Probe(context.Background(), "shros", "")
+	if err != nil {
+		t.Fatalf("Probe shros failed: %v", err)
+	}
+	if st.Failure == nil || st.Failure.Kind != remote.Unsupported {
+		t.Fatalf("expected unsupported failure, got %+v", st.Failure)
+	}
+	if st.Host == nil || st.Host.System != "RouterOS" || st.Host.OS != "MikroTik RouterOS 7.25.3 (RB450Gx4)" || st.Host.Arch != "arm" {
+		t.Fatalf("unexpected RouterOS host facts: %+v", st.Host)
+	}
+	if !strings.Contains(st.Failure.Message, "MikroTik RouterOS 7.25.3 (RB450Gx4)") {
+		t.Fatalf("expected failure message to mention RouterOS, got %q", st.Failure.Message)
+	}
+}

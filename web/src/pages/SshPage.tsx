@@ -322,7 +322,7 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                           {h.layer === 'shared' ? '同步' : '仅本机'}
                         </div>
 
-                        <div className="hidden items-center gap-2 text-[12px] md:flex">
+                        <div className="hidden min-w-0 items-center gap-2 text-[12px] md:flex">
                           <LiveDot
                             tone={
                               probing
@@ -337,19 +337,26 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
                             }
                             pulse={probing}
                           />
-                          <span
-                            className={
-                              status?.tone === 'ok'
-                                ? 'text-[var(--gs-ok-text)]'
-                                : status?.tone === 'error'
-                                  ? 'text-[var(--gs-danger-text)]'
-                                  : status?.tone === 'warn'
-                                    ? 'text-[var(--gs-warn-text)]'
-                                    : 'text-[var(--gs-text-3)]'
-                            }
-                          >
-                            {probing ? '测试中…' : status?.label ?? '未测试'}
-                          </span>
+                          <div className="min-w-0">
+                            <div
+                              className={
+                                status?.tone === 'ok'
+                                  ? 'text-[var(--gs-ok-text)]'
+                                  : status?.tone === 'error'
+                                    ? 'text-[var(--gs-danger-text)]'
+                                    : status?.tone === 'warn'
+                                      ? 'text-[var(--gs-warn-text)]'
+                                      : 'text-[var(--gs-text-3)]'
+                              }
+                            >
+                              {probing ? '测试中…' : status?.label ?? '未测试'}
+                            </div>
+                            {!probing && probe?.remote_os && (
+                              <div className="truncate text-[11px] text-[var(--gs-text-3)]" title={probe.remote_os}>
+                                {probe.remote_os}
+                              </div>
+                            )}
+                          </div>
                         </div>
 
                         <div
@@ -551,28 +558,40 @@ const SshHosts: React.FC<SshPageProps & { ssh: SSHOverview }> = ({
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gs-divider)] pt-4">
-                <div className="flex items-center gap-2 text-[13px]">
+                <div className="flex min-w-0 items-center gap-2 text-[13px]">
                   {isTestable(selectedHost) && (
                     <>
-                      <LiveDot
-                        tone={
-                          checks.probing.has(selectedHost.primary_alias)
-                            ? 'warn'
-                            : checks.probes[selectedHost.primary_alias]?.ssh_auth_ok
-                              ? 'ok'
-                              : checks.probes[selectedHost.primary_alias]
-                                ? 'danger'
-                                : 'muted'
-                        }
-                        pulse={checks.probing.has(selectedHost.primary_alias)}
-                      />
-                      <span className="text-[var(--gs-text-2)]">
-                        {checks.probing.has(selectedHost.primary_alias)
-                          ? '正在测试连接…'
-                          : checks.probes[selectedHost.primary_alias]
-                            ? probeStatus(checks.probes[selectedHost.primary_alias]).label
-                            : '尚未测试'}
-                      </span>
+                      {(() => {
+                        const p = checks.probes[selectedHost.primary_alias];
+                        const st = p ? probeStatus(p) : undefined;
+                        return (
+                          <>
+                            <LiveDot
+                              tone={
+                                checks.probing.has(selectedHost.primary_alias)
+                                  ? 'warn'
+                                  : st?.tone === 'ok'
+                                    ? 'ok'
+                                    : st?.tone === 'error'
+                                      ? 'danger'
+                                      : st?.tone === 'warn'
+                                        ? 'warn'
+                                        : 'muted'
+                              }
+                              pulse={checks.probing.has(selectedHost.primary_alias)}
+                            />
+                            <span className="truncate text-[var(--gs-text-2)]">
+                              {checks.probing.has(selectedHost.primary_alias)
+                                ? '正在测试连接…'
+                                : st
+                                  ? p?.remote_os
+                                    ? `${st.label} · ${p.remote_os}`
+                                    : st.label
+                                  : '尚未测试'}
+                            </span>
+                          </>
+                        );
+                      })()}
                     </>
                   )}
                 </div>
