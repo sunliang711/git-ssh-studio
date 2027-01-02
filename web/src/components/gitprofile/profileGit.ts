@@ -16,7 +16,7 @@ import { buildTargets, resolvePath, type GitTarget } from '../git/targets';
 import { FILE_REF_PREFIX, findLayer } from './profileModel';
 
 /*
- * 「Git 配置 (New)」的界面认识的是一组配置文件。这里把档案的两层翻译成两个虚拟文件：
+ * 设置界面认识的是一组配置文件。这里把档案的两层翻译成两个虚拟文件：
  * 公共层当主配置，机器层排在它后面，优先级正好一致；保存时再翻译回各层。
  */
 
@@ -115,7 +115,7 @@ export function profileOverview(state: GitProfileState, machine: string, local: 
 }
 
 export const profileTargets = (git: GitOverview, drafts: GitDrafts, machine: string): GitTarget[] =>
-  buildTargets(git, drafts, true).map((t) => {
+  buildTargets(git, drafts).map((t) => {
     if (t.path === COMMON_PATH) return { ...t, layerLabel: '公共层', displayPath: '所有机器都会用到' };
     if (t.path === MACHINE_PATH) return { ...t, title: machine, layerLabel: machine, displayPath: '只用于这台机器' };
     return t;

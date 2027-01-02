@@ -84,7 +84,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			Status:     "error",
 			Title:      "默认的 Git 身份没填完整",
 			Detail:     "缺少名字或邮箱，提交代码时 Git 会报错或用错身份",
-			Suggestion: "在 Git 配置页填好默认身份",
+			Suggestion: "在 Git 档案页填好默认身份，再应用到本机",
 		})
 	} else {
 		add(CheckItem{
@@ -114,7 +114,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 				Status:     "warn",
 				Title:      "1Password 还不能给提交签名",
 				Detail:     onePasswordProblem(ov.Signing.OnePasswordBinReady),
-				Suggestion: "打开 1Password，在 设置 → 开发者 里启用 SSH 代理；或者在 Git 配置页改用本地密钥",
+				Suggestion: "打开 1Password，在 设置 → 开发者 里启用 SSH 代理；或者在 Git 档案页改用本地密钥",
 			})
 		}
 	case "local":
@@ -133,7 +133,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 				Status:     "error",
 				Title:      "签名用的密钥文件不存在，提交会失败",
 				Detail:     "找不到 " + ov.Signing.SigningKey,
-				Suggestion: "在 Git 配置页换一把密钥，或改用 1Password",
+				Suggestion: "在 Git 档案页换一把密钥，或改用 1Password",
 			})
 		}
 	default:
@@ -143,7 +143,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			Status:     "warn",
 			Title:      "提交没有签名",
 			Detail:     "GitHub 上不会显示 Verified 标记",
-			Suggestion: "需要的话，在 Git 配置页开启签名",
+			Suggestion: "需要的话，在 Git 档案页开启签名",
 		})
 	}
 
@@ -166,7 +166,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			Status:     "warn",
 			Title:      fmt.Sprintf("有 %d 条身份规则可能不生效", len(brokenRules)),
 			Detail:     strings.Join(brokenRules, "；") + "：冒号后面直接写 `**` 匹配不到 `org/repo.git` 这样带斜杠的地址",
-			Suggestion: "在 Git 配置页把结尾改成 `git@域名:*/**`，再用「这个仓库会用谁的身份」检查一下",
+			Suggestion: "在 Git 档案页把结尾改成 `git@域名:*/**`，应用后用「检查仓库身份」看一下",
 		})
 	} else {
 		add(CheckItem{
@@ -190,7 +190,7 @@ func (r *Runner) checkGit(add func(CheckItem)) {
 			Status:     "warn",
 			Title:      fmt.Sprintf("设置了 %d 个保存密码的方式", len(ov.CredentialHelpers)),
 			Detail:     "Git 会依次问每一个：" + strings.Join(parts, " → "),
-			Suggestion: "在 Git 配置页只保留需要的一个",
+			Suggestion: "在 Git 档案页只保留需要的一个",
 		})
 	}
 }

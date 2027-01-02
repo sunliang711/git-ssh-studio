@@ -91,15 +91,10 @@ export interface GitSigningRequest {
   gpg_program?: string;
   tag_gpg_sign?: boolean;
   allowed_signers_file?: string;
-  sync_allowed_signers: boolean;
 }
 
-/** 一次保存多个 Git 配置文件的全部改动。 */
-export interface GitBatchPayload {
-  summary?: string;
-  allow_external_paths?: boolean;
-  include_order?: { before_main: string[]; after_main: string[] };
-  delete_include_ifs?: string[];
+/** 设置界面里各个文件的全部改动，保存前再翻译成对档案各层的修改。 */
+export interface GitSettingsChanges {
   delete_include_if_rules?: { condition: string; source_file?: string }[];
   include_ifs?: {
     original_condition?: string;
@@ -114,7 +109,6 @@ export interface GitBatchPayload {
     file_path?: string;
     entries: { principal: string; key_type: string; public_key: string; comment?: string }[];
   };
-  dry_run: boolean;
 }
 
 export interface GitIncludeRule {

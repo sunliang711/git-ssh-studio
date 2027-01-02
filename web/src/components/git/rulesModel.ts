@@ -105,8 +105,7 @@ export function suggestRulePath(kind: ConditionKind, value: string, dirPrefix = 
 }
 
 export interface RuleChanges {
-  deletes: string[];
-  deleteRules: { condition: string; source_file?: string }[];
+  deletes: { condition: string; source_file?: string }[];
   upserts: {
     original_condition?: string;
     original_source_file?: string;
@@ -116,18 +115,16 @@ export interface RuleChanges {
   }[];
 }
 
-export function ruleChanges(base: RuleRow[], rows: RuleRow[], sourceAware = false): RuleChanges {
+export function ruleChanges(base: RuleRow[], rows: RuleRow[]): RuleChanges {
   const remaining = new Set(rows.map((r) => r.id));
   const before = new Map(base.map((r) => [r.id, r]));
   const removedRows = base.filter((r) => !remaining.has(r.id));
-  const deletes = new Set(removedRows.map((r) => r.original!));
   const deletedKeys = new Set(
     removedRows.map((r) => `${r.originalSourceFile || ''}::${r.original!}`),
   );
 
   return {
-    deletes: Array.from(deletes),
-    deleteRules: removedRows.map((r) => ({
+    deletes: removedRows.map((r) => ({
       condition: r.original!,
       source_file: r.originalSourceFile || undefined,
     })),
@@ -136,19 +133,15 @@ export function ruleChanges(base: RuleRow[], rows: RuleRow[], sourceAware = fals
         const old = before.get(r.id);
         if (!old) return true;
         const key = `${r.originalSourceFile || ''}::${r.original!}`;
-        if (sourceAware ? deletedKeys.has(key) : deletes.has(r.original!)) return true;
-        return (
-          old.condition !== r.condition ||
-          old.path !== r.path ||
-          (sourceAware && old.sourceFile !== r.sourceFile)
-        );
+        if (deletedKeys.has(key)) return true;
+        return old.condition !== r.condition || old.path !== r.path || old.sourceFile !== r.sourceFile;
       })
       .map((r) => ({
         original_condition: r.original ?? undefined,
-        original_source_file: sourceAware ? r.originalSourceFile || undefined : undefined,
+        original_source_file: r.originalSourceFile || undefined,
         condition: r.condition.trim(),
         raw_path: r.path.trim(),
-        source_file: sourceAware ? r.sourceFile || undefined : undefined,
+        source_file: r.sourceFile || undefined,
       })),
   };
 }

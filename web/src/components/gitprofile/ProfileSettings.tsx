@@ -4,18 +4,20 @@ import { gitProfileApi } from '../../api/client';
 import type { EditPreviewResponse, GitOverview, GitProfileState } from '../../types/api';
 import { SmallButton } from '../controls';
 import type { GitCategoryId } from '../git/catalog';
+import { EffectiveCheck } from '../git/EffectiveCheck';
 import { changeSummary, collectPending } from '../git/pending';
+import { homeOf } from '../git/targets';
 import type { GitDraftsController } from '../git/useGitDrafts';
 import { UnifiedSettings } from '../gitnew/UnifiedSettings';
 import { useUnifiedContext } from '../gitnew/useUnifiedContext';
 import { useSessionState } from '../useSessionState';
 import { layerPath, profileOverview, profileTargets, toSettingsPayload } from './profileGit';
-import { FILE_REF_PREFIX } from './profileModel';
+import { FILE_REF_PREFIX, localMachine } from './profileModel';
 
 interface ProfileSettingsProps {
   state: GitProfileState;
   machine: string;
-  /** 本机的 Git 总览，只用来列出可选的公钥。 */
+  /** 本机的 Git 总览，用来列出可选的公钥和检查仓库身份。 */
   localGit: GitOverview | null;
   controller: GitDraftsController;
   onOpenFiles: () => void;
@@ -27,7 +29,7 @@ interface ProfileSettingsProps {
   ) => void;
 }
 
-/** 档案的设置：和「Git 配置 (New)」同一套界面，只是写进公共层或机器层。 */
+/** 档案的设置：每一项写进公共层或机器层。 */
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   state,
   machine,
@@ -46,11 +48,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const git = useMemo(() => profileOverview(state, machine, localGit), [state, machine, localGit]);
   const targets = useMemo(() => profileTargets(git, drafts, machine), [git, drafts, machine]);
   const { changes, count, payload } = useMemo(
-    () =>
-      collectPending(git, drafts, targets, {
-        allowExternalPaths: true,
-        allowGlobalIdentityMove: true,
-      }),
+    () => collectPending(git, drafts, targets),
     [git, drafts, targets],
   );
   const profile = useMemo(() => ({ fileDir: FILE_REF_PREFIX, onOpenFiles }), [onOpenFiles]);
@@ -63,6 +61,12 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     defaultTargetPath: layerPath(machine),
     profile,
   });
+
+  // 检查的是本机已经装上的配置，所以只在对应本机的机器里显示。
+  const mine = localMachine(state);
+  const identityCheck = localGit && mine?.machine === machine && (
+    <EffectiveCheck home={homeOf(localGit)} pending={count > 0 || mine.target?.status !== 'current'} />
+  );
 
   const save = () =>
     onRequestDiff(
@@ -105,6 +109,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         category={category}
         onCategoryChange={setCategory}
         onFilterChange={setFilterPath}
+        identityExtra={identityCheck}
         onSave={save}
       />
     </div>

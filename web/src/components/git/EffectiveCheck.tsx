@@ -7,11 +7,12 @@ import { CopyField, PrimaryButton } from '../ui/primitives';
 
 interface EffectiveCheckProps {
   home: string;
-  hasUnsaved: boolean;
+  /** 还有没保存或没应用到本机的改动。 */
+  pending: boolean;
 }
 
 /** 输入一个仓库，看 Git 实际会用哪个身份提交。 */
-export const EffectiveCheck: React.FC<EffectiveCheckProps> = ({ home, hasUnsaved }) => {
+export const EffectiveCheck: React.FC<EffectiveCheckProps> = ({ home, pending }) => {
   const [input, setInput] = useState('');
   const [result, setResult] = useState<GitSimulateResult | null>(null);
   const [error, setError] = useState('');
@@ -48,9 +49,9 @@ export const EffectiveCheck: React.FC<EffectiveCheckProps> = ({ home, hasUnsaved
       <div>
         <h2 className="text-[15px] font-medium text-[var(--gs-text)]">检查仓库身份</h2>
         <p className="mt-1 text-[13px] text-[var(--gs-text-2)]">
-          输入仓库目录或远程地址，查看实际提交身份。
-          {hasUnsaved && (
-            <span className="ml-1 text-[var(--gs-warn-text)]">（当前仅按已保存配置检查）</span>
+          输入本机的仓库目录或远程地址，查看实际提交身份。
+          {pending && (
+            <span className="ml-1 text-[var(--gs-warn-text)]">（还没应用到本机的改动不算在内）</span>
           )}
         </p>
       </div>

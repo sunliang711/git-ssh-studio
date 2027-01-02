@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
 import type { GitOverview } from '../../types/api';
 import { ComboInput } from '../ComboInput';
 import { inputClass, Labeled } from '../controls';
@@ -19,7 +18,6 @@ import { PathPickerButton } from './PathPickerButton';
 import {
   buildFileChoices,
   clearSigningInTarget,
-  getTargetMeta,
   moveSigningBetweenTargets,
   resolveSigningAcrossScope,
 } from './unifiedModel';
@@ -37,14 +35,12 @@ interface UnifiedSigningCardProps {
   module: GitModuleDef;
   git: GitOverview;
   ctx: UnifiedCardContext;
-  signersEdited: boolean;
 }
 
 export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
   module,
   git,
   ctx,
-  signersEdited,
 }) => {
   const { allTargets, scopeTargets, stackIndexMap, defaultTarget, drafts, controller } = ctx;
   const [preferredPath, setPreferredPath] = useState<string | null>(null);
@@ -73,7 +69,6 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
     'gpg',
     'disabled',
   ];
-  const usesSSH = mode === 'local' || mode === '1password';
 
   const chooseMode = (next: SigningMode) => {
     if (next === mode) return;
@@ -125,33 +120,10 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
         />
       }
       onRevert={revertAll}
-      onClear={state.hasAnyValues && (!ctx.profile || target.path === ctx.defaultTarget.path) ? () => clearSigningInTarget(target, drafts, controller) : undefined}
+      onClear={state.hasAnyValues && target.path === defaultTarget.path ? () => clearSigningInTarget(target, drafts, controller) : undefined}
     >
-      {ctx.profile && state.overriddenTargets.length > 0 && (
+      {state.overriddenTargets.length > 0 && (
         <p className="text-[12px] text-[var(--gs-text-3)]">公共层也有签名设置，这里没填的项沿用公共层。</p>
-      )}
-      {!ctx.profile && state.overriddenTargets.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--gs-border)] bg-[var(--gs-warn-bg)] px-3 py-2 text-[12px] text-[var(--gs-warn-text)]">
-          <span>
-            另有低优先级文件也配了签名（已被覆盖）：
-            {state.overriddenTargets
-              .map((t) => {
-                const meta = getTargetMeta(t, stackIndexMap);
-                return `${meta.badge ? `${meta.badge} ` : ''}${meta.title}`;
-              })
-              .join('、')}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              for (const t of state.overriddenTargets) clearSigningInTarget(t, drafts, controller);
-            }}
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-black/15"
-          >
-            <Trash2 className="h-3 w-3" />
-            清理旧签名
-          </button>
-        </div>
       )}
 
       <div
@@ -250,27 +222,6 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
               </div>
             </Labeled>
           )}
-          {usesSSH && !ctx.profile && (
-            <Labeled label="授权签名者文件（一般不用填）">
-              <div className="flex items-center gap-1.5">
-                <input
-                  aria-label="授权签名者文件"
-                  value={values.allowedFile}
-                  onChange={(e) => set({ allowedFile: e.target.value })}
-                  placeholder={git.signing.allowed_signers_file}
-                  className={inputClass}
-                />
-                <PathPickerButton
-                  mode="file"
-                  value={values.allowedFile}
-                  fallbackPath={git.signing.allowed_signers_file}
-                  defaultFilename="allowed_signers"
-                  ariaLabel="选择授权签名者文件"
-                  onSelect={(p) => set({ allowedFile: p })}
-                />
-              </div>
-            </Labeled>
-          )}
         </div>
       )}
 
@@ -283,25 +234,6 @@ export const UnifiedSigningCard: React.FC<UnifiedSigningCardProps> = ({
           />
           新建标签时也签名
         </label>
-        {usesSSH && target.isGlobal && !ctx.profile && (
-          <label className="inline-flex items-start gap-2">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              disabled={signersEdited}
-              checked={!signersEdited && (drafts.files[target.path]?.signing?.sync ?? true)}
-              onChange={(e) => set({ sync: e.target.checked ? undefined : false })}
-            />
-            <span>
-              改签名密钥时，同步更新授权签名者
-              <span className="block text-[11px] text-slate-400">
-                {signersEdited
-                  ? '你手动改过下面的列表，保存时以它为准'
-                  : '会用这把公钥重写整个列表，列表里的其他公钥会被替换'}
-              </span>
-            </span>
-          </label>
-        )}
       </div>
     </SettingsCard>
   );

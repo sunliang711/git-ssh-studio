@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import { api } from '../../api/client';
-import { DirBrowserModal } from './AddConfigFileModal';
+import { DirBrowserModal } from './DirBrowserModal';
 
 interface PathPickerButtonProps {
   mode: 'file' | 'dir';
@@ -73,7 +73,6 @@ export const PathPickerButton: React.FC<PathPickerButtonProps> = ({
         <DirBrowserModal
           initialDir={startDir}
           includeFiles={mode === 'file'}
-          fileRole="any"
           onClose={() => setBrowsing(false)}
           onSelectFile={
             mode === 'file'

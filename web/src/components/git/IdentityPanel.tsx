@@ -19,40 +19,37 @@ interface IdentityPanelProps {
   changes: PendingChange[];
   controller: GitDraftsController;
   onOpenSigning: (targetPath: string) => void;
-  rulesOnly?: boolean;
-  /** 可选：用于 Git 配置 (New)，允许为每条规则选择保存文件与任意路径。 */
-  ruleFileChoices?: FileChoice[];
-  defaultSourceFile?: string;
-  stackTargets?: GitTarget[];
-  /** 只有 Git 档案页有：身份文件固定放在这个目录，跟着档案走。 */
-  profileFileDir?: string;
+  /** 规则可以放在哪几层，以及新规则默认放在哪一层。 */
+  ruleFileChoices: FileChoice[];
+  defaultSourceFile: string;
+  stackTargets: GitTarget[];
+  /** 身份文件固定放在这个目录，跟着档案走。 */
+  fileDir: string;
 }
 
 const definesIdentity = (target: GitTarget, controller: GitDraftsController) =>
   ['user.name', 'user.email', 'user.signingkey'].some((id) => savedFields(target.entries)[id] !== undefined) ||
   Object.keys(controller.drafts.files[target.path]?.fields || {}).some((id) => id.startsWith('user.'));
 
-/** 所有身份一览：默认身份，加上按目录、远程仓库区分的身份，都直接在这里改。 */
+/** 按目录、远程仓库区分的身份，都直接在这里改。 */
 export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   git,
   targets,
   changes,
   controller,
   onOpenSigning,
-  rulesOnly = false,
   ruleFileChoices,
   defaultSourceFile,
   stackTargets,
-  profileFileDir,
+  fileDir,
 }) => {
   const { drafts, updateFile, updateShared } = controller;
   const [dialog, setDialog] = useState<RuleDialog | null>(null);
 
   const globalTarget = targets.find((t) => t.isGlobal) ?? targets[0];
   const resolveDefault = (fieldId: 'user.name' | 'user.email') => {
-    const list = stackTargets && stackTargets.length > 0 ? stackTargets : [globalTarget];
     let out = '';
-    for (const t of list) {
+    for (const t of stackTargets) {
       const val = fieldValue(savedFields(t.entries), drafts.files[t.path]?.fields, fieldId);
       if (val.trim()) out = val;
     }
@@ -96,21 +93,16 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
   };
 
   const submitRule = ({ condition, path, name, email, sourceFile }: RuleFormResult) => {
-    const resolvedSource = sourceFile || defaultSourceFile || git.global_config.path;
     if (dialog?.type === 'edit') {
       moveNewIdentity(dialog.rule, path);
       setRules(
-        rules.map((r) =>
-          r.id === dialog.rule.id
-            ? { ...r, condition, path, ...(ruleFileChoices ? { sourceFile: resolvedSource } : {}) }
-            : r,
-        ),
+        rules.map((r) => (r.id === dialog.rule.id ? { ...r, condition, path, sourceFile } : r)),
       );
     } else {
       const inheritedSource =
         dialog?.type === 'extend'
-          ? rules.find((r) => r.path === dialog.path)?.sourceFile || resolvedSource
-          : resolvedSource;
+          ? rules.find((r) => r.path === dialog.path)?.sourceFile || sourceFile
+          : sourceFile;
       setRules([
         ...rules,
         {
@@ -119,7 +111,7 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
           originalSourceFile: null,
           condition,
           path,
-          ...(ruleFileChoices ? { sourceFile: inheritedSource } : {}),
+          sourceFile: inheritedSource,
         },
       ]);
     }
@@ -135,27 +127,6 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
 
   const moveRuleSource = (rule: RuleRow, destSourceFile: string) => {
     setRules(rules.map((r) => (r.id === rule.id ? { ...r, sourceFile: destSourceFile } : r)));
-  };
-
-  const ruleOverrideWarning = (rule: RuleRow): string | undefined => {
-    // 合并档案时条件身份总是排在最后，不会被盖过。
-    if (profileFileDir || !stackTargets || stackTargets.length < 2) return undefined;
-    const srcPath = rule.sourceFile || git.global_config.path;
-    const srcIdx = stackTargets.findIndex((t) => t.path === srcPath);
-    if (srcIdx < 0) return undefined;
-    const overriding = stackTargets.slice(srcIdx + 1).filter((t) => {
-      const saved = savedFields(t.entries);
-      const draftFields = drafts.files[t.path]?.fields;
-      return Boolean(
-        fieldValue(saved, draftFields, 'user.name').trim() ||
-          fieldValue(saved, draftFields, 'user.email').trim(),
-      );
-    });
-    if (overriding.length === 0) return undefined;
-    const names = overriding
-      .map((t) => (t.isGlobal ? '主配置' : t.title))
-      .join('、');
-    return `注意：「${names}」排在此规则所在文件之后且也设置了全局身份，会覆盖这条条件身份（建议把规则放到排在后面的文件里）。`;
   };
 
   const ruleTargets = targets.filter(
@@ -176,39 +147,6 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
 
   return (
     <div id="git-identity" className="scroll-mt-16 space-y-4">
-      {!rulesOnly && (
-        <Card>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-[15px] font-medium text-[var(--gs-text)]">默认身份</h2>
-              <p className="mt-0.5 text-[12px] text-[var(--gs-text-3)]">
-                未匹配到规则的仓库将使用此身份。
-              </p>
-            </div>
-            <span className="rounded-full bg-[var(--gs-input)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--gs-text-2)]">
-              全局
-            </span>
-          </div>
-
-          <ul className="mt-4">
-            <IdentityRow
-              key={globalTarget.path}
-              git={git}
-              target={globalTarget}
-              draft={drafts.files[globalTarget.path] || {}}
-              pending={changes.find((c) => c.module === 'identity' && c.targetPath === globalTarget.path)}
-              rulesChanged={false}
-              defaults={defaults}
-              onChange={(patch) => updateFile(globalTarget.path, patch)}
-              onEditRule={(rule) => setDialog({ type: 'edit', rule })}
-              onRemoveRule={removeRule}
-              onAddRule={() => undefined}
-              onOpenSigning={() => onOpenSigning(globalTarget.path)}
-            />
-          </ul>
-        </Card>
-      )}
-
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -245,8 +183,7 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
                 onOpenSigning={() => onOpenSigning(target.path)}
                 ruleFileChoices={ruleFileChoices}
                 defaultSourceFile={defaultSourceFile}
-                onMoveRuleSource={ruleFileChoices ? moveRuleSource : undefined}
-                ruleOverrideWarning={ruleFileChoices ? ruleOverrideWarning : undefined}
+                onMoveRuleSource={moveRuleSource}
               />
             ))}
           </ul>
@@ -274,9 +211,8 @@ export const IdentityPanel: React.FC<IdentityPanelProps> = ({
             .map((r) => r.condition)}
           fileChoices={ruleFileChoices}
           defaultSourceFile={defaultSourceFile}
-          existingConditionFiles={ruleFileChoices ? existingConditionFiles : undefined}
-          home={ruleFileChoices && !profileFileDir ? homeOf(git) : undefined}
-          profileFileDir={profileFileDir}
+          existingConditionFiles={existingConditionFiles}
+          fileDir={fileDir}
           onCancel={() => setDialog(null)}
           onSubmit={submitRule}
         />

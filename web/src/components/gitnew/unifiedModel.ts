@@ -3,7 +3,7 @@ import type { FileDraft, GitDrafts, ListDraft } from '../git/draftTypes';
 import { fieldValue, savedFields, withField } from '../git/fieldModel';
 import { newRowId, nextListDraft, type ListModel } from '../git/listModels';
 import { mergeSigning, parseSigning, withSigning, type SigningValues } from '../git/signingModel';
-import { currentStack, type GitTarget } from '../git/targets';
+import { stackPaths, type GitTarget } from '../git/targets';
 import type { GitDraftsController } from '../git/useGitDrafts';
 import type { FileChoice } from './FileSelectPill';
 
@@ -87,7 +87,6 @@ export const movesRowHint = (to: GitTarget) =>
 export function getScopeTargets(
   git: GitOverview,
   targets: GitTarget[],
-  drafts: GitDrafts,
   filterPath: string | null,
 ): {
   stackTargets: GitTarget[];
@@ -95,11 +94,11 @@ export function getScopeTargets(
   stackIndexMap: Map<string, number>;
   filteredTarget: GitTarget | null;
 } {
-  const stack = currentStack(git, drafts);
-  const stackIndexMap = new Map(stack.map((s, i) => [s.path, i]));
+  const stack = stackPaths(git);
+  const stackIndexMap = new Map(stack.map((path, i) => [path, i]));
   const targetMap = new Map(targets.map((t) => [t.path, t]));
   const stackTargets = stack
-    .map((s) => targetMap.get(s.path))
+    .map((path) => targetMap.get(path))
     .filter((t): t is GitTarget => Boolean(t));
   const filteredTarget = filterPath ? targetMap.get(filterPath) ?? null : null;
   const scopeTargets = filteredTarget ? [filteredTarget] : stackTargets;

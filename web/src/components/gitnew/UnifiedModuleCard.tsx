@@ -2,8 +2,7 @@ import React from 'react';
 import type { GitOverview } from '../../types/api';
 import { getModuleDef, type GitModuleId } from '../git/catalog';
 import { UnifiedAllowedSignersCard } from './UnifiedAllowedSignersCard';
-import { type UnifiedCardContext } from './UnifiedFieldList';
-import { UnifiedFieldsCard } from './UnifiedFieldList';
+import { UnifiedFieldsCard, type UnifiedCardContext } from './UnifiedFieldList';
 import {
   UnifiedAliasCard,
   UnifiedCredentialCard,
@@ -28,7 +27,6 @@ export const UnifiedModuleCard: React.FC<UnifiedModuleCardProps> = ({
   onlyFields,
 }) => {
   const module = getModuleDef(id);
-  const { drafts } = ctx;
 
   switch (id) {
     case 'identity':
@@ -49,14 +47,7 @@ export const UnifiedModuleCard: React.FC<UnifiedModuleCardProps> = ({
     case 'custom':
       return <UnifiedCustomEntriesCard module={module} ctx={ctx} />;
     case 'signing':
-      return (
-        <UnifiedSigningCard
-          module={module}
-          git={git}
-          ctx={ctx}
-          signersEdited={Boolean(drafts.signers)}
-        />
-      );
+      return <UnifiedSigningCard module={module} git={git} ctx={ctx} />;
     case 'allowed_signers':
       return <UnifiedAllowedSignersCard module={module} git={git} ctx={ctx} />;
     case 'includes':

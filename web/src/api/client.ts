@@ -5,8 +5,6 @@ import type {
   FSDirBrowseResult,
   FSDirEntry,
   FSPickDirResult,
-  GitBatchPayload,
-  GitConfigFileSnapshot,
   GitOverview,
   GitProfileApplyPayload,
   GitProfileApplyResult,
@@ -92,15 +90,11 @@ export const api = {
     }),
 
   getGit: () => request<GitOverview>('/api/git'),
-  inspectGitFile: (path: string) =>
-    request<GitConfigFileSnapshot>(`/api/git/file?path=${encodeURIComponent(path)}`),
   simulateGit: (input: string) =>
     request<GitSimulateResult>('/api/git/simulate', {
       method: 'POST',
       body: JSON.stringify({ input }),
     }),
-  saveGitBatch: (payload: GitBatchPayload) =>
-    request<EditPreviewResponse>('/api/git/batch', { method: 'POST', body: JSON.stringify(payload) }),
 
   getSSH: () => request<SSHOverview>('/api/ssh'),
   resolveSSH: (alias: string) =>

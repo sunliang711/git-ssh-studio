@@ -12,10 +12,7 @@ export interface SigningValues {
   allowedFile: string;
 }
 
-export type SigningDraft = Partial<SigningValues> & {
-  /** 保存时是否同步授权签名者；它只是选项，本身不算改动。 */
-  sync?: boolean;
-};
+export type SigningDraft = Partial<SigningValues>;
 
 export function parseSigning(entries: GitConfigEntry[]): SigningValues {
   const get = (section: string, subsection: string, key: string) =>
@@ -90,12 +87,11 @@ export interface SigningChange {
 }
 
 /**
- * SSH 类签名交给后端切换（它会处理默认签名程序、保留旧注释、同步授权签名者），其余直接改配置项。
+ * SSH 类签名交给后端切换（它会处理默认签名程序、保留旧注释），其余直接改配置项。
  */
 export function signingChange(
   saved: SigningValues,
   draft: SigningDraft | undefined,
-  isGlobal: boolean,
 ): SigningChange | null {
   const next = mergeSigning(saved, draft);
   const changed = (key: keyof SigningValues) => {
@@ -122,7 +118,6 @@ export function signingChange(
         ssh_program: next.mode === '1password' ? next.sshProgram.trim() || undefined : undefined,
         tag_gpg_sign: changed('tagSign') ? next.tagSign : undefined,
         allowed_signers_file: changed('allowedFile') ? next.allowedFile.trim() || undefined : undefined,
-        sync_allowed_signers: isGlobal && (draft?.sync ?? true),
       },
     };
   }

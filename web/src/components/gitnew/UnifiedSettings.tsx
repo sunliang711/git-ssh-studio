@@ -29,12 +29,12 @@ interface UnifiedSettingsProps {
   category: GitCategoryId;
   onCategoryChange: (id: GitCategoryId) => void;
   onFilterChange: (path: string | null) => void;
-  /** 身份分类右侧的附加卡片。 */
+  /** 身份分类里的附加卡片。 */
   identityExtra?: React.ReactNode;
   onSave: () => void;
 }
 
-/** 按分类列出全部 Git 设置：「Git 配置 (New)」和「Git 档案」共用，区别只在于写进哪些文件。 */
+/** 按分类列出全部 Git 设置。 */
 export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
   git,
   targets,
@@ -59,10 +59,6 @@ export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
 
   const jump = (module: GitModuleId) => {
     setQuery('');
-    if (module === 'includes') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
     onCategoryChange(getModuleCategory(module));
     setJumpTo(module);
   };
@@ -100,11 +96,7 @@ export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
       />
 
       {!searching && category === 'identity' ? (
-        <div
-          className={`grid grid-cols-1 gap-4 ${
-            profile ? '' : 'xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]'
-          }`}
-        >
+        <div className="grid grid-cols-1 gap-4">
           <div className="@container min-w-0 space-y-4">
             <UnifiedModuleCard id="identity" git={git} ctx={ctx} />
             <IdentityPanel
@@ -116,11 +108,10 @@ export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
                 onFilterChange(path);
                 jump('signing');
               }}
-              rulesOnly
               ruleFileChoices={ruleFileChoices}
               defaultSourceFile={defaultTarget.path}
               stackTargets={stackTargets}
-              profileFileDir={profile?.fileDir}
+              fileDir={profile.fileDir}
             />
           </div>
 
@@ -141,8 +132,7 @@ export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
                 </IconBox>
               </div>
               <p className="mt-3 text-[13px] text-[var(--gs-text-2)]">
-                在签名页直接配置 SSH、1Password 或 GnuPG，并在右上角选择
-                {profile ? '放在哪一层' : '要保存到哪个配置文件'}。
+                在签名页直接配置 SSH、1Password 或 GnuPG，并在右上角选择放在哪一层。
               </p>
               <div className="mt-4">
                 <SecondaryButton onClick={() => jump('signing')}>
@@ -156,13 +146,7 @@ export const UnifiedSettings: React.FC<UnifiedSettingsProps> = ({
       ) : (
         <div className="@container min-w-0 space-y-4">
           {category === 'habits' && !searching && <PresetCards ctx={ctx} />}
-          <div
-            className={
-              category === 'signing' && !searching && !profile
-                ? 'grid grid-cols-1 gap-4 xl:grid-cols-2'
-                : 'space-y-4'
-            }
-          >
+          <div className="space-y-4">
             {cards.map(({ id, match }) => (
               <UnifiedModuleCard
                 key={id}

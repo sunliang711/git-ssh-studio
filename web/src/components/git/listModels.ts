@@ -244,7 +244,6 @@ export const credentialModel: ListModel<CredentialRow> = {
 };
 
 export const safeDirModel: ListModel<DirRow> = pathListModel('safe', 'directory');
-export const includeModel: ListModel<DirRow> = pathListModel('include', 'path');
 
 function pathListModel(section: string, key: string): ListModel<DirRow> {
   const values = (rows: DirRow[]) => Array.from(new Set(rows.map((r) => r.path.trim()).filter(Boolean)));

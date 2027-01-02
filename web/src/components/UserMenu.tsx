@@ -69,7 +69,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({
           <button
             type="button"
             role="menuitem"
-            onClick={() => go('git')}
+            onClick={() => go('git_profiles')}
             className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-3 text-left text-[13px] text-[var(--gs-text)] hover:bg-[var(--gs-input)]"
           >
             <GitBranch className="h-4 w-4 text-[var(--gs-text-2)]" />

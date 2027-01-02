@@ -14,7 +14,7 @@ interface NotificationMenuProps {
 }
 
 const CATEGORY_TAB: Record<CheckItem['category'], { tab: NavTab; label: string }> = {
-  git: { tab: 'git', label: 'Git 配置' },
+  git: { tab: 'git_profiles', label: 'Git 档案' },
   ssh: { tab: 'ssh', label: 'SSH 主机' },
   tunnel: { tab: 'tunnels', label: 'SSH 隧道' },
 };

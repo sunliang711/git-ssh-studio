@@ -15,15 +15,13 @@ interface UnifiedContextOptions {
   filterPath: string | null;
   /** 新设置默认写进哪个文件；找不到时用主配置。 */
   defaultTargetPath: string;
-  profile?: ProfileCardOptions;
+  profile: ProfileCardOptions;
 }
 
 export interface UnifiedView {
   ctx: UnifiedCardContext;
   stackTargets: GitTarget[];
   filteredTarget: GitTarget | null;
-  /** 没有筛选时新设置写入的文件。 */
-  defaultStackTarget: GitTarget;
 }
 
 /** 由所有配置文件和草稿算出各设置卡片共用的上下文。 */
@@ -41,7 +39,6 @@ export function useUnifiedContext({
     const { stackTargets, scopeTargets, stackIndexMap, filteredTarget } = getScopeTargets(
       git,
       targets,
-      drafts,
       filterPath,
     );
     const defaultStackTarget =
@@ -64,7 +61,6 @@ export function useUnifiedContext({
       },
       stackTargets,
       filteredTarget,
-      defaultStackTarget,
     };
   }, [git, targets, drafts, controller, changes, filterPath, defaultTargetPath, profile]);
 }

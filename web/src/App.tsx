@@ -2,14 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api/client';
 import { DiffModal } from './components/DiffModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { useGitDrafts } from './components/git/useGitDrafts';
 import { useGitProfiles } from './components/gitprofile/useGitProfiles';
 import { Layout, navItems, type Banner, type NavTab } from './components/Layout';
 import { isConcrete } from './components/ssh/hostModel';
 import { TunnelLogModal } from './components/tunnel/TunnelLogModal';
 import { DoctorPage } from './pages/DoctorPage';
-import { GitNewPage } from './pages/GitNewPage';
-import { GitPage } from './pages/GitPage';
 import { GitProfilePage } from './pages/GitProfilePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { RosPage } from './pages/RosPage';
@@ -65,8 +62,6 @@ export const App: React.FC = () => {
   const [doctor, setDoctor] = useState<DoctorResponse | null>(null);
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [git, setGit] = useState<GitOverview | null>(null);
-  const gitDrafts = useGitDrafts(git);
-  const gitNewDrafts = useGitDrafts(git);
   const gitProfiles = useGitProfiles();
   const [ssh, setSsh] = useState<SSHOverview | null>(null);
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
@@ -228,12 +223,6 @@ export const App: React.FC = () => {
             onNotify={notify}
             onNavigate={setTab}
           />
-        )}
-        {tab === 'git' && (
-          <GitPage git={git} controller={gitDrafts} onRequestDiff={handleRequestDiff} />
-        )}
-        {tab === 'git_new' && (
-          <GitNewPage git={git} controller={gitNewDrafts} onRequestDiff={handleRequestDiff} />
         )}
         {tab === 'git_profiles' && (
           <GitProfilePage
